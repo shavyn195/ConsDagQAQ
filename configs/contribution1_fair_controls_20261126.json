@@ -1,0 +1,94 @@
+{
+  "experiment": "contribution1-full-auxiliary-budget-independent-dev",
+  "model": "Qwen3-4B",
+  "seed": 42,
+  "train_groups": 32,
+  "train_selection_salt": "matched-planner-sft-inputs-train-20261126:",
+  "epochs": 1,
+  "learning_rate": 0.0002,
+  "lora_rank": 16,
+  "lora_alpha": 32,
+  "lora_dropout": 0.05,
+  "target_modules": [
+    "q_proj",
+    "k_proj",
+    "v_proj",
+    "o_proj"
+  ],
+  "gradient_accumulation_steps": 4,
+  "max_seq_len": 4096,
+  "weight_decay": 0.01,
+  "gradient_checkpointing": true,
+  "train_seconds_cap": 600,
+  "eval_seconds_cap": 2400,
+  "active_seconds_cap": 7200,
+  "groups": 48,
+  "max_new_tokens": 384,
+  "fixed": "/root/consdag_audits/local-planning-20261126/gpu-fixed-planner",
+  "dependency": "/root/consdag_audits/raw-contract-planner-grpo-20261126-v1/results",
+  "target": "Identical verified gold witness/default plans; raw compiler predictions are input only, never the target truth.",
+  "interpretation": "Single seed42 matched training with long auxiliary budget and preselected independent planner-dev panel; no test-once final-test claim; 2048 residual caps remain failures/confounds, never drop them.",
+  "accepted_dependency_statuses": [
+    "complete"
+  ],
+  "worker": "contribution1_fair_controls.py",
+  "parent": "/root/consdag_audits/shared-planner-learning-20261126-v2/results",
+  "initial_planner_adapter": "/root/consdag_audits/shared-planner-learning-20261126-v2/results/adapter",
+  "expected_parent_config_sha256": "f7cad78075572adf590b03dde35ea313a65b7c98bd7a482f54356a8a02fa4b02",
+  "training_inputs": [
+    "generic",
+    "pe"
+  ],
+  "compile_seconds_cap": 5400,
+  "matched": "/root/consdag_audits/matched-planner-sft-inputs-20261126-v1/results",
+  "expected_matched_config_sha256": "ce5a25552dffa7a3115f9cd7d823e250a4a94855b95f6d76340976943222703a",
+  "first_stage_max_new_tokens": 2048,
+  "max_prompt_tokens": 8192,
+  "content": "/root/consdag_audits/matched-generic-pe-planner-sft-20261126-v2/results",
+  "independent_manifest": "outputs/contribution3_dataset_validation_20261126/independent_dev_manifest.json",
+  "independent_manifest_sha256": "5de155e6e664b7bf7d4c4de12c7baa1bc37d40d50364a6505e97a327a4947861",
+  "independent_panel": "outputs/contribution3_dataset_validation_20261126/independent_dev_panel.jsonl",
+  "independent_panel_sha256": "11aeb9dd23b4de7d3fde763f2c22e98fc445186b3f84bd003a489614d73b686a",
+  "first_stage_reuse_rule": "Exact same messages/model/greedy: retain complete prior EOS output; regenerate every old cap hit at 2048; no output editing",
+  "independent_eval_arms": [
+    "raw_sft/raw",
+    "raw_sft/contract",
+    "contract_sft/raw",
+    "contract_sft/contract",
+    "generic_sft/generic",
+    "pe_sft/pe"
+  ],
+  "old_eval_arms": [
+    "generic_sft/generic",
+    "pe_sft/pe"
+  ],
+  "source_receipts": {
+    "parent": {
+      "calls.jsonl": "7cde0f31b64e1a19fc629649f446a0571d579ff3ca5793c955d0a614e6d3af17",
+      "completion.json": "0a2ca9463e0d9671c906d439250165aeae1389ecfc1883d9ac91e7ad9a399787",
+      "protocol.json": "10e97ea4d65d1b41c360ce7c45bba8ddb52f9a34b7bf6d44f8f7b00ae3296591",
+      "results.json": "2e2c35f62cd4d574753c26f1e54e331051e8256bab41151d2a655499adc61037",
+      "training.json": "ebe67a014743c25b753dfcea8092062a2da050dd63b02b2865bd6a94fe9388af"
+    },
+    "matched": {
+      "calls.jsonl": "107b8d22e52944a2432f722a60da849a0e8ae9feb97937d4fa1ac46b93c866b0",
+      "compiler_calls.jsonl": "66324a1d231fe8b140dc5f709baa36a6e258d9074f71c7fb5ef1de7234cda361",
+      "completion.json": "f0edb82b979309b27a7adb4d486143973340cd69f3c9e8bad2f78d38253f4ce8",
+      "protocol.json": "c85efb8866704e2cd63b00bb87144d5b8889861e746fe614a72ca7721a8635ad",
+      "results.json": "7dd2b726a3552dfc6bfb051f98887e9536f698f9d648d00cec147421fe9ae838"
+    },
+    "content": {
+      "calls.jsonl": "163c9357376ac5c348265a71f3c25c577f4aa62d489baad983b41c4036520d64",
+      "completion.json": "a8e84a9eb026bc9a3abbaccab9aef634f8c9f43d7c2245df9cd42888fd7929e9",
+      "first_stage_calls.jsonl": "56f3d7789539ee33011ca784742af12d35820079ea6ed6872064db75414a4ee1",
+      "protocol.json": "86092fc412d590e13e0b332130119203feca7f5e3ccfd5f554229cc5f45b21ca",
+      "results.json": "c52c5d32279cfbea2071ae6801fbe6b14b38d37198bf092eea6adc99b5509a2f"
+    },
+    "fixed": {
+      "calls.jsonl": "f50923d959dd0eef97c1dec2c91fbdadb5aebe338938ef63895f24a3af03d44e",
+      "completion.json": "dcadfa0e3b483e7ddb245f9d114d3ac7ab95661575cd27fc3a0e42cebaa76b9c",
+      "protocol.json": "2a1f9a7ba326877ba8a514ee0aa2b4131d8bc1422c8e5ceaa884585244b786ce",
+      "results.json": "a32a6c476a0c30c359bd600c5f2653f2eea6e8fecc4274bac71a45b03f8eec53"
+    }
+  }
+}
