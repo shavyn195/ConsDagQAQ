@@ -131,3 +131,13 @@ matched-generic-pe-planner-sft-20261126-v1于17:04:28进入等待，父进程255
 继续训练96行中deadline只覆盖12个E/I实例，原共同384行训练覆盖76例，dev面板38例；不能写成模型从未见deadline。样本独立单位仍是完整E/I/N组，12例不是12个独立业务任务。原始逐例诊断位于outputs/planner_deadline_boundary_20261126/audit.json。
 
 Fine-Grained Credit论文2610.35497v1的48页正文、附录已补齐精读，46—48页曲线另做视觉复核；库累计八篇210页全文。该文的stagewise参考初始化、不等采样预算、token-mean与过程权重衰减边界已记录，不把视频长轨迹失败直接等同当前短规划失败。论文说明可复用机制的边界，不能替代本任务的新训练证据。
+
+## 11. 22:00更新：GRPO与内容控制已完成，新增记忆对照224调用
+
+上文16:56/17:10是历史快照，当前GRPO已完成：raw/contract各24更新、384采样，576评测已回收审计。matched-input faithful分别14/96、18/96，对应matched-SFT18/96、45/96。契约GRPO−SFT为−28.125pp，48组bootstrap[-41.667,-15.625]；本配方无优势，不能推论所有GRPO无效。两者从共同shared adapter分别出发，不能写成在45/96权重上继续GRPO造成下降。训练raw/contract各11个合法G4组约束向量有差异而全reward0；属于进一步奖励判别的动机，不是新的算法贡献。训练与评分原始核验见outputs/matched_planner_grpo_20261126/results/。
+
+matched generic/PE两臂也已完成，各24更新，864规划评分重放一致；真实第一阶段各96调用。generic/PE/contract匹配系统faithful34/96、24/96、45/96；contract−generic +11.458pp CI[2.083,21.875]，−PE +21.875pp CI[11.458,33.333]。generic辅助输出51/96截断，PE8/96截断，规划无截断；这是尚未排除的混杂，不宣称已经独立证明契约接口超过充分预算通用分解。resume复用177条原第一阶段调用、只补15条，成本保留历史部分。输出目录outputs/matched_content_controls_resume_20261126/results/。
+
+用户提出多轮约束记忆后，已顺序完成96＋128新调用，全部回收。前轮16场景中history/last_turn/summary/oracle faithful2/2/3/2；后轮固定contract-SFT在history/gold NL+draft/gold NL clean/gold NL+contract clean为7/9/7/8（均/16）。前后提示格式不同，不作跨run单变量比较。后一轮128 messages与原parse/score全部重放一致；去草稿并未稳定改善，oracle仍大量失败，不能把所有错误都归为遗忘。22:00:33服务器GPU0%、1MiB，任务complete，无在跑新训练。
+
+完整边界、成本、两轮矩阵及8篇149页记忆论文全文笔记见reports/constraint_memory_and_grpo_readout_20261126.md与literature/review_constraint_memory_20261126/deep_reading.md。下一步①优先消除截断混杂和独立确认；②固定较强规划器区分真实预测状态与oracle消费，并借用MemCoE/TASK Memory等已有机制寻找可验证增量，暂不新增无依据的大模块。

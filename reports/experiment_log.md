@@ -695,3 +695,10 @@ POLPO46页全文已完成，关键证明/实现/信号表交接后复核；全�
 - 新raw/contract GRPO16:42:10启动，父254356/子254368；16:53:49实查raw24/24更新、384采样，greedy评测24/576，contract待顺序接力。raw训练634.84秒，55/96提示组奖励有变化，参考权重逐张量未变。全任务上限110分钟，不能把未完成配对写成效果提升。
 - GRPO四项解析测试和真实tiny-Qwen3两次LoRA更新检查通过；本地23相关测试通过。源码包14文件逐SHA核验。服务端无TRL/datasets，用已审计小型实现，不伪称官方复现；官方TRL源码只作公式核对，来源SHA归档。
 - 下一步先完整回收GRPO并与同任务SFT比较，之后补匹配generic/PE内容对照和独立留出；不因本轮正向结果删旧负结果、不将标准GRPO包装成方法创新。
+# 2026-11-26 22:00 CST — 记忆224调用完成与GRPO完整负结果
+
+- memory-workflow-probe-20261126-v3：96/96调用，16组，168.03秒、95071总token、无截断；history/last_turn/summary/oracle faithful2/2/3/2。96提示重建、64原始评分重放一致。v1/v2预检或导入失败保留且均0调用。
+- memory-consumption-controls-20261126-v1：128/128，221.97秒、156323总token、无截断；4服务器文件SHA与128原始提示/解析/评分全核。shared四臂2/3/1/1；contract-SFT四臂7/9/7/8，顺序history/gold-NL-draft/gold-NL-clean/gold-contract-clean。去草稿并非稳定收益，oracle仍失败；均16例探索，不证明长期记忆紊乱。
+- GRPO完整：两臂24更新与384采样，576评测；raw14/96、contract18/96，matched-SFT分别18/96、45/96。generic/PE内容控制864评测也完成，34/96、24/96；generic51/96、PE8/96第一阶段截断仍是混杂。不能保留“GRPO仍在跑”的旧状态。
+- 记忆原文8篇149页含附录精读完成；TASK Memory为11月25日，已覆盖“记忆在prompt但不会用”；MemCoE已有状态×答案四格和memory GRPO。新增主张须来自可执行约束条件下的有效修正。文件、阅读范围、版本SHA与笔记已登记。
+- 22:00:33实查GPU0%、1MiB，任务全部结束。报告reports/constraint_memory_and_grpo_readout_20261126.md列出已证/未证与后续判决；下轮不得重复deploy完成任务或假报有GPU训练运行。

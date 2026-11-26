@@ -88,3 +88,10 @@
 ## 2026-11-26 16:18 状态增补
 
 共同任务SFT及五臂720次评测已完成：direct15/96 vs SFT-parser16/96，差异区间跨0，不能写成结构分离已有效。原输入SFT起点对附加契约存在训练分布不匹配，故已启动同起点、同96个新增train任务、raw/contract分别继续24更新，再交叉真实生成四格576次评测。当前正在生成训练契约，未完成。G4采样384调用已完成，SFT后出现全合法组内的约束学习信号，下一项为真正的原输入/契约输入GRPO更新，不能持续以诊断替代训练。
+# 2026-11-26 22:00 完成状态补充（旧状态保留作历史）
+
+- matched raw/contract GRPO已完成各24更新、384采样、576交叉评测；匹配输入faithful14/96与18/96，未超过matched-SFT18/96与45/96。
+- matched generic/PE SFT已完成各24更新、864规划评测；faithful34/96与24/96，contract45/96。第一阶段generic51/96、PE8/96截断，是必须补的混杂。
+- memory-workflow-probe-v3已完成96调用、16场景；memory-consumption-controls-v1已完成128调用、16场景、两权重四输入。原始文件核验及128逐条重放通过。
+- 后者contract-SFT history/gold-NL-draft/gold-NL-clean/gold-contract-clean faithful7/9/7/8；金标状态为诊断，不是部署方法。尚未运行真实预测结构状态的新训练，未运行迟报/生效期实验。
+- 后续以reports/constraint_memory_and_grpo_readout_20261126.md第6节判决顺序为准：先补①非截断内容控制和独立切分，记忆区分状态与消费，GRPO保留为方法候选。
