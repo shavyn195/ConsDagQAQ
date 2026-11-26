@@ -4,6 +4,7 @@ import sys
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'src'));sys.path.insert(0,str(ROOT/'scripts/research_followup'))
 from matched_content_controls import require_same_recipe,first_messages,RECIPE_KEYS
+from matched_content_controls import validate_prefix
 from fixed_planner import summary_messages
 
 
@@ -35,3 +36,18 @@ def test_pe_only_receives_public_fields():
     try:first_messages(sample(),'oracle',compiler)
     except ValueError:pass
     else:raise AssertionError('Unregistered control accepted')
+
+
+def test_reuse_requires_exact_unmodified_prefix():
+    rows=[dict(sample_id='a'),dict(sample_id='b')]
+    msg=lambda row,mode:[row['sample_id'],mode]
+    # The original alternating order is a/generic, a/pe, b/pe, b/generic.
+    records=[dict(sample_id=s,mode=m,messages=[s,m],raw='capped output kept')
+             for s,m in [('a','generic'),('a','pe'),('b','pe')]]
+    result=validate_prefix(records,rows,['generic','pe'],msg)
+    assert len(result)==3 and result[('a','generic')]['raw']=='capped output kept'
+    for bad in [records[1:],records+[records[0]],
+                [dict(records[0],messages=['modified'])]]:
+        try:validate_prefix(bad,rows,['generic','pe'],msg)
+        except ValueError:pass
+        else:raise AssertionError('Invalid cached prefix accepted')

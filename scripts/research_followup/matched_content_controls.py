@@ -31,6 +31,20 @@ def first_messages(row,mode,compiler_messages=None):
     return compiler_messages(public)
 
 
+def validate_prefix(records, training, modes, message_fn=first_messages):
+    """Reuse only the exact chronological prefix, including capped/error text."""
+    ordered=[]
+    for index,row in enumerate(training):
+        shift=index%len(modes)
+        ordered.extend((row,mode) for mode in modes[shift:]+modes[:shift])
+    if len(records)>len(ordered):raise ValueError('Too many cached first-stage records')
+    for record,(row,mode) in zip(records,ordered):
+        if (record['sample_id'],record['mode'])!=(row['sample_id'],mode):
+            raise ValueError('Cached first-stage records are not the exact prefix')
+        if record['messages']!=message_fn(row,mode):raise ValueError('Cached prompt changed')
+    return {(r['sample_id'],r['mode']):r for r in records}
+
+
 def main():
     p=argparse.ArgumentParser();p.add_argument('--root',type=Path,required=True)
     p.add_argument('--out',type=Path,required=True);p.add_argument('--config',type=Path,required=True)
@@ -80,6 +94,23 @@ def main():
             auxiliary=None if condition=='raw' else cached[(row['sample_id'],('sft' if condition=='contract' else condition)+'_first')]['raw']
             n=render_chat(tok,explicit_messages(row,auxiliary),add_generation_prompt=True)['input_ids'].numel()
             assert n+cfg['max_new_tokens']<=tok.model_max_length
+    reused=[];reuse_info=None
+    if cfg.get('first_stage_source'):
+        source=Path(cfg['first_stage_source'])
+        assert sha(source/'protocol.json')==cfg['first_stage_source_protocol_sha256']
+        source_protocol=json.loads((source/'protocol.json').read_text())
+        require_same_recipe(cfg,source_protocol['config'])
+        assert source_protocol['train_sample_ids']==baseline['train_sample_ids']
+        assert source_protocol['config']['training_inputs']==cfg['training_inputs']
+        assert json.loads((source/'waiter_state.json').read_text())['status']=='incomplete'
+        assert not (source/'calls.jsonl').exists()
+        assert not any(source.glob('*_sft/train_steps.jsonl'))
+        assert sha(source/'first_stage_calls.jsonl')==cfg['first_stage_source_sha256']
+        reused=read_rows(source/'first_stage_calls.jsonl')
+        assert len(reused)==cfg['first_stage_source_records']
+        validate_prefix(reused,training,cfg['training_inputs'])
+        reuse_info=dict(path=str(source),records=len(reused),sha256=cfg['first_stage_source_sha256'],
+            protocol_sha256=cfg['first_stage_source_protocol_sha256'],prior_status='incomplete')
     a.out.mkdir(parents=True,exist_ok=True)
     protocol=dict(config=cfg,config_sha256=sha(a.config),parent_results_sha256=done['results_sha256'],
         matched_results_sha256=matched_done['results_sha256'],dependency_results_sha256=relay_done['results_sha256'],
@@ -89,16 +120,18 @@ def main():
         source_sha256={str(f):sha(f) for f in Path(__file__).parent.glob('*.py')},
         stage_one='Exact original fixed_planner summary_messages / run_e1.chat_messages; original compiler wrapper with adapter disabled for BOTH generic and PE.',
         evaluation='Each new model receives raw, its own auxiliary form, and the SAME cached SFT contract; 2x3x144 real calls.',
-        selection='Same prior 96 train rows, no new sample or checkpoint selection.')
+        selection='Same prior 96 train rows, no new sample or checkpoint selection.',first_stage_reuse=reuse_info)
     with (a.out/'protocol.json').open('x') as f:json.dump(protocol,f,indent=2)
     torch.set_num_threads(1);assert torch.cuda.is_available() and torch.cuda.is_bf16_supported()
     started=time.monotonic();base,tok=load_model(str(model_path),'bf16')
     model=PeftModel.from_pretrained(base,str(compiler),is_trainable=False);model.eval();model.config.use_cache=True
-    cache={};costs=[]
+    cache=validate_prefix(reused,training,cfg['training_inputs']);costs=[r['cost'] for r in reused];new_costs=[]
     with (a.out/'first_stage_calls.jsonl').open('x') as stream:
+        for record in reused:print(json.dumps(record),file=stream,flush=True)
         for index,row in enumerate(training):
             modes=cfg['training_inputs'];shift=index%len(modes)
             for mode in modes[shift:]+modes[:shift]:
+                if (row['sample_id'],mode) in cache:continue
                 if time.monotonic()-started>=cfg['compile_seconds_cap']-90:raise TimeoutError('Content-control first-stage budget; retain partial output')
                 messages=first_messages(row,mode)
                 inp={k:v.to(model.device) for k,v in render_chat(tok,messages,add_generation_prompt=True).items()}
@@ -108,11 +141,13 @@ def main():
                 torch.cuda.synchronize();new=generated[0,inp['input_ids'].shape[1]:];raw=tok.decode(new,skip_special_tokens=True)
                 cost=dict(calls=1,seconds=time.monotonic()-tick,prompt_tokens=inp['input_ids'].numel(),output_tokens=new.numel())
                 record=dict(sample_id=row['sample_id'],mode=mode,messages=messages,raw=raw,cost=cost,cap_hit=new.numel()==cfg['max_new_tokens'])
-                cache[(row['sample_id'],mode)]=record;costs.append(cost)
+                cache[(row['sample_id'],mode)]=record;costs.append(cost);new_costs.append(cost)
                 print(json.dumps(record),file=stream,flush=True)
                 print(json.dumps(dict(first_stage_calls=len(cache),total=192)),flush=True)
     write_json(a.out/'first_stage_complete.json',dict(calls=len(cache),sha256=sha(a.out/'first_stage_calls.jsonl'),
-        elapsed_seconds=time.monotonic()-started,cost={k:sum(c[k] for c in costs) for k in costs[0]}))
+        elapsed_seconds=time.monotonic()-started,reused_calls=len(reused),new_calls=len(new_costs),
+        cost={k:sum(c[k] for c in costs) for k in costs[0]},
+        new_cost={k:sum(c[k] for c in new_costs) for k in costs[0]}))
     del model,base;gc.collect();torch.cuda.empty_cache()
     examples={}
     for mode in cfg['training_inputs']:
