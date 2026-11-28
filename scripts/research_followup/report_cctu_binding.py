@@ -86,7 +86,9 @@ def main():
               '冻结实现31794b2/cdac18c，补充分析464d3ed。首次本地准备在产生任何面板和模型结果前修复目录列表序列化；之后不改输入、评分器、协议或门槛。全部69项CCTU CPU测试通过，未声称全仓旧torch训练测试通过。', '',
               '本矩阵到此结束；不为占卡继续扫提示、schema、seed或尺寸。CCF-B仍是唯一投稿目标，但现有结果不能直接宣称创新已成立。后续必须是新的可证伪问题、明确来源真值与强基线，而不是重启已失败配方。', '',
               '结果追踪：outputs/cctu_binding_matrix_20261128_v1/comparison_audit.json、supplementary_replay.json；语义证书：outputs/cctu_temporal_semantics_20261128_v1/supplementary_certificates.json。', '',
-              '主审计SHA256：`'+digest(OUT/'comparison_audit.json')+'`；补充审计SHA256：`'+digest(OUT/'supplementary_replay.json')+'`。']
+              '主审计SHA256：`'+digest(OUT/'comparison_audit.json')+'`；补充审计SHA256：`'+digest(OUT/'supplementary_replay.json')+'`。', '',
+              '## 2026-11-28表示能力更正', '',
+              '后续CPU诊断撤回冻结主审计limitation中“并行表示不能表达单向要求”的概括：候选组按成员取OR且允许单成员组，[A,B]与[B]可以表达A⇒B而允许B单独出现。4245组正向规则、334836批次全部一致，详见reports/cctu_unilateral_expressivity_readout_20261128.md。源文183与其实际官方二成员标签仍有差异，但不能据此归因整个检查器能力不足。冻结原分、标签、文件和本批停止结论均不变。']
     target=ROOT/'reports/cctu_binding_matrix_readout_20261128.md'
     target.write_text('\n'.join(lines)+'\n',encoding='utf8')
     print(json.dumps(dict(report=str(target),caps_pass=caps_pass,parallel_pass=parallel_pass)))

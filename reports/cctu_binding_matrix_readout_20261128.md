@@ -182,3 +182,7 @@
 结果追踪：outputs/cctu_binding_matrix_20261128_v1/comparison_audit.json、supplementary_replay.json；语义证书：outputs/cctu_temporal_semantics_20261128_v1/supplementary_certificates.json。
 
 主审计SHA256：`0214d665207d7159adf60b2635632a0ae7c5e9d01876ce9329779d073658dd63`；补充审计SHA256：`7c2950fe565125d89062a8496c645ab26e25021c2175628047db9cff70427b96`。
+
+## 2026-11-28表示能力更正
+
+后续CPU诊断撤回冻结主审计limitation中“并行表示不能表达单向要求”的概括：候选组按成员取OR且允许单成员组，[A,B]与[B]可以表达A⇒B而允许B单独出现。4245组正向规则、334836批次全部一致，详见reports/cctu_unilateral_expressivity_readout_20261128.md。源文183与其实际官方二成员标签仍有差异，但不能据此归因整个检查器能力不足。冻结原分、标签、文件和本批停止结论均不变。
