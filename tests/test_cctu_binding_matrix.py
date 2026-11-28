@@ -6,6 +6,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts/research_followup'))
 from cctu_binding_matrix import compile_value, symbolic_allows, group_allows, parse, controlled_cases
 from audit_cctu_binding_matrix import allows, score
+from cctu_binding_matrix import ROOT, read_rows, make_tasks
 
 
 def test_scope_conjunction_and_exceptions():
@@ -68,3 +69,16 @@ def test_controlled_truth_counts():
         if r['domain'] == 'parallel' and r['family'] == 'permitted':
             # Permission to run together is not a mandatory group.
             assert r['gold'] == []
+
+
+def test_real_source_information_identical_across_arms():
+    source = read_rows(ROOT / 'outputs/cctu_typed_extraction_20261128_v1/frozen_panel/source_panel.jsonl')
+    tasks = make_tasks(source, controlled_cases())
+    assert len(tasks) == 544
+    # All five arms must receive the complete, identical source and catalog.
+    import json
+    for row in source:
+        inputs = [t['messages'][1]['content'] for t in tasks if t['id'] == row['id']]
+        assert len(inputs) == 5 and len(set(inputs)) == 1
+        assert json.dumps(row['messages'], ensure_ascii=False) in inputs[0]
+        assert json.dumps(row['tools'], ensure_ascii=False) in inputs[0]

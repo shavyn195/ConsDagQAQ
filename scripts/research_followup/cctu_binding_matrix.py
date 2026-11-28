@@ -185,7 +185,7 @@ def controlled_cases():
 def make_tasks(source, controlled):
     tasks = []
     cases = [dict(id=r['id'], names=r['names'], cohort='natural', domain='both', family='natural',
-                  material=json.dumps(r['messages'], ensure_ascii=False), catalog=r['tools']) for r in source]
+                  material=json.dumps(r['messages'], ensure_ascii=False), catalog=json.dumps(r['tools'], ensure_ascii=False)) for r in source]
     cases += [dict(id=r['id'], names=r['names'], cohort='controlled', domain=r['domain'], family=r['family'],
                    material=json.dumps(r['text']), catalog=json.dumps(r['names'])) for r in controlled]
     for r in cases:
