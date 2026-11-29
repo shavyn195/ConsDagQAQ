@@ -19,3 +19,13 @@
 尚不能宣布奖励分离提高了规划或解析；必须等待四臂完整逐输出回放，分别报告功能、约束、N保持及同预算差异，再按冻结门槛决定扩seed。旧已曝光切分只是探索面板，不称新盲测。
 
 每小时consdag-2实际状态PAUSED，保留当前会话，不擅自恢复；旧日志ACTIVE描述是历史状态。
+
+## 12:42 CST 最新状态（优先于上文启动记录）
+
+①三seed旧结果已全量重算：15,300条、15个seed/split，全部解析与执行指标一致、0差异。报告contribution1_reuse_replay_20261129.md，输出contribution1_reuse_replay_20261129_v1。
+
+②服务器首轮四臂已完成：360评测、1536rollout，完整回放通过。safe四臂均34/48（SFT31/48）、功能71/72、N保持24/24；faithful分别28/27/27/28（SFT29）。分离未胜合并，next_seed_gate=false。完整报告reward_separation_readout_20261129.md。原冻结审计器须用服务器Python3.12运行，原因是本机Python3.10求和导致1.33e−15精度差；没有改评分或容差。audit_reward_on_training_runtime.py已执行成功；不要再deploy原实验。
+
+后继服务器实验已部署，12:41:16取得锁运行：/root/consdag_audits/active-channel-reward-GRPO-20261129-v1；waiter362581/worker362592；本地outputs/active_reward_20261129_v1。只对有变化的通道求平均，active_plain/active_whiten两臂；同96训练行、72评测、各384rollout/24更新，复用前序已冻基线。提交28d86e3，协议active_reward_protocol_20261129.md。manage_active_reward.py仅status，不要再次deploy。完成后fetch_active_reward_metrics.py只取小结果，再audit_active_on_training_runtime.py原审计器CPU回放；审计需前序audit哈希与首批样本一致。两新臂没有结果前不称有效。
+
+本机v2已完成SFT216/216，12:41:53第一臂10/24更新、160rollout，进程56912仍运行，GPU54%/6638MiB。前40组没有组内奖励变化（其中一组所有样本均0.75），提示原训练集已高度拟合，但只属阶段诊断，尚未看完整四臂。reward日志中约−1e−10的KL来自浮点抵消，不作为负KL收益。维持冻结运行和完整结果。
