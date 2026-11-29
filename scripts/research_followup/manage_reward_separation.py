@@ -33,6 +33,12 @@ def deploy(client, sftp):
     for name in paths():
         with redirect_stdout(io.StringIO()):
             upload_file(sftp, ROOT/name, REMOTE+'/'+name)
+        assert remote_digest(sftp, REMOTE+'/'+name) == digest(ROOT/name), name
+    LOCAL.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(LOCAL/'run_source_bytes.zip', 'x', zipfile.ZIP_DEFLATED) as archive:
+        for name in paths(): archive.write(ROOT/name, name)
+    (LOCAL/'registration.json').write_text(json.dumps(dict(utc=datetime.now(timezone.utc).isoformat(),
+        archive_sha256=digest(LOCAL/'run_source_bytes.zip'), source_sha256={name:digest(ROOT/name) for name in paths()}),indent=2))
     env = ['env', 'CUDA_VISIBLE_DEVICES=', 'OMP_NUM_THREADS=1',
         'PYTHONPATH=/root/ConsDagV6Frozen/src:/root/ConsDagSubmissionReview/src', PYTHON]
     code = 'import runpy;m=runpy.run_path('+repr(REMOTE+'/tests/test_contribution2_coupled_credit.py')+');fs=[f for n,f in m.items() if n.startswith("test_")];[f() for f in fs];print("PASS",len(fs))'
@@ -53,8 +59,6 @@ def deploy(client, sftp):
         'print(json.dumps(dict(pid=child.pid)))'])
     launch = json.loads(command(client, [PYTHON, '-c', code]))
     LOCAL.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(LOCAL/'run_source_bytes.zip', 'x', zipfile.ZIP_DEFLATED) as archive:
-        for name in paths(): archive.write(ROOT/name, name)
     receipt = dict(utc=datetime.now(timezone.utc).isoformat(), remote=REMOTE,
         tests=tests, component_tests=component_tests, torch_smoke=torch_smoke, preflight=preflight, launch=launch,
         source_sha256={name: digest(ROOT/name) for name in paths()},
