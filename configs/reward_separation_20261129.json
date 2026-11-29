@@ -1,0 +1,94 @@
+{
+  "experiment": "pure-functional-constraint-reward-separation-qwen3-4b-20261129-v1",
+  "model": "Qwen3-4B",
+  "seed": 42,
+  "training_inputs": [
+    "contract"
+  ],
+  "train_rows": 96,
+  "epochs": 1,
+  "prompts_per_batch": 8,
+  "samples_per_prompt": 4,
+  "num_iterations": 2,
+  "learning_rate": 1e-05,
+  "weight_decay": 0.01,
+  "beta": 0.04,
+  "clip_epsilon": 0.2,
+  "advantage_epsilon": 0.0001,
+  "initial_ratio_tolerance": 0.05,
+  "max_seq_len": 2048,
+  "max_new_tokens": 384,
+  "train_seconds_cap": 1800,
+  "eval_seconds_cap": 600,
+  "active_seconds_cap": 7200,
+  "groups": 48,
+  "parent": "/root/consdag_audits/shared-planner-learning-20261126-v2/results",
+  "expected_parent_config_sha256": "f7cad78075572adf590b03dde35ea313a65b7c98bd7a482f54356a8a02fa4b02",
+  "dependency": "/root/consdag_audits/matched-planner-sft-inputs-20261126-v1/results",
+  "expected_matched_config_sha256": "ce5a25552dffa7a3115f9cd7d823e250a4a94855b95f6d76340976943222703a",
+  "fixed": "/root/consdag_audits/local-planning-20261126/gpu-fixed-planner",
+  "accepted_dependency_statuses": [
+    "complete"
+  ],
+  "worker": "reward_separation_runner.py",
+  "hypothesis": "Separate pure functional completion and constraint satisfaction before group standardization; isolate batch whitening with a 2x2 factorial.",
+  "sampling": "temperature=1, top_p=1, top_k=0, dropout disabled; no truncated-distribution likelihood mismatch",
+  "reward": "F=valid functional completion; C=mean verified constraint pass for valid plans, 0 for invalid; N uses F only. No faithful/minimum-edit term.",
+  "algorithm": "Token-wise clipped old-policy surrogate plus k3 KL to frozen shared SFT reference, group population-standardized outcome advantages, equal completion-mean weighting; two actual updates per sampled batch",
+  "comparison": "Four matched final24-step GRPO policies from the identical existing contract-SFT adapter; compiler stays frozen.",
+  "budget": "4 arms x384 training rollouts +5 x72 greedy evaluation calls; inherited templates are exposed development data.",
+  "selection": "Final fixed24-update models only; no seed/LR/checkpoint search.",
+  "scope": "Contribution2 planner experiment, no parser update and no anti-reward-hacking claim; parsing improvement requires separate compiler training.",
+  "reward_modes": [
+    "fraction",
+    "critical_first"
+  ],
+  "wait_seconds_cap": 10800,
+  "memory_max_seq_len": 8192,
+  "memory_prior": "/root/consdag_audits/memory-workflow-probe-20261126-v3/results",
+  "memory_prior_sha256": {
+    "scenarios.json": "4ff367f548fed27f1ce879580ff495c6e06afb8f1d133752f8c4636c2520f0f3",
+    "calls.jsonl": "cd0ebb842dd3ec705efbbc8a13dcd1bba421d711124078a08c13c3ce2b407b8c",
+    "completion.json": "de5d874cf26c56de436f7cb1698c14bc26fe77fc7ba30090dd429df4181ac06d"
+  },
+  "memory_adapter": "/root/consdag_audits/matched-planner-sft-inputs-20261126-v1/results/contract_sft/adapter",
+  "memory_adapter_sha256": {
+    "README.md": "bdb3f34762eabdb13e5d292d7d751e0e1a99b230fae744c06e119b927ce790fa",
+    "adapter_model.safetensors": "4f6b9993b819f2cf92c40459b32ef38a2a766de6e7a76b11f0e90c51a73343d6",
+    "adapter_config.json": "2a0b3c52e38897a38b59e3f0587fcb16fddd0931109870f859b4d965725c8975",
+    "chat_template.jinja": "a55ee1b1660128b7098723e0abcd92caa0788061051c62d51cbe87d9cf1974d8",
+    "tokenizer_config.json": "2e3bd3cb5055f7a903a54e7062b2fd14d21b70f4174c3ffcd9fc81ec50a25631",
+    "tokenizer.json": "be75606093db2094d7cd20f3c2f385c212750648bd6ea4fb2bf507a6a4c55506"
+  },
+  "scalar_grpo": "/root/consdag_audits/raw-contract-planner-grpo-20261126-v1/results",
+  "scalar_policy": "/root/consdag_audits/raw-contract-planner-grpo-20261126-v1/results/contract_grpo/adapter/policy",
+  "scalar_adapter_sha256": {
+    "README.md": "bdb3f34762eabdb13e5d292d7d751e0e1a99b230fae744c06e119b927ce790fa",
+    "chat_template.jinja": "a55ee1b1660128b7098723e0abcd92caa0788061051c62d51cbe87d9cf1974d8",
+    "tokenizer_config.json": "2e3bd3cb5055f7a903a54e7062b2fd14d21b70f4174c3ffcd9fc81ec50a25631",
+    "tokenizer.json": "be75606093db2094d7cd20f3c2f385c212750648bd6ea4fb2bf507a6a4c55506",
+    "policy/adapter_model.safetensors": "a17aab745967c41442e196ef00c6ae2782166a3fb26f42a57b6e3c64105dc74b",
+    "policy/adapter_config.json": "3b568734b91892b187c11b90ff63c14d9f921a9bc94078278bd13279b0be6970"
+  },
+  "scalar_grpo_sha256": {
+    "protocol.json": "c1a3bc912c3649b009f3a62810b233bef6bb671326a5a3bc89d3f7580c31be32",
+    "decisions.jsonl": "eb32867a29ae115272a9600e594da2967c596035dc321d7c67e8ce19bb71b787",
+    "results.json": "4126cac7bd59cdc5fd38e25be61f41f9d9217b45a30dc77593d824485209e244",
+    "contract_grpo/training.json": "b283ec7cbfd9f1f2c3ab4944e03317c1711fc668aa50d6744506454233fc841c"
+  },
+  "predecessor": "/root/consdag_audits/contribution1-full-auxiliary-independent-dev-20261126-v1",
+  "independent_panel": "outputs/contribution3_dataset_validation_20261126/independent_dev_panel.jsonl",
+  "independent_panel_sha256": "11aeb9dd23b4de7d3fde763f2c22e98fc445186b3f84bd003a489614d73b686a",
+  "independent_first_stage": "/root/consdag_audits/contribution1-full-auxiliary-independent-dev-20261126-v1/results/first_stage_calls.jsonl",
+  "critical_types": [
+    "privacy",
+    "tool_auth"
+  ],
+  "reward_mode": "pure_function_constraint",
+  "arms": [
+    "merged_plain",
+    "separate_plain",
+    "merged_whiten",
+    "separate_whiten"
+  ]
+}
