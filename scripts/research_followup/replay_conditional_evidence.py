@@ -1,6 +1,7 @@
 """CPU replay of conditional outputs/credit and training-only field diagnostics."""
 from collections import Counter, defaultdict
 import json
+import sys
 from pathlib import Path
 from common import sha, read_rows
 from audit_compiler_reward import record, summarize
@@ -23,6 +24,8 @@ def strict_f1(row, parsed):
 
 
 def main():
+    if sys.version_info[:3] != (3,10,19):
+        raise RuntimeError('Exact floating-point replay requires the registered Python 3.10.19; use .venv-consdag-4060-py310/Scripts/python.exe')
     manifest = json.loads((LOCAL/'manifest.json').read_text())
     for label, files in manifest.items():
         for name, value in files.items():
@@ -113,7 +116,7 @@ def main():
             counts['core_constant_strict_variable_groups']=sum(len({c for c,s in g})==1 and len({s for c,s in g})>1 for g in groups.values())
             counts['strict_variable_groups']=sum(len({s for c,s in g})>1 for g in groups.values())
             diagnostic[label+'/'+path.parent.name]=dict(counts=counts,core_matched_field_mismatches=mismatches)
-    result=dict(status='PASS',eval_calls=648,rollouts_replayed=768,sft_exact_calibration=True,
+    result=dict(status='PASS',python=sys.version.split()[0],eval_calls=648,rollouts_replayed=768,sft_exact_calibration=True,
                 first_batch_equal=True,summaries=summaries,training=training,training_field_diagnostic=diagnostic)
     (LOCAL/'conditional_local_replay.json').write_text(json.dumps(result,indent=2))
     print(json.dumps({k:v for k,v in result.items() if k not in ['training','summaries']},indent=2))
