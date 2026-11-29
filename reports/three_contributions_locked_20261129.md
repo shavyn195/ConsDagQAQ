@@ -15,3 +15,5 @@
 方法表述以约束感知工具规划为中心，可信数据空间是实验场景，不扩大到任意程序或文本任务。借鉴的Beyond ReAct、GRPO、GDPO等仍按实际来源引用；背景和出发点差异需与具体机制和实验结合，不能改写来源。已有近邻作为完整强基线或明确标注的适配基线；不因为使用相似模块而放弃三条主线。
 
 新服务器任务：cap-binding-qwen3-4b-intervention-training-20261129-v1，11:11 CST启动，4臂×1178条件查询；归属①。随后接②奖励分离实验。本机既有pytorch-gpu环境出现OpenMP重复加载且transformers不支持Qwen3，正在项目内建立隔离环境，不修改原环境，不设置忽略运行库错误的开关。
+
+2026-11-29中午更新：上述为启动时状态。cap-binding已完成并审计，服务器②四臂运行中；本机环境已修复，compiler_reward_separation_20261129_v2通过真实反传及冻结reference检查后于12:12 CST启动。①旧三seed共15,300条保存输出的全评分重算也已通过、0差异。最新状态与路径见continuation_20261129_reward_separation.md，复用清单见contributions_1_3_reuse_20261129.md。
