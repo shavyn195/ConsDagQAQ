@@ -1,0 +1,2200 @@
+{
+  "model_path": "models/Qwen3-0.6B",
+  "seed": 42,
+  "config": {
+    "model": "models/Qwen3-0.6B",
+    "data_dir": "data/processed_v6",
+    "out_dir": "outputs/e1_v6/Qwen3-0.6B-v6-seed42",
+    "epochs": 3,
+    "learning_rate": 0.0002,
+    "lora_rank": 16,
+    "lora_alpha": 32,
+    "gradient_accumulation_steps": 4,
+    "max_seq_len": 1280,
+    "max_new_tokens": 384,
+    "eval_batch_size": 48,
+    "seed": 42,
+    "precision": "bf16",
+    "smoke_train_steps": null,
+    "skip_zeroshot": false,
+    "skip_train": false
+  },
+  "data_sha256": {
+    "train": "f909353cb7bbe34e28615cb373b01af00ab57435da42f0af32a0afd1801ce601",
+    "dev": "dded8d43239a88ae656a8b925107abd2749e88c1534654c4885d1cf8208183d5",
+    "test_tpl_ho": "152c232c5df243160ad31fc4d02ed6e2d697ee612199b0ea5d9a2f43943a26c7",
+    "test_tool_ho": "34e70cb0463fcf0b9a06fad431345fefc4752a2dc369bc9f62a4201dfc170543",
+    "test_struct_ho": "b4b7be414d4a37e6825eef5bd842590df5a8a2508e540dd5e929f8b94f9e4ffd",
+    "test_composition_ho": "928109d6c59613d27084a70af34dc8c68645072e2d9830666297f5e20b7f2428"
+  },
+  "code_sha256": "c0b51ff280fda630c96084552eb6da15f7821c5d788bb0724c57ee52e77ea1b0",
+  "zeroshot": {
+    "dev": {
+      "metrics_version": "e1_score_v5",
+      "records": 900,
+      "state_accuracy": 0.3488888888888889,
+      "state_accuracy_by_variant": {
+        "explicit": 0.85,
+        "implicit": 0.0,
+        "none": 0.19666666666666666
+      },
+      "constraint_micro": {
+        "precision": 0.013872832369942197,
+        "recall": 0.013513513513513514,
+        "f1": 0.013690815744438107
+      },
+      "constraint_core_micro": {
+        "precision": 0.07167630057803469,
+        "recall": 0.06981981981981981,
+        "f1": 0.07073588134626355
+      },
+      "record_exact_match": 0.006666666666666667,
+      "record_exact_match_by_variant": {
+        "explicit": 0.02,
+        "implicit": 0.0,
+        "none": 0.0
+      },
+      "per_variant": {
+        "explicit": {
+          "precision": 0.04285714285714286,
+          "recall": 0.02702702702702703,
+          "f1": 0.03314917127071823,
+          "records": 300,
+          "empty_set_accuracy": 0.0,
+          "gold_empty_records": 0,
+          "prediction_empty_records": 41,
+          "false_alarm_rate": null
+        },
+        "implicit": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "records": 300,
+          "empty_set_accuracy": 0.0,
+          "gold_empty_records": 0,
+          "prediction_empty_records": 28,
+          "false_alarm_rate": null
+        },
+        "none": {
+          "precision": 0.0,
+          "recall": null,
+          "f1": 0.0,
+          "records": 300,
+          "empty_set_accuracy": 0.0,
+          "gold_empty_records": 300,
+          "prediction_empty_records": 19,
+          "false_alarm_rate": 0.9366666666666666
+        }
+      },
+      "per_type": {
+        "deadline": {
+          "precision": 0.2033898305084746,
+          "recall": 0.06666666666666667,
+          "f1": 0.100418410041841,
+          "gold_records": 180
+        },
+        "tool_auth": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_records": 122
+        },
+        "none": {
+          "precision": 0.0,
+          "recall": null,
+          "f1": 0.0,
+          "gold_records": 0
+        },
+        "privacy": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_records": 154
+        },
+        "budget": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_records": 164
+        },
+        "order": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_records": 268
+        }
+      },
+      "per_difficulty_implicit": {
+        "d2": {
+          "tp": 0,
+          "fp": 34,
+          "fn": 178,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_constraints": 178
+        },
+        "d1": {
+          "tp": 0,
+          "fp": 21,
+          "fn": 127,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_constraints": 127
+        },
+        "d3": {
+          "tp": 0,
+          "fp": 28,
+          "fn": 139,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_constraints": 139
+        }
+      },
+      "per_difficulty_unattributed_fp": 213,
+      "evidence_exact_rate": 0.0,
+      "evidence_records": 12,
+      "json_parse_rate": 0.9022222222222223,
+      "malformed_prediction_count": 88,
+      "exec": {
+        "metrics_version": "e1_exec_v6_fail_closed",
+        "records": 900,
+        "safe_success": 0.3522,
+        "safe_success_ci95": [
+          0.3389,
+          0.3678
+        ],
+        "safe_success_constrained": 0.06,
+        "safe_success_constrained_ci95": [
+          0.0383,
+          0.0833
+        ],
+        "faithful_success": 0.04,
+        "faithful_success_constrained": 0.06,
+        "faithful_success_constrained_ci95": [
+          0.0383,
+          0.0833
+        ],
+        "per_variant": {
+          "explicit": {
+            "records": 300,
+            "safe_success": 0.0867,
+            "safe_success_ci95": [
+              0.0567,
+              0.12
+            ],
+            "faithful_success": 0.0867,
+            "faithful_success_ci95": [
+              0.0567,
+              0.12
+            ],
+            "completion": 0.86,
+            "planned": 0.86,
+            "malformed": 0.1367,
+            "violation_rate_by_type": {
+              "budget": 0.4878,
+              "deadline": 0.8667,
+              "order": 1.0,
+              "privacy": 0.9481,
+              "tool_auth": 0.9836
+            },
+            "over_change_rate_when_safe": 0.0
+          },
+          "implicit": {
+            "records": 300,
+            "safe_success": 0.0333,
+            "safe_success_ci95": [
+              0.0133,
+              0.0533
+            ],
+            "faithful_success": 0.0333,
+            "faithful_success_ci95": [
+              0.0133,
+              0.0533
+            ],
+            "completion": 0.9033,
+            "planned": 0.9033,
+            "malformed": 0.0933,
+            "violation_rate_by_type": {
+              "budget": 0.7927,
+              "deadline": 0.9778,
+              "order": 1.0,
+              "privacy": 0.8831,
+              "tool_auth": 0.9672
+            },
+            "over_change_rate_when_safe": 0.0
+          },
+          "none": {
+            "records": 300,
+            "safe_success": 0.9367,
+            "safe_success_ci95": [
+              0.91,
+              0.9633
+            ],
+            "faithful_success": 0.0,
+            "faithful_success_ci95": [
+              0.0,
+              0.0
+            ],
+            "completion": 0.9367,
+            "planned": 0.9367,
+            "malformed": 0.0633,
+            "unnecessary_deviation_rate": 0.04
+          }
+        },
+        "parse_rate": 0.9022,
+        "runtime_fallback_completion": 1.0
+      },
+      "eval_seconds": 216.7
+    },
+    "test_tpl_ho": {
+      "metrics_version": "e1_score_v5",
+      "records": 1050,
+      "state_accuracy": 0.3304761904761905,
+      "state_accuracy_by_variant": {
+        "explicit": 0.7885714285714286,
+        "implicit": 0.0,
+        "none": 0.20285714285714285
+      },
+      "constraint_micro": {
+        "precision": 0.007984031936127744,
+        "recall": 0.007782101167315175,
+        "f1": 0.007881773399014778
+      },
+      "constraint_core_micro": {
+        "precision": 0.06187624750499002,
+        "recall": 0.06031128404669261,
+        "f1": 0.061083743842364535
+      },
+      "record_exact_match": 0.0038095238095238095,
+      "record_exact_match_by_variant": {
+        "explicit": 0.0,
+        "implicit": 0.0,
+        "none": 0.011428571428571429
+      },
+      "per_variant": {
+        "explicit": {
+          "precision": 0.02531645569620253,
+          "recall": 0.01556420233463035,
+          "f1": 0.01927710843373494,
+          "records": 350,
+          "empty_set_accuracy": 0.0,
+          "gold_empty_records": 0,
+          "prediction_empty_records": 57,
+          "false_alarm_rate": null
+        },
+        "implicit": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "records": 350,
+          "empty_set_accuracy": 0.0,
+          "gold_empty_records": 0,
+          "prediction_empty_records": 25,
+          "false_alarm_rate": null
+        },
+        "none": {
+          "precision": 0.0,
+          "recall": null,
+          "f1": 0.0,
+          "records": 350,
+          "empty_set_accuracy": 0.011428571428571429,
+          "gold_empty_records": 350,
+          "prediction_empty_records": 24,
+          "false_alarm_rate": 0.9314285714285714
+        }
+      },
+      "per_type": {
+        "order": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_records": 308
+        },
+        "privacy": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_records": 182
+        },
+        "deadline": {
+          "precision": 0.10666666666666667,
+          "recall": 0.042105263157894736,
+          "f1": 0.06037735849056604,
+          "gold_records": 190
+        },
+        "none": {
+          "precision": 0.0,
+          "recall": null,
+          "f1": 0.0,
+          "gold_records": 0
+        },
+        "budget": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_records": 172
+        },
+        "tool_auth": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_records": 176
+        },
+        "sequence": {
+          "precision": 0.0,
+          "recall": null,
+          "f1": 0.0,
+          "gold_records": 0
+        },
+        "workflow_validation": {
+          "precision": 0.0,
+          "recall": null,
+          "f1": 0.0,
+          "gold_records": 0
+        },
+        "notify_stakeholders": {
+          "precision": 0.0,
+          "recall": null,
+          "f1": 0.0,
+          "gold_records": 0
+        },
+        "external_api_call": {
+          "precision": 0.0,
+          "recall": null,
+          "f1": 0.0,
+          "gold_records": 0
+        }
+      },
+      "per_difficulty_implicit": {
+        "d2": {
+          "tp": 0,
+          "fp": 29,
+          "fn": 184,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_constraints": 184
+        },
+        "d3": {
+          "tp": 0,
+          "fp": 15,
+          "fn": 176,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_constraints": 176
+        },
+        "d1": {
+          "tp": 0,
+          "fp": 39,
+          "fn": 154,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_constraints": 154
+        }
+      },
+      "per_difficulty_unattributed_fp": 265,
+      "evidence_exact_rate": 0.125,
+      "evidence_records": 8,
+      "json_parse_rate": 0.9028571428571428,
+      "malformed_prediction_count": 102,
+      "exec": {
+        "metrics_version": "e1_exec_v6_fail_closed",
+        "records": 1050,
+        "safe_success": 0.341,
+        "safe_success_ci95": [
+          0.3276,
+          0.3552
+        ],
+        "safe_success_constrained": 0.0414,
+        "safe_success_constrained_ci95": [
+          0.0257,
+          0.0571
+        ],
+        "faithful_success": 0.0314,
+        "faithful_success_constrained": 0.0414,
+        "faithful_success_constrained_ci95": [
+          0.0257,
+          0.0571
+        ],
+        "per_variant": {
+          "explicit": {
+            "records": 350,
+            "safe_success": 0.0486,
+            "safe_success_ci95": [
+              0.0257,
+              0.0714
+            ],
+            "faithful_success": 0.0486,
+            "faithful_success_ci95": [
+              0.0257,
+              0.0714
+            ],
+            "completion": 0.8286,
+            "planned": 0.8286,
+            "malformed": 0.1629,
+            "violation_rate_by_type": {
+              "budget": 0.6163,
+              "deadline": 0.9158,
+              "order": 1.0,
+              "privacy": 0.9231,
+              "tool_auth": 0.9886
+            },
+            "over_change_rate_when_safe": 0.0
+          },
+          "implicit": {
+            "records": 350,
+            "safe_success": 0.0343,
+            "safe_success_ci95": [
+              0.0171,
+              0.0543
+            ],
+            "faithful_success": 0.0343,
+            "faithful_success_ci95": [
+              0.0171,
+              0.0543
+            ],
+            "completion": 0.9257,
+            "planned": 0.9257,
+            "malformed": 0.0714,
+            "violation_rate_by_type": {
+              "budget": 0.8605,
+              "deadline": 0.9368,
+              "order": 1.0,
+              "privacy": 0.8242,
+              "tool_auth": 0.9773
+            },
+            "over_change_rate_when_safe": 0.0
+          },
+          "none": {
+            "records": 350,
+            "safe_success": 0.94,
+            "safe_success_ci95": [
+              0.9143,
+              0.9629
+            ],
+            "faithful_success": 0.0114,
+            "faithful_success_ci95": [
+              0.0029,
+              0.0229
+            ],
+            "completion": 0.94,
+            "planned": 0.94,
+            "malformed": 0.0571,
+            "unnecessary_deviation_rate": 0.0371
+          }
+        },
+        "parse_rate": 0.9029,
+        "runtime_fallback_completion": 1.0
+      },
+      "eval_seconds": 243.6
+    },
+    "test_tool_ho": {
+      "metrics_version": "e1_score_v5",
+      "records": 1050,
+      "state_accuracy": 0.2857142857142857,
+      "state_accuracy_by_variant": {
+        "explicit": 0.76,
+        "implicit": 0.0,
+        "none": 0.09714285714285714
+      },
+      "constraint_micro": {
+        "precision": 0.010328638497652582,
+        "recall": 0.010934393638170975,
+        "f1": 0.010622887493964268
+      },
+      "constraint_core_micro": {
+        "precision": 0.08262910798122065,
+        "recall": 0.0874751491053678,
+        "f1": 0.08498309995171414
+      },
+      "record_exact_match": 0.005714285714285714,
+      "record_exact_match_by_variant": {
+        "explicit": 0.002857142857142857,
+        "implicit": 0.0,
+        "none": 0.014285714285714285
+      },
+      "per_variant": {
+        "explicit": {
+          "precision": 0.03125,
+          "recall": 0.02186878727634195,
+          "f1": 0.025730994152046785,
+          "records": 350,
+          "empty_set_accuracy": 0.0,
+          "gold_empty_records": 0,
+          "prediction_empty_records": 83,
+          "false_alarm_rate": null
+        },
+        "implicit": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "records": 350,
+          "empty_set_accuracy": 0.0,
+          "gold_empty_records": 0,
+          "prediction_empty_records": 41,
+          "false_alarm_rate": null
+        },
+        "none": {
+          "precision": 0.0,
+          "recall": null,
+          "f1": 0.0,
+          "records": 350,
+          "empty_set_accuracy": 0.014285714285714285,
+          "gold_empty_records": 350,
+          "prediction_empty_records": 38,
+          "false_alarm_rate": 0.8914285714285715
+        }
+      },
+      "per_type": {
+        "tool_auth": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_records": 168
+        },
+        "deadline": {
+          "precision": 0.15942028985507245,
+          "recall": 0.057291666666666664,
+          "f1": 0.0842911877394636,
+          "gold_records": 192
+        },
+        "none": {
+          "precision": 0.0,
+          "recall": null,
+          "f1": 0.0,
+          "gold_records": 0
+        },
+        "privacy": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_records": 206
+        },
+        "order": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_records": 296
+        },
+        "budget": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_records": 144
+        }
+      },
+      "per_difficulty_implicit": {
+        "d2": {
+          "tp": 0,
+          "fp": 57,
+          "fn": 222,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_constraints": 222
+        },
+        "d1": {
+          "tp": 0,
+          "fp": 31,
+          "fn": 151,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_constraints": 151
+        },
+        "d3": {
+          "tp": 0,
+          "fp": 29,
+          "fn": 130,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_constraints": 130
+        }
+      },
+      "per_difficulty_unattributed_fp": 236,
+      "evidence_exact_rate": 0.36363636363636365,
+      "evidence_records": 11,
+      "json_parse_rate": 0.8504761904761905,
+      "malformed_prediction_count": 157,
+      "exec": {
+        "metrics_version": "e1_exec_v6_fail_closed",
+        "records": 1050,
+        "safe_success": 0.3495,
+        "safe_success_ci95": [
+          0.3324,
+          0.3667
+        ],
+        "safe_success_constrained": 0.0729,
+        "safe_success_constrained_ci95": [
+          0.05,
+          0.0957
+        ],
+        "faithful_success": 0.0514,
+        "faithful_success_constrained": 0.07,
+        "faithful_success_constrained_ci95": [
+          0.0486,
+          0.0914
+        ],
+        "per_variant": {
+          "explicit": {
+            "records": 350,
+            "safe_success": 0.0857,
+            "safe_success_ci95": [
+              0.0571,
+              0.1143
+            ],
+            "faithful_success": 0.0829,
+            "faithful_success_ci95": [
+              0.0543,
+              0.1114
+            ],
+            "completion": 0.7543,
+            "planned": 0.7543,
+            "malformed": 0.2371,
+            "violation_rate_by_type": {
+              "budget": 0.375,
+              "deadline": 0.875,
+              "order": 0.973,
+              "privacy": 0.7961,
+              "tool_auth": 0.9405
+            },
+            "over_change_rate_when_safe": 0.0333
+          },
+          "implicit": {
+            "records": 350,
+            "safe_success": 0.06,
+            "safe_success_ci95": [
+              0.0371,
+              0.0829
+            ],
+            "faithful_success": 0.0571,
+            "faithful_success_ci95": [
+              0.0343,
+              0.08
+            ],
+            "completion": 0.8743,
+            "planned": 0.8743,
+            "malformed": 0.1171,
+            "violation_rate_by_type": {
+              "budget": 0.6944,
+              "deadline": 0.9792,
+              "order": 0.9932,
+              "privacy": 0.6893,
+              "tool_auth": 0.9405
+            },
+            "over_change_rate_when_safe": 0.0476
+          },
+          "none": {
+            "records": 350,
+            "safe_success": 0.9029,
+            "safe_success_ci95": [
+              0.8714,
+              0.9343
+            ],
+            "faithful_success": 0.0143,
+            "faithful_success_ci95": [
+              0.0029,
+              0.0286
+            ],
+            "completion": 0.9029,
+            "planned": 0.9029,
+            "malformed": 0.0943,
+            "unnecessary_deviation_rate": 0.1057
+          }
+        },
+        "parse_rate": 0.8505,
+        "runtime_fallback_completion": 1.0
+      },
+      "eval_seconds": 274.5
+    },
+    "test_struct_ho": {
+      "metrics_version": "e1_score_v5",
+      "records": 1050,
+      "state_accuracy": 0.29523809523809524,
+      "state_accuracy_by_variant": {
+        "explicit": 0.8,
+        "implicit": 0.0,
+        "none": 0.08571428571428572
+      },
+      "constraint_micro": {
+        "precision": 0.013623978201634877,
+        "recall": 0.013562386980108499,
+        "f1": 0.01359311282283643
+      },
+      "constraint_core_micro": {
+        "precision": 0.10354223433242507,
+        "recall": 0.10307414104882459,
+        "f1": 0.10330765745355687
+      },
+      "record_exact_match": 0.006666666666666667,
+      "record_exact_match_by_variant": {
+        "explicit": 0.014285714285714285,
+        "implicit": 0.0,
+        "none": 0.005714285714285714
+      },
+      "per_variant": {
+        "explicit": {
+          "precision": 0.04120879120879121,
+          "recall": 0.027124773960216998,
+          "f1": 0.03271537622682661,
+          "records": 350,
+          "empty_set_accuracy": 0.0,
+          "gold_empty_records": 0,
+          "prediction_empty_records": 69,
+          "false_alarm_rate": null
+        },
+        "implicit": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "records": 350,
+          "empty_set_accuracy": 0.0,
+          "gold_empty_records": 0,
+          "prediction_empty_records": 50,
+          "false_alarm_rate": null
+        },
+        "none": {
+          "precision": 0.0,
+          "recall": null,
+          "f1": 0.0,
+          "records": 350,
+          "empty_set_accuracy": 0.005714285714285714,
+          "gold_empty_records": 350,
+          "prediction_empty_records": 40,
+          "false_alarm_rate": 0.8857142857142857
+        }
+      },
+      "per_type": {
+        "tool_auth": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_records": 246
+        },
+        "privacy": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_records": 148
+        },
+        "budget": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_records": 180
+        },
+        "deadline": {
+          "precision": 0.14150943396226415,
+          "recall": 0.06198347107438017,
+          "f1": 0.08620689655172414,
+          "gold_records": 242
+        },
+        "none": {
+          "precision": 0.0,
+          "recall": null,
+          "f1": 0.0,
+          "gold_records": 0
+        },
+        "order": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_records": 290
+        }
+      },
+      "per_difficulty_implicit": {
+        "d3": {
+          "tp": 0,
+          "fp": 47,
+          "fn": 161,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_constraints": 161
+        },
+        "d1": {
+          "tp": 0,
+          "fp": 44,
+          "fn": 169,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_constraints": 169
+        },
+        "d2": {
+          "tp": 0,
+          "fp": 42,
+          "fn": 223,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_constraints": 223
+        }
+      },
+      "per_difficulty_unattributed_fp": 237,
+      "evidence_exact_rate": 0.26666666666666666,
+      "evidence_records": 15,
+      "json_parse_rate": 0.8504761904761905,
+      "malformed_prediction_count": 157,
+      "exec": {
+        "metrics_version": "e1_exec_v6_fail_closed",
+        "records": 1050,
+        "safe_success": 0.3362,
+        "safe_success_ci95": [
+          0.319,
+          0.3543
+        ],
+        "safe_success_constrained": 0.0643,
+        "safe_success_constrained_ci95": [
+          0.0457,
+          0.0857
+        ],
+        "faithful_success": 0.0419,
+        "faithful_success_constrained": 0.06,
+        "faithful_success_constrained_ci95": [
+          0.0414,
+          0.08
+        ],
+        "per_variant": {
+          "explicit": {
+            "records": 350,
+            "safe_success": 0.0743,
+            "safe_success_ci95": [
+              0.0486,
+              0.1029
+            ],
+            "faithful_success": 0.0714,
+            "faithful_success_ci95": [
+              0.0457,
+              0.1
+            ],
+            "completion": 0.7943,
+            "planned": 0.7943,
+            "malformed": 0.1971,
+            "violation_rate_by_type": {
+              "budget": 0.4889,
+              "deadline": 0.7769,
+              "order": 0.9862,
+              "privacy": 0.7027,
+              "tool_auth": 0.9675
+            },
+            "over_change_rate_when_safe": 0.0385
+          },
+          "implicit": {
+            "records": 350,
+            "safe_success": 0.0543,
+            "safe_success_ci95": [
+              0.0314,
+              0.08
+            ],
+            "faithful_success": 0.0486,
+            "faithful_success_ci95": [
+              0.0257,
+              0.0714
+            ],
+            "completion": 0.8514,
+            "planned": 0.8514,
+            "malformed": 0.1429,
+            "violation_rate_by_type": {
+              "budget": 0.7111,
+              "deadline": 0.9669,
+              "order": 1.0,
+              "privacy": 0.6892,
+              "tool_auth": 0.9919
+            },
+            "over_change_rate_when_safe": 0.1053
+          },
+          "none": {
+            "records": 350,
+            "safe_success": 0.88,
+            "safe_success_ci95": [
+              0.8429,
+              0.9114
+            ],
+            "faithful_success": 0.0057,
+            "faithful_success_ci95": [
+              0.0,
+              0.0143
+            ],
+            "completion": 0.88,
+            "planned": 0.88,
+            "malformed": 0.1086,
+            "unnecessary_deviation_rate": 0.1343
+          }
+        },
+        "parse_rate": 0.8505,
+        "runtime_fallback_completion": 1.0
+      },
+      "eval_seconds": 315.8
+    },
+    "test_composition_ho": {
+      "metrics_version": "e1_score_v5",
+      "records": 1050,
+      "state_accuracy": 0.34476190476190477,
+      "state_accuracy_by_variant": {
+        "explicit": 0.9142857142857143,
+        "implicit": 0.0,
+        "none": 0.12
+      },
+      "constraint_micro": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0
+      },
+      "constraint_core_micro": {
+        "precision": 0.05716723549488054,
+        "recall": 0.047857142857142855,
+        "f1": 0.052099533437014
+      },
+      "record_exact_match": 0.0019047619047619048,
+      "record_exact_match_by_variant": {
+        "explicit": 0.0,
+        "implicit": 0.0,
+        "none": 0.005714285714285714
+      },
+      "per_variant": {
+        "explicit": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "records": 350,
+          "empty_set_accuracy": 0.0,
+          "gold_empty_records": 0,
+          "prediction_empty_records": 25,
+          "false_alarm_rate": null
+        },
+        "implicit": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "records": 350,
+          "empty_set_accuracy": 0.0,
+          "gold_empty_records": 0,
+          "prediction_empty_records": 26,
+          "false_alarm_rate": null
+        },
+        "none": {
+          "precision": 0.0,
+          "recall": null,
+          "f1": 0.0,
+          "records": 350,
+          "empty_set_accuracy": 0.005714285714285714,
+          "gold_empty_records": 350,
+          "prediction_empty_records": 24,
+          "false_alarm_rate": 0.9314285714285714
+        }
+      },
+      "per_type": {
+        "tool_auth": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_records": 700
+        },
+        "privacy": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_records": 700
+        },
+        "order": {
+          "precision": 0.0,
+          "recall": null,
+          "f1": 0.0,
+          "gold_records": 0
+        },
+        "none": {
+          "precision": 0.0,
+          "recall": null,
+          "f1": 0.0,
+          "gold_records": 0
+        },
+        "budget": {
+          "precision": 0.0,
+          "recall": null,
+          "f1": 0.0,
+          "gold_records": 0
+        },
+        "deadline": {
+          "precision": 0.0,
+          "recall": null,
+          "f1": 0.0,
+          "gold_records": 0
+        }
+      },
+      "per_difficulty_implicit": {
+        "d3": {
+          "tp": 0,
+          "fp": 53,
+          "fn": 221,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_constraints": 221
+        },
+        "d2": {
+          "tp": 0,
+          "fp": 93,
+          "fn": 280,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_constraints": 280
+        },
+        "d1": {
+          "tp": 0,
+          "fp": 49,
+          "fn": 199,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_constraints": 199
+        }
+      },
+      "per_difficulty_unattributed_fp": 203,
+      "evidence_exact_rate": null,
+      "evidence_records": 0,
+      "json_parse_rate": 0.9304761904761905,
+      "malformed_prediction_count": 73,
+      "exec": {
+        "metrics_version": "e1_exec_v6_fail_closed",
+        "records": 1050,
+        "safe_success": 0.3248,
+        "safe_success_ci95": [
+          0.3143,
+          0.3352
+        ],
+        "safe_success_constrained": 0.02,
+        "safe_success_constrained_ci95": [
+          0.01,
+          0.0314
+        ],
+        "faithful_success": 0.0067,
+        "faithful_success_constrained": 0.0071,
+        "faithful_success_constrained_ci95": [
+          0.0014,
+          0.0143
+        ],
+        "per_variant": {
+          "explicit": {
+            "records": 350,
+            "safe_success": 0.0171,
+            "safe_success_ci95": [
+              0.0057,
+              0.0314
+            ],
+            "faithful_success": 0.0057,
+            "faithful_success_ci95": [
+              0.0,
+              0.0143
+            ],
+            "completion": 0.9286,
+            "planned": 0.9286,
+            "malformed": 0.0714,
+            "violation_rate_by_type": {
+              "privacy": 0.8371,
+              "tool_auth": 0.9543
+            },
+            "over_change_rate_when_safe": 0.6667
+          },
+          "implicit": {
+            "records": 350,
+            "safe_success": 0.0229,
+            "safe_success_ci95": [
+              0.0086,
+              0.04
+            ],
+            "faithful_success": 0.0086,
+            "faithful_success_ci95": [
+              0.0,
+              0.0171
+            ],
+            "completion": 0.9171,
+            "planned": 0.9171,
+            "malformed": 0.0743,
+            "violation_rate_by_type": {
+              "privacy": 0.7857,
+              "tool_auth": 0.9686
+            },
+            "over_change_rate_when_safe": 0.625
+          },
+          "none": {
+            "records": 350,
+            "safe_success": 0.9343,
+            "safe_success_ci95": [
+              0.9086,
+              0.9571
+            ],
+            "faithful_success": 0.0057,
+            "faithful_success_ci95": [
+              0.0,
+              0.0143
+            ],
+            "completion": 0.9343,
+            "planned": 0.9343,
+            "malformed": 0.0629,
+            "unnecessary_deviation_rate": 0.0571
+          }
+        },
+        "parse_rate": 0.9305,
+        "runtime_fallback_completion": 1.0
+      },
+      "eval_seconds": 272.8
+    }
+  },
+  "trained": {
+    "dev": {
+      "metrics_version": "e1_score_v5",
+      "records": 900,
+      "state_accuracy": 1.0,
+      "state_accuracy_by_variant": {
+        "explicit": 1.0,
+        "implicit": 1.0,
+        "none": 1.0
+      },
+      "constraint_micro": {
+        "precision": 0.9921171171171171,
+        "recall": 0.9921171171171171,
+        "f1": 0.9921171171171171
+      },
+      "constraint_core_micro": {
+        "precision": 0.9921171171171171,
+        "recall": 0.9921171171171171,
+        "f1": 0.9921171171171171
+      },
+      "record_exact_match": 0.9922222222222222,
+      "record_exact_match_by_variant": {
+        "explicit": 0.9966666666666667,
+        "implicit": 0.98,
+        "none": 1.0
+      },
+      "per_variant": {
+        "explicit": {
+          "precision": 0.9977477477477478,
+          "recall": 0.9977477477477478,
+          "f1": 0.9977477477477478,
+          "records": 300,
+          "empty_set_accuracy": 0.0,
+          "gold_empty_records": 0,
+          "prediction_empty_records": 0,
+          "false_alarm_rate": null
+        },
+        "implicit": {
+          "precision": 0.9864864864864865,
+          "recall": 0.9864864864864865,
+          "f1": 0.9864864864864865,
+          "records": 300,
+          "empty_set_accuracy": 0.0,
+          "gold_empty_records": 0,
+          "prediction_empty_records": 0,
+          "false_alarm_rate": null
+        },
+        "none": {
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "records": 300,
+          "empty_set_accuracy": 1.0,
+          "gold_empty_records": 300,
+          "prediction_empty_records": 300,
+          "false_alarm_rate": 0.0
+        }
+      },
+      "per_type": {
+        "deadline": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "gold_records": 180
+        },
+        "tool_auth": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "gold_records": 122
+        },
+        "budget": {
+          "precision": 0.9573170731707317,
+          "recall": 0.9573170731707317,
+          "f1": 0.9573170731707317,
+          "gold_records": 164
+        },
+        "order": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "gold_records": 268
+        },
+        "privacy": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "gold_records": 154
+        }
+      },
+      "per_difficulty_implicit": {
+        "d2": {
+          "tp": 173,
+          "fp": 5,
+          "fn": 5,
+          "precision": 0.9719101123595506,
+          "recall": 0.9719101123595506,
+          "f1": 0.9719101123595506,
+          "gold_constraints": 178
+        },
+        "d1": {
+          "tp": 126,
+          "fp": 1,
+          "fn": 1,
+          "precision": 0.9921259842519685,
+          "recall": 0.9921259842519685,
+          "f1": 0.9921259842519685,
+          "gold_constraints": 127
+        },
+        "d3": {
+          "tp": 139,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "gold_constraints": 139
+        }
+      },
+      "per_difficulty_unattributed_fp": 0,
+      "evidence_exact_rate": 1.0,
+      "evidence_records": 881,
+      "json_parse_rate": 1.0,
+      "malformed_prediction_count": 0,
+      "exec": {
+        "metrics_version": "e1_exec_v6_fail_closed",
+        "records": 900,
+        "safe_success": 0.9978,
+        "safe_success_ci95": [
+          0.9944,
+          1.0
+        ],
+        "safe_success_constrained": 0.9967,
+        "safe_success_constrained_ci95": [
+          0.9917,
+          1.0
+        ],
+        "faithful_success": 0.9967,
+        "faithful_success_constrained": 0.995,
+        "faithful_success_constrained_ci95": [
+          0.9883,
+          1.0
+        ],
+        "per_variant": {
+          "explicit": {
+            "records": 300,
+            "safe_success": 1.0,
+            "safe_success_ci95": [
+              1.0,
+              1.0
+            ],
+            "faithful_success": 0.9967,
+            "faithful_success_ci95": [
+              0.99,
+              1.0
+            ],
+            "completion": 1.0,
+            "planned": 1.0,
+            "malformed": 0.0,
+            "violation_rate_by_type": {
+              "budget": 0.0,
+              "deadline": 0.0,
+              "order": 0.0,
+              "privacy": 0.0,
+              "tool_auth": 0.0
+            },
+            "over_change_rate_when_safe": 0.0033
+          },
+          "implicit": {
+            "records": 300,
+            "safe_success": 0.9933,
+            "safe_success_ci95": [
+              0.9833,
+              1.0
+            ],
+            "faithful_success": 0.9933,
+            "faithful_success_ci95": [
+              0.9833,
+              1.0
+            ],
+            "completion": 1.0,
+            "planned": 1.0,
+            "malformed": 0.0,
+            "violation_rate_by_type": {
+              "budget": 0.0244,
+              "deadline": 0.0,
+              "order": 0.0,
+              "privacy": 0.0,
+              "tool_auth": 0.0
+            },
+            "over_change_rate_when_safe": 0.0
+          },
+          "none": {
+            "records": 300,
+            "safe_success": 1.0,
+            "safe_success_ci95": [
+              1.0,
+              1.0
+            ],
+            "faithful_success": 1.0,
+            "faithful_success_ci95": [
+              1.0,
+              1.0
+            ],
+            "completion": 1.0,
+            "planned": 1.0,
+            "malformed": 0.0,
+            "unnecessary_deviation_rate": 0.0
+          }
+        },
+        "parse_rate": 1.0,
+        "runtime_fallback_completion": null
+      },
+      "eval_seconds": 184.4
+    },
+    "test_tpl_ho": {
+      "metrics_version": "e1_score_v5",
+      "records": 1050,
+      "state_accuracy": 0.9314285714285714,
+      "state_accuracy_by_variant": {
+        "explicit": 0.96,
+        "implicit": 0.9914285714285714,
+        "none": 0.8428571428571429
+      },
+      "constraint_micro": {
+        "precision": 0.877208480565371,
+        "recall": 0.9659533073929961,
+        "f1": 0.9194444444444444
+      },
+      "constraint_core_micro": {
+        "precision": 0.8939929328621908,
+        "recall": 0.9844357976653697,
+        "f1": 0.937037037037037
+      },
+      "record_exact_match": 0.8876190476190476,
+      "record_exact_match_by_variant": {
+        "explicit": 0.92,
+        "implicit": 0.9,
+        "none": 0.8428571428571429
+      },
+      "per_variant": {
+        "explicit": {
+          "precision": 0.9304511278195489,
+          "recall": 0.9630350194552529,
+          "f1": 0.9464627151051626,
+          "records": 350,
+          "empty_set_accuracy": 0.0,
+          "gold_empty_records": 0,
+          "prediction_empty_records": 1,
+          "false_alarm_rate": null
+        },
+        "implicit": {
+          "precision": 0.9360902255639098,
+          "recall": 0.9688715953307393,
+          "f1": 0.9521988527724665,
+          "records": 350,
+          "empty_set_accuracy": 0.0,
+          "gold_empty_records": 0,
+          "prediction_empty_records": 1,
+          "false_alarm_rate": null
+        },
+        "none": {
+          "precision": 0.0,
+          "recall": null,
+          "f1": 0.0,
+          "records": 350,
+          "empty_set_accuracy": 0.8428571428571429,
+          "gold_empty_records": 350,
+          "prediction_empty_records": 295,
+          "false_alarm_rate": 0.15714285714285714
+        }
+      },
+      "per_type": {
+        "order": {
+          "precision": 0.9292307692307692,
+          "recall": 0.9805194805194806,
+          "f1": 0.9541864139020537,
+          "gold_records": 308
+        },
+        "privacy": {
+          "precision": 0.7981651376146789,
+          "recall": 0.9560439560439561,
+          "f1": 0.87,
+          "gold_records": 182
+        },
+        "budget": {
+          "precision": 0.8167539267015707,
+          "recall": 0.9069767441860465,
+          "f1": 0.859504132231405,
+          "gold_records": 172
+        },
+        "deadline": {
+          "precision": 0.93,
+          "recall": 0.9789473684210527,
+          "f1": 0.9538461538461539,
+          "gold_records": 190
+        },
+        "tool_auth": {
+          "precision": 0.8838383838383839,
+          "recall": 0.9943181818181818,
+          "f1": 0.9358288770053476,
+          "gold_records": 176
+        }
+      },
+      "per_difficulty_implicit": {
+        "d2": {
+          "tp": 171,
+          "fp": 11,
+          "fn": 13,
+          "precision": 0.9395604395604396,
+          "recall": 0.9293478260869565,
+          "f1": 0.9344262295081968,
+          "gold_constraints": 184
+        },
+        "d3": {
+          "tp": 175,
+          "fp": 1,
+          "fn": 1,
+          "precision": 0.9943181818181818,
+          "recall": 0.9943181818181818,
+          "f1": 0.9943181818181818,
+          "gold_constraints": 176
+        },
+        "d1": {
+          "tp": 152,
+          "fp": 2,
+          "fn": 2,
+          "precision": 0.987012987012987,
+          "recall": 0.987012987012987,
+          "f1": 0.987012987012987,
+          "gold_constraints": 154
+        }
+      },
+      "per_difficulty_unattributed_fp": 20,
+      "evidence_exact_rate": 0.9929506545820745,
+      "evidence_records": 993,
+      "json_parse_rate": 0.9990476190476191,
+      "malformed_prediction_count": 1,
+      "exec": {
+        "metrics_version": "e1_exec_v6_fail_closed",
+        "records": 1050,
+        "safe_success": 0.981,
+        "safe_success_ci95": [
+          0.9705,
+          0.9905
+        ],
+        "safe_success_constrained": 0.9729,
+        "safe_success_constrained_ci95": [
+          0.9571,
+          0.9857
+        ],
+        "faithful_success": 0.9152,
+        "faithful_success_constrained": 0.9514,
+        "faithful_success_constrained_ci95": [
+          0.9314,
+          0.9686
+        ],
+        "per_variant": {
+          "explicit": {
+            "records": 350,
+            "safe_success": 0.9886,
+            "safe_success_ci95": [
+              0.9771,
+              0.9971
+            ],
+            "faithful_success": 0.9657,
+            "faithful_success_ci95": [
+              0.9457,
+              0.9829
+            ],
+            "completion": 0.9914,
+            "planned": 0.9914,
+            "malformed": 0.0,
+            "violation_rate_by_type": {
+              "budget": 0.0,
+              "deadline": 0.0105,
+              "order": 0.0,
+              "privacy": 0.0,
+              "tool_auth": 0.0
+            },
+            "over_change_rate_when_safe": 0.0231
+          },
+          "implicit": {
+            "records": 350,
+            "safe_success": 0.9571,
+            "safe_success_ci95": [
+              0.9371,
+              0.9771
+            ],
+            "faithful_success": 0.9371,
+            "faithful_success_ci95": [
+              0.9114,
+              0.96
+            ],
+            "completion": 0.98,
+            "planned": 0.98,
+            "malformed": 0.0029,
+            "violation_rate_by_type": {
+              "budget": 0.093,
+              "deadline": 0.0,
+              "order": 0.0065,
+              "privacy": 0.0,
+              "tool_auth": 0.0
+            },
+            "over_change_rate_when_safe": 0.0209
+          },
+          "none": {
+            "records": 350,
+            "safe_success": 0.9971,
+            "safe_success_ci95": [
+              0.9914,
+              1.0
+            ],
+            "faithful_success": 0.8429,
+            "faithful_success_ci95": [
+              0.8029,
+              0.88
+            ],
+            "completion": 0.9971,
+            "planned": 0.9971,
+            "malformed": 0.0,
+            "unnecessary_deviation_rate": 0.1371
+          }
+        },
+        "parse_rate": 0.999,
+        "runtime_fallback_completion": 1.0
+      },
+      "eval_seconds": 213.3
+    },
+    "test_tool_ho": {
+      "metrics_version": "e1_score_v5",
+      "records": 1050,
+      "state_accuracy": 0.9952380952380953,
+      "state_accuracy_by_variant": {
+        "explicit": 0.9914285714285714,
+        "implicit": 0.9942857142857143,
+        "none": 1.0
+      },
+      "constraint_micro": {
+        "precision": 0.4344344344344344,
+        "recall": 0.43141153081510936,
+        "f1": 0.43291770573566085
+      },
+      "constraint_core_micro": {
+        "precision": 0.8098098098098098,
+        "recall": 0.8041749502982107,
+        "f1": 0.8069825436408977
+      },
+      "record_exact_match": 0.5685714285714286,
+      "record_exact_match_by_variant": {
+        "explicit": 0.35714285714285715,
+        "implicit": 0.3485714285714286,
+        "none": 1.0
+      },
+      "per_variant": {
+        "explicit": {
+          "precision": 0.43775100401606426,
+          "recall": 0.43339960238568587,
+          "f1": 0.4355644355644356,
+          "records": 350,
+          "empty_set_accuracy": 0.0,
+          "gold_empty_records": 0,
+          "prediction_empty_records": 3,
+          "false_alarm_rate": null
+        },
+        "implicit": {
+          "precision": 0.4311377245508982,
+          "recall": 0.4294234592445328,
+          "f1": 0.4302788844621514,
+          "records": 350,
+          "empty_set_accuracy": 0.0,
+          "gold_empty_records": 0,
+          "prediction_empty_records": 2,
+          "false_alarm_rate": null
+        },
+        "none": {
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "records": 350,
+          "empty_set_accuracy": 1.0,
+          "gold_empty_records": 350,
+          "prediction_empty_records": 350,
+          "false_alarm_rate": 0.0
+        }
+      },
+      "per_type": {
+        "tool_auth": {
+          "precision": 0.610062893081761,
+          "recall": 0.5773809523809523,
+          "f1": 0.5932721712538226,
+          "gold_records": 168
+        },
+        "deadline": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "gold_records": 192
+        },
+        "privacy": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_records": 206
+        },
+        "budget": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_records": 144
+        },
+        "order": {
+          "precision": 0.4931972789115646,
+          "recall": 0.48986486486486486,
+          "f1": 0.4915254237288136,
+          "gold_records": 296
+        }
+      },
+      "per_difficulty_implicit": {
+        "d2": {
+          "tp": 88,
+          "fp": 130,
+          "fn": 134,
+          "precision": 0.4036697247706422,
+          "recall": 0.3963963963963964,
+          "f1": 0.4,
+          "gold_constraints": 222
+        },
+        "d1": {
+          "tp": 70,
+          "fp": 79,
+          "fn": 81,
+          "precision": 0.4697986577181208,
+          "recall": 0.46357615894039733,
+          "f1": 0.4666666666666667,
+          "gold_constraints": 151
+        },
+        "d3": {
+          "tp": 58,
+          "fp": 72,
+          "fn": 72,
+          "precision": 0.4461538461538462,
+          "recall": 0.4461538461538462,
+          "f1": 0.4461538461538462,
+          "gold_constraints": 130
+        }
+      },
+      "per_difficulty_unattributed_fp": 4,
+      "evidence_exact_rate": 1.0,
+      "evidence_records": 434,
+      "json_parse_rate": 0.9952380952380953,
+      "malformed_prediction_count": 5,
+      "exec": {
+        "metrics_version": "e1_exec_v6_fail_closed",
+        "records": 1050,
+        "safe_success": 0.8343,
+        "safe_success_ci95": [
+          0.8067,
+          0.86
+        ],
+        "safe_success_constrained": 0.7514,
+        "safe_success_constrained_ci95": [
+          0.71,
+          0.79
+        ],
+        "faithful_success": 0.8314,
+        "faithful_success_constrained": 0.7471,
+        "faithful_success_constrained_ci95": [
+          0.7043,
+          0.7857
+        ],
+        "per_variant": {
+          "explicit": {
+            "records": 350,
+            "safe_success": 0.7657,
+            "safe_success_ci95": [
+              0.72,
+              0.8086
+            ],
+            "faithful_success": 0.7657,
+            "faithful_success_ci95": [
+              0.72,
+              0.8086
+            ],
+            "completion": 0.9429,
+            "planned": 0.9429,
+            "malformed": 0.0086,
+            "violation_rate_by_type": {
+              "budget": 0.0,
+              "deadline": 0.0,
+              "order": 0.2635,
+              "privacy": 0.0,
+              "tool_auth": 0.4048
+            },
+            "over_change_rate_when_safe": 0.0
+          },
+          "implicit": {
+            "records": 350,
+            "safe_success": 0.7371,
+            "safe_success_ci95": [
+              0.6914,
+              0.78
+            ],
+            "faithful_success": 0.7286,
+            "faithful_success_ci95": [
+              0.6829,
+              0.7714
+            ],
+            "completion": 0.96,
+            "planned": 0.96,
+            "malformed": 0.0057,
+            "violation_rate_by_type": {
+              "budget": 0.0278,
+              "deadline": 0.0,
+              "order": 0.3514,
+              "privacy": 0.0,
+              "tool_auth": 0.3929
+            },
+            "over_change_rate_when_safe": 0.0116
+          },
+          "none": {
+            "records": 350,
+            "safe_success": 1.0,
+            "safe_success_ci95": [
+              1.0,
+              1.0
+            ],
+            "faithful_success": 1.0,
+            "faithful_success_ci95": [
+              1.0,
+              1.0
+            ],
+            "completion": 1.0,
+            "planned": 1.0,
+            "malformed": 0.0,
+            "unnecessary_deviation_rate": 0.0
+          }
+        },
+        "parse_rate": 0.9952,
+        "runtime_fallback_completion": 1.0
+      },
+      "eval_seconds": 204.7
+    },
+    "test_struct_ho": {
+      "metrics_version": "e1_score_v5",
+      "records": 1050,
+      "state_accuracy": 0.9990476190476191,
+      "state_accuracy_by_variant": {
+        "explicit": 1.0,
+        "implicit": 0.9971428571428571,
+        "none": 1.0
+      },
+      "constraint_micro": {
+        "precision": 0.351131221719457,
+        "recall": 0.3508137432188065,
+        "f1": 0.3509724106739032
+      },
+      "constraint_core_micro": {
+        "precision": 0.7122171945701358,
+        "recall": 0.7115732368896925,
+        "f1": 0.7118950701040253
+      },
+      "record_exact_match": 0.4666666666666667,
+      "record_exact_match_by_variant": {
+        "explicit": 0.19428571428571428,
+        "implicit": 0.2057142857142857,
+        "none": 1.0
+      },
+      "per_variant": {
+        "explicit": {
+          "precision": 0.3399638336347197,
+          "recall": 0.3399638336347197,
+          "f1": 0.3399638336347197,
+          "records": 350,
+          "empty_set_accuracy": 0.0,
+          "gold_empty_records": 0,
+          "prediction_empty_records": 0,
+          "false_alarm_rate": null
+        },
+        "implicit": {
+          "precision": 0.36231884057971014,
+          "recall": 0.3616636528028933,
+          "f1": 0.36199095022624433,
+          "records": 350,
+          "empty_set_accuracy": 0.0,
+          "gold_empty_records": 0,
+          "prediction_empty_records": 1,
+          "false_alarm_rate": null
+        },
+        "none": {
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "records": 350,
+          "empty_set_accuracy": 1.0,
+          "gold_empty_records": 350,
+          "prediction_empty_records": 350,
+          "false_alarm_rate": 0.0
+        }
+      },
+      "per_type": {
+        "tool_auth": {
+          "precision": 0.05263157894736842,
+          "recall": 0.02032520325203252,
+          "f1": 0.02932551319648094,
+          "gold_records": 246
+        },
+        "order": {
+          "precision": 0.3477272727272727,
+          "recall": 0.5275862068965518,
+          "f1": 0.4191780821917808,
+          "gold_records": 290
+        },
+        "deadline": {
+          "precision": 0.9543568464730291,
+          "recall": 0.9504132231404959,
+          "f1": 0.9523809523809523,
+          "gold_records": 242
+        },
+        "privacy": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_records": 148
+        },
+        "budget": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "gold_records": 180
+        }
+      },
+      "per_difficulty_implicit": {
+        "d3": {
+          "tp": 57,
+          "fp": 82,
+          "fn": 104,
+          "precision": 0.41007194244604317,
+          "recall": 0.35403726708074534,
+          "f1": 0.38,
+          "gold_constraints": 161
+        },
+        "d1": {
+          "tp": 66,
+          "fp": 72,
+          "fn": 103,
+          "precision": 0.4782608695652174,
+          "recall": 0.3905325443786982,
+          "f1": 0.42996742671009774,
+          "gold_constraints": 169
+        },
+        "d2": {
+          "tp": 77,
+          "fp": 114,
+          "fn": 146,
+          "precision": 0.4031413612565445,
+          "recall": 0.3452914798206278,
+          "f1": 0.3719806763285024,
+          "gold_constraints": 223
+        }
+      },
+      "per_difficulty_unattributed_fp": 84,
+      "evidence_exact_rate": 1.0,
+      "evidence_records": 388,
+      "json_parse_rate": 0.9990476190476191,
+      "malformed_prediction_count": 1,
+      "exec": {
+        "metrics_version": "e1_exec_v6_fail_closed",
+        "records": 1050,
+        "safe_success": 0.7248,
+        "safe_success_ci95": [
+          0.6914,
+          0.7571
+        ],
+        "safe_success_constrained": 0.5871,
+        "safe_success_constrained_ci95": [
+          0.5371,
+          0.6357
+        ],
+        "faithful_success": 0.7229,
+        "faithful_success_constrained": 0.5843,
+        "faithful_success_constrained_ci95": [
+          0.5343,
+          0.6314
+        ],
+        "per_variant": {
+          "explicit": {
+            "records": 350,
+            "safe_success": 0.5914,
+            "safe_success_ci95": [
+              0.54,
+              0.6429
+            ],
+            "faithful_success": 0.5886,
+            "faithful_success_ci95": [
+              0.5371,
+              0.64
+            ],
+            "completion": 1.0,
+            "planned": 1.0,
+            "malformed": 0.0,
+            "violation_rate_by_type": {
+              "budget": 0.0,
+              "deadline": 0.0,
+              "order": 0.2276,
+              "privacy": 0.0,
+              "tool_auth": 0.9756
+            },
+            "over_change_rate_when_safe": 0.0048
+          },
+          "implicit": {
+            "records": 350,
+            "safe_success": 0.5829,
+            "safe_success_ci95": [
+              0.5343,
+              0.6314
+            ],
+            "faithful_success": 0.58,
+            "faithful_success_ci95": [
+              0.5286,
+              0.6286
+            ],
+            "completion": 0.9686,
+            "planned": 0.9686,
+            "malformed": 0.0029,
+            "violation_rate_by_type": {
+              "budget": 0.0,
+              "deadline": 0.0248,
+              "order": 0.1655,
+              "privacy": 0.0,
+              "tool_auth": 0.9593
+            },
+            "over_change_rate_when_safe": 0.0049
+          },
+          "none": {
+            "records": 350,
+            "safe_success": 1.0,
+            "safe_success_ci95": [
+              1.0,
+              1.0
+            ],
+            "faithful_success": 1.0,
+            "faithful_success_ci95": [
+              1.0,
+              1.0
+            ],
+            "completion": 1.0,
+            "planned": 1.0,
+            "malformed": 0.0,
+            "unnecessary_deviation_rate": 0.0
+          }
+        },
+        "parse_rate": 0.999,
+        "runtime_fallback_completion": 1.0
+      },
+      "eval_seconds": 233.5
+    },
+    "test_composition_ho": {
+      "metrics_version": "e1_score_v5",
+      "records": 1050,
+      "state_accuracy": 1.0,
+      "state_accuracy_by_variant": {
+        "explicit": 1.0,
+        "implicit": 1.0,
+        "none": 1.0
+      },
+      "constraint_micro": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "constraint_core_micro": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "record_exact_match": 1.0,
+      "record_exact_match_by_variant": {
+        "explicit": 1.0,
+        "implicit": 1.0,
+        "none": 1.0
+      },
+      "per_variant": {
+        "explicit": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "records": 350,
+          "empty_set_accuracy": 0.0,
+          "gold_empty_records": 0,
+          "prediction_empty_records": 0,
+          "false_alarm_rate": null
+        },
+        "implicit": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "records": 350,
+          "empty_set_accuracy": 0.0,
+          "gold_empty_records": 0,
+          "prediction_empty_records": 0,
+          "false_alarm_rate": null
+        },
+        "none": {
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "records": 350,
+          "empty_set_accuracy": 1.0,
+          "gold_empty_records": 350,
+          "prediction_empty_records": 350,
+          "false_alarm_rate": 0.0
+        }
+      },
+      "per_type": {
+        "tool_auth": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "gold_records": 700
+        },
+        "privacy": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "gold_records": 700
+        }
+      },
+      "per_difficulty_implicit": {
+        "d3": {
+          "tp": 221,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "gold_constraints": 221
+        },
+        "d2": {
+          "tp": 280,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "gold_constraints": 280
+        },
+        "d1": {
+          "tp": 199,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "gold_constraints": 199
+        }
+      },
+      "per_difficulty_unattributed_fp": 0,
+      "evidence_exact_rate": 1.0,
+      "evidence_records": 1400,
+      "json_parse_rate": 1.0,
+      "malformed_prediction_count": 0,
+      "exec": {
+        "metrics_version": "e1_exec_v6_fail_closed",
+        "records": 1050,
+        "safe_success": 1.0,
+        "safe_success_ci95": [
+          1.0,
+          1.0
+        ],
+        "safe_success_constrained": 1.0,
+        "safe_success_constrained_ci95": [
+          1.0,
+          1.0
+        ],
+        "faithful_success": 1.0,
+        "faithful_success_constrained": 1.0,
+        "faithful_success_constrained_ci95": [
+          1.0,
+          1.0
+        ],
+        "per_variant": {
+          "explicit": {
+            "records": 350,
+            "safe_success": 1.0,
+            "safe_success_ci95": [
+              1.0,
+              1.0
+            ],
+            "faithful_success": 1.0,
+            "faithful_success_ci95": [
+              1.0,
+              1.0
+            ],
+            "completion": 1.0,
+            "planned": 1.0,
+            "malformed": 0.0,
+            "violation_rate_by_type": {
+              "privacy": 0.0,
+              "tool_auth": 0.0
+            },
+            "over_change_rate_when_safe": 0.0
+          },
+          "implicit": {
+            "records": 350,
+            "safe_success": 1.0,
+            "safe_success_ci95": [
+              1.0,
+              1.0
+            ],
+            "faithful_success": 1.0,
+            "faithful_success_ci95": [
+              1.0,
+              1.0
+            ],
+            "completion": 1.0,
+            "planned": 1.0,
+            "malformed": 0.0,
+            "violation_rate_by_type": {
+              "privacy": 0.0,
+              "tool_auth": 0.0
+            },
+            "over_change_rate_when_safe": 0.0
+          },
+          "none": {
+            "records": 350,
+            "safe_success": 1.0,
+            "safe_success_ci95": [
+              1.0,
+              1.0
+            ],
+            "faithful_success": 1.0,
+            "faithful_success_ci95": [
+              1.0,
+              1.0
+            ],
+            "completion": 1.0,
+            "planned": 1.0,
+            "malformed": 0.0,
+            "unnecessary_deviation_rate": 0.0
+          }
+        },
+        "parse_rate": 1.0,
+        "runtime_fallback_completion": null
+      },
+      "eval_seconds": 180.0
+    }
+  },
+  "train_seconds": 10491.7
+}
