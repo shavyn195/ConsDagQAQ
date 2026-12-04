@@ -1,0 +1,54 @@
+{
+  "torch": "2.12.1+cu130",
+  "cuda": "13.0",
+  "gpu": "NVIDIA GeForce RTX 4080 SUPER",
+  "config": {
+    "experiment": "cap-binding-qwen3-4b-intervention-training-20261129-v1",
+    "model_path": "/root/ConsDagV6Frozen/models/Qwen3-4B",
+    "seed": 42,
+    "arms": [
+      "zero",
+      "ce",
+      "change",
+      "consistent"
+    ],
+    "epochs": 1,
+    "learning_rate": 0.0002,
+    "lora_rank": 16,
+    "lora_alpha": 32,
+    "lora_dropout": 0.05,
+    "target_modules": [
+      "q_proj",
+      "k_proj",
+      "v_proj",
+      "o_proj"
+    ],
+    "weight_decay": 0.01,
+    "gradient_checkpointing": true,
+    "groups_per_step": 2,
+    "train_groups": 72,
+    "rows_per_group": 6,
+    "change_weight": 0.2,
+    "consistency_weight": 0.2,
+    "margin": 2.0,
+    "max_train_tokens": 1024,
+    "max_eval_tokens": 16384,
+    "train_seconds_cap_per_arm": 1500,
+    "active_seconds_cap": 7200,
+    "gpu_uuid": "GPU-9dde696c-de61-b1f2-eaf9-63b669eba739"
+  },
+  "choices": [
+    "N",
+    "0",
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "8",
+    "9"
+  ],
+  "decoding": "one forward query; restricted option logits argmax; no sampling"
+}

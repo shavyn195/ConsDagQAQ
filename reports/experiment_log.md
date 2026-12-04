@@ -719,3 +719,385 @@ POLPO46页全文已完成，关键证明/实现/信号表交接后复核；全�
 冻结`run_e1.score`补核旧144条contract输入：strict F1、core F1、record/state/parse全部1；其下游E/I faithful仍45/96，说明这一面板的剩余失败主要在规划消费，不能笼统归因编译噪声。仅限定旧已暴露面板，新72条及新措辞仍待结果。文件 `outputs/contribution1_fair_controls_20261126/compiler_prior_fields.json`。
 
 ③完成四篇近邻基准正文/相关附录对照，见 `contribution3_related_benchmark_audit_20261126.md`。EffectWorld、AgentProofBench、NormWorlds-CF及ComplexTool-Plan已有执行验证、配对/结构评测等基础；保留的具体候选贡献是同任务E/I/N有效性、绑定及规划误改的联合测量，不宣称首个。原文阅读范围、独立supplement未核范围和官方元数据分别留档。
+
+## 2026-11-27 10:23 CST — 恢复上下文、回收完成轮次并恢复GPU接续
+
+- 旧会话23页228轮遍历结束；当前项目及相关PPO/IR历史产物盘点完成。中期报告虚构C1–C5排除。`thread_context_recovery_20261127.md`和`project_progress_inventory_20261127.md`保留覆盖范围、真实结果与历史纠错。
+- 旧叙述中①充分预算、48条措辞、②80调用记忆及fraction/critical-first均已完成。最新①contract/contract29/48对raw/generic20/48；新措辞compiler44/48、strictF1 .9367；③独立人审仍未完成。不重复排队完成项。
+- 09:30检查服务器发现component seed42已于03:35结束、scalar seed43于04:17结束且GPU空闲。完整回收两轮，各33文件/288评测/1152训练rollout重放PASS，transition和六份boundary齐全。连同scalar seed42的faithful sequence/CF/shifted为27/25/29、28/21/28、32/24/30。资源faithful首seed收益未复现，局部信用仍无主指标优势。详见`contribution2_completed_credit_comparison_20261127.md`。
+- component seed43于09:37:51启动，10:20:09完整结束，三臂各24更新384rollouts、288评测；结果回收中。11CPU检查和真实Qwen/LoRA/冻结reference预检通过，32部署文件SHA一致。原训练helpers未修改。
+- preservation全局/条件KL对照v2于10:20:24自动接力，worker283155，较前驱结束仅隔15秒；预计30–40分钟。两新臂同seed42、同组件局部信用，beta全部.20对公开契约有资源.04/无资源.20；不读gold选择强度。14CPU检查、真实LoRA及非零KL解析梯度、输入/共享源码预检通过；36部署SHA一致。v1预检误比新增源码目录而失败、未创建训练worker，失败归档保留。协议和独立review限定平均beta混杂，不包装条件正则首创。
+- preservation审计器已经知正常component基线完整重放校准，实际新结果待回收。不能拿校准PASS当新实验成功。
+- 旧会话10:10仍请求错误；用户明确批准后，既有consdag-2改接当前会话`01a21a9a-b7e8-7162-86ef-ba4bad6c3636`。automation_update后读回TOML确认ACTIVE/每小时/新目标，无重复任务。
+
+## 2026-11-27 10:30:45 CST — 四轮信用审计完成，保持实验健康推进
+
+- component seed43于10:20:09完整结束后已回收并审计，`outputs/contribution2_component_credit_seed43_20261127_v1/readout_audit.json`为`complete_replay_verified`：33文件、288评测、1152训练rollouts，三臂各24更新。源码/配置/数据/模型起点/缓存/评测面板及同seed首批采样核验通过，转移与边界诊断齐全；未改训练helper或原始结果。该轮不再标“回收中”，不重复启动或恢复。
+- 分量seed43的sequence/counterfactual/shifted E/I faithful为26/22/29（各48），safe为34/36/34；safe但多改为8/14/5，N均24/24。现有标量与分量各seed42/43四轮中，局部反事实相对sequence均提高safe、降低整体faithful，非资源faithful均11/18；资源faithful首seed收益未复现。详见`contribution2_completed_credit_comparison_20261127.md`及汇总JSON。
+- 同seed分量sequence对标量sequence的faithful净增益为seed42 +5/48（5胜0负），seed43 −2/48（1胜3负）；方向翻转，不能将seed42正结果包装成稳定收益，也不再写第二种子待验证。该比较是分量标准化加batch whitening整体配方，不能拆成单一操作因果；两seed和已反复查看的24任务组不替代独立确认。
+- preservation v2于10:20:24自动接力后仍healthy，waiter282315、worker283155。最新本地回收的服务器快照`outputs/contribution2_preservation_20261127_v2/status.json`显示10:30:45 CST GPU99%/11572MiB、global_kl 16/24更新、conditional_kl 0步，已有72/216评测记录（冻结SFT锚点），completion尚无。继续既定两臂768rollouts/216评测协议，不中断健康任务，不以部分日志宣布新臂改善。
+- 保持实验完成后先回收并验SHA，再用已校准的preservation auditor核对逐例评分、奖励/优势/路由、公开条件与实际beta、训练计数和冻结reference，以及原SFT输出/首批采样一致性。全局与条件平均beta不同的混杂继续披露；审计器校准PASS不是实际新结果PASS。
+- 会话上下文恢复、项目盘点及consdag-2自动化迁移均已完成。既有自动化已获用户授权迁至当前会话`01a21a9a-b7e8-7162-86ef-ba4bad6c3636`，保持ACTIVE/每小时，无重复任务；本次仅记录既成状态，不重复恢复、迁移或创建自动化。`research_resumption_20261127.md`已同步最新四轮判决和当前作业状态；旧日志记录保持原样。
+
+
+## 2026-11-27 11:16 CST — 保持实验完整负结果，连续反馈对照启动
+
+- preservation v2于10:49:23完成，1738.44秒；24文件SHA、216评测/768rollout完整回放PASS，两臂首批与旧component42 CF相同、SFT72输出相同。global/conditional faithful25/24（分母48），safe均35；资源14/11（30），非资源11/13（18），N均24/24。条件相对旧CF非资源+2而资源−2，整体不变；停止这档保持干预，不扫beta。详细证据与限制见contribution2_preservation_readout_20261127.md。
+- 11:08实查旧任务已完成、GPU0%。新连续资源反馈三臂11:15:12带共享锁启动，waiter284714/worker284728；11:16实查31/288评测，GPU31%/8520MiB，属于初始SFT锚点评测，新训练尚未更新。未抢占任务。
+- 新协议仅将budget/deadline二值组件换为1/(1+归一化超额)，严格评测不变；sequence/CF/shifted同评分、同起点/seed42/数据/预算，三臂各24更新384rollout。不把反馈新增信息和位置贡献混写。16 CPU检查、连续优势解析梯度与真实Qwen/LoRA冻结reference测试PASS；35部署文件SHA一致。预计40–50分钟、主动上限2小时。配置SHA2455880d1640d546d6210ce1722fe1074bd68956ed725f2ea172d6c8552c754a。
+- 旧sequence采样离线信号诊断：28资源组件组中二值18组有差异，连续22组；新增4组中3组在合法候选间仍有差异，1组仅非法/合法差异。不是新训练性能结果。协议与哈希证据保留。
+- 新审计器contribution2_audit_dense.py已准备，语法/CLI通过；实际288评测/1152rollouts完整回放待完成，不能预填通过。原活跃及历史训练helper未修改，所有新实现独立。
+
+11:20补充实查：dense worker284728健康，sequence4/24更新、SFT72/288评测，GPU100%/11572MiB。只读early_checks核SFT72输出及sequence首批32原始采样与旧component42基线一致，32条连续反馈/优势重放PASS；非完整结果审计。小时任务已更新为保持负结果和当前dense任务，读回确认ACTIVE/每小时/当前会话。
+
+## 2026-11-27 12:12 CST — 连续反馈停止判决与接口双seed复验
+
+- dense于11:57:29完成，33文件SHA、288评测/1152rollouts完整回放PASS。sequence/CF/shifted faithful28/28/29、safe31/34/29，资源faithful11/14/11，非资源17/14/18，N均24/24。CF对sequence3胜3负、对shifted4胜5负；连续sequence对旧二值0胜4负。信号增加而主指标不占优，按预设停止位置/shaping，不继续扫函数、系数或位置。完整逐例、失败及限制见contribution2_dense_feedback_readout_20261127.md。
+- 接口效应续训seed43/44于12:04:10服务器带锁启动，waiter286103/worker286119。固定六臂144更新720评测，原96目标、共同seed42初始化、冻结编译器、336完整辅助缓存；两个seed均运行，不挑结果。19部署文件SHA、四项输入检查和真实Qwen/LoRA更新与adapter加载smoke通过。12:11:38两臂各24更新、204评测，GPU39%/8534MiB，无failure。
+- 独立输入审计PASS：4个远端快照文件SHA，288表示逐条重建公开prompt/模板/token IDs/原目标/答案标签；三臂答案2786tokens、最大总tokens1221/1410/2714。新审计器已实现后续训练、720评测及seed42同五臂360比较回放；当前只运行输入审计，完整结果未完成。缓存成本不归零，同更新不等计算量；续训复验非全系统独立seed、仍是已暴露dev。
+- 每小时任务已通过automation_update更新dense完成及当前接口复验接续；继续保留当前会话、ACTIVE和每小时，不新建任务。
+
+12:15:12补充实查：seed43三臂均24更新完成，292/720评测，正在generic43评测；GPU100%/8542MiB，无failure，seed44顺序接续。既有小时任务已同步并读回确认ACTIVE/每小时/当前会话。输入审计通过，完整结果审计继续待完成。
+
+## 2026-11-27 12:40 CST — 接口双seed完整审计、模板留出服务器接续
+
+- 12:30:05双seed结束；56文件SHA、六臂各24更新/96样本/目标标签/累计tokens/顺序/checkpoint，720新评测和360旧比较完整回放PASS。seed42/43/44 matched faithful29/13/29，raw20/15/20，generic20/12/19。seed43方向翻转，降低稳定整体收益主张，三seed均保留；不能用正交互替代系统整体胜出。详细报告contribution1_seed_replication_readout_20261127.md。
+- 用户再次要求别让GPU空转；冻结48组模板留出协议后，12:31:35waiter287017/worker287032已接续服务器，约90秒交接。288新辅助/2160规划评测，三seed九个模型冻结，无新训练/挑checkpoint；模板与train交集0但历史compiler评测已暴露，不能称全球未见最终测试。前序seed43不佳仍保留全seed矩阵。
+- 15个部署文件与ZIP/远端SHA相同，服务器CPU真实输入预检PASS；本地独立input审计PASS（48组144行、9adapter来源、公开prompt和token长度）。contribution1_audit_template_holdout.py已准备，完整回放待结束。12:39:01辅助49/288，GPU52%/8396MiB，无failure。预计13:45—14:25，主动上限15:01；状态波动不等于空闲。
+- 小时任务已通过工具同步当前作业和前序完整结果，读回确认ACTIVE/每小时/当前会话；无重复自动化，无中断健康任务，未改活跃helper或丢弃负结果。
+
+13:21:44静默检查：模板留出任务healthy，GPU60%/8572MiB，辅助288/288已完成，规划169/2160。辅助阶段单独SHA回收及288公开prompt/token长度/成本核验PASS，contract/generic均0 cap；实际辅助生成2721.59秒。完整规划审计仍待完成。小时任务已同步并读回确认，无需用户操作。
+
+## 2026-11-27 15:18 CST — 模板留出完成、校准失败、确定性核验
+
+- 模板留出14:14:05完成，7文件、288辅助/2160规划全量审计PASS。matched42/43/44 faithful51/25/47，raw22/33/36、generic37/33/34（各96）；seed43再次落后。strict compiler139/144，编译正确92个E/I上matched48/25/45。保留失败、N与类型明细，不以最佳seed代表稳定收益。
+- order×RNG诊断14:48:11启动，14:49:19原seed43 raw校准逐位差异而停止。13文件回收SHA，288实际张量本地重放确认maxdiff.004865623；首步平均loss相同、grad_norm已有差，样本/token全同。无任何新评测或交叉cell，不能给order/RNG因果结论。旧固定权重评分仍有效；单纯seed解释须改为包含未控制数值差异。
+- 15:13:32另启确定性重复基线（waiter291504/worker291518）。四臂A/B raw/contract、seed43、math SDPA训练+确定性条件组合；原trainer与目标不变，最多288规划。19源SHA、4tests、真实torch smoke、192输入独立审计PASS。15:14:21 GPU100%/17212MiB，A-raw8/24步，无failure。完整结果未出；不把改变多个数值条件说成单后端消融。
+# 2026-11-27 15:24 CST：确定性对照条件接力已部署
+
+- 确定性重复任务15:23:46 healthy：A-raw/A-contract/B-raw均24更新，B-contract未开始，规划134/288，GPU24%/8624MiB。raw组已通过服务器逐位校准；整体和本地张量审计未完成。
+- 后继remote `/root/consdag_audits/deterministic-interface-order-rng-cross-20261127-v1`，15:19:31 waiter291815等待前序与GPU锁。配置SHA `16a9090731bca089d9388805c03b81b484941f493d4d0814de4decf225f1d7a1`，19远端/ZIP文件SHA、4输入测试、真实小Qwen/LoRA smoke及192表示预检PASS。
+- 前序完整且两组可重复后才启动。先两次跨进程43/43校准，再补42/42、42/43、43/42的raw/contract：8训练192更新864新推理，复用确定性B43的288推理。旧非确定性对角排除，不按性能选择是否继续。
+- 独立cross审计器已补齐，inputs-only实跑PASS；顺序效应与交互已知答案检查PASS。全量审计待结果，非提前确认。
+- 续训seed及模板留出报告加入数值执行混杂限制，原权重评测和全部失败证据保留。
+
+2026-11-27 15:26 CST更新：确定性重复四臂均完成24更新，服务器raw/contract的A/B全张量逐位相等，calibration.json单独SHA回收。规划152/288、GPU26%/8624MiB，无failure。后继waiter291815仍等待前序完成。全量本地张量/评测审计待完成；小时自动化已更新并读回ACTIVE/每小时/当前会话。
+
+## 2026-11-27 15:53 CST：确定性重复全审计与自动接力
+
+42文件SHA和本地两组各288实际张量逐位一致，96步loss/grad/token/顺序/RNG核验，288新+288旧43原parser/scorer重放PASS。faithful raw/raw16、raw/contract12、contract/raw8、matched15（48），safe17/15/8/16，N均24/24；matched对raw5胜6负，整体优势仍未成立。报告contribution1_deterministic_repeat_readout_20261127.md。
+
+前序15:31:44完整结束，cross15:31:51自动接力，间隔6.78秒；两次跨进程43/43服务器校准288张量精确相等、loss差0，相关JSON独立SHA回收。15:51:03 cross规划225/864，四臂训练已完成，GPU19%/8624MiB，无failure。完整后继审计待结束，不提前报告因果归因。
+
+## 2026-11-27 17:09 CST：顺序诊断完成、类别覆盖运行、模板接力排队
+
+确定性cross16:30:53完成，79文件SHA、192步、跨进程实际张量/loss/grad/RNG、864+288原输出全审计PASS。matched四cell27/30/15/15，raw20/20/16/16；固定RNG换顺序−12/−15，固定顺序换RNG+3/0，支持局部顺序效应较大。报告contribution1_deterministic_cross_readout_20261127.md。16:45检查时GPU已空闲约15分钟，16:57恢复，总空档约26分钟如实记录。
+
+类别覆盖实验16:57:05运行，waiter294644/worker294660；17:08:17 GPU100%/20352MiB、144/576规划、两校准与balanced42/raw已完成，balanced42/contract6步。21源文件SHA、7测试、tiny Torch smoke、192表示/独立输入PASS。校准两组张量精确一致。唯一干预训练批次类别覆盖，6训练144更新576新评测；协议与停止判据见contribution1_balanced_schedule_protocol_20261127.md。
+
+后继冻结模板验证17:05:14 waiter294988排队；16源文件SHA及1152输入、4既有权重核验/独立输入PASS，4覆盖权重待生成。无性能筛选，原/覆盖两顺序各raw/contract全部8模型，4重载校准+1152新规划、零新训练/编译；前序完成且校准通过才自动接力。两审计器均已准备，完整审计待任务完成。
+
+
+## 2026-11-27 18:21 CST：覆盖门槛失败、模板运行、真实绑定复核排队
+
+类别覆盖实验已完成且完整审计，停止该粗类别配方：
+remote /root/consdag_audits/train-category-coverage-order-stability-20261127-v1；local outputs/contribution1_balanced_schedule_20261127_v1。16:57:05—17:30:36，2009.97秒。61文件SHA、6×24训练步/输入token/顺序、两校准各288实际张量、576新+576旧原输出全量PASS；readout_audit.json complete_replay_verified。报告reports/contribution1_balanced_schedule_readout_20261127.md。
+固定Torch43，原matched顺序42/43为30/15，覆盖后23/16（48），safe25/16，N均24/24。原好顺序2胜9负−14.58pp区间[−29.17,0]；差顺序4胜3负+2.08pp区间[−8.33,12.5]。均值22.5→19.5、最差15→16、差距15→7，差距缩小主要伴随较好顺序退化。资源13/4→11/1，非资源17/11→12/15；不能称资源恢复。预设5项仅非资源和N通过，门槛FAIL；不扫规则/LR/更多seed。
+全部faithful按raw/raw、raw/contract、contract/raw、matched：覆盖42为26/24/21/23，覆盖43为12/13/13/16；safe42为29/26/21/25、43为13/15/13/16。raw42的N23，其他上述42contract与43均24；所有cap0。原576对照完整保留。继承分层批次，不是新原理。
+配置SHA099024696616ac0f49cddedc2c271ce5cad6d12f0f8891bd52eb9150d61d8ffb。完整审计已运行，不再称待审计，勿重复fetch权重或重跑。
+
+当前服务器GPU运行：冻结模板迁移验证
+remote /root/consdag_audits/frozen-order-coverage-template-transfer-20261127-v1；local outputs/contribution1_balanced_holdout_20261127_v1；manager scripts/research_followup/contribution1_manage_balanced_holdout.py，stdin status/fetch/quit。
+17:30:54 waiter294988/worker295688自动启动，前序结束后18.69秒。18:18:18实查4/4重载校准、990/1152规划、GPU24%/8470MiB，无failure。4次校准服务器通过；完整本地审计尚待完成。保持健康任务，不因前序开发FAIL取消。
+原42/43与覆盖42/43各raw/raw和contract/contract，8模型×144固定test_tpl_ho=1152规划，0新训练/辅助；复用编译成本仍计。配置SHA5474eaf3cd486fffaa51241fbc6120aa751afe74aa0679a5414ffa2325783148；协议在读覆盖模型表现前冻结，无性能筛选。输入预检和16源文件SHA通过；所有8权重由worker核SHA。该面板历史已曝光，非全局未见最终确认。
+预计约18:25—18:40完成；主动上限5400秒至19:00:54。完成后fetch全SHA，再运行contribution1_audit_balanced_holdout.py；其依赖balanced已完整审计。完整1152输出及全部顺序/raw/contract/成本/资源/非资源/N均保留，不挑最好模型。
+
+服务器已排队：v6公开无效契约的完整绑定复核
+remote /root/consdag_audits/public-invalid-contract-binding-review-20261127-v1；local outputs/contribution2_binding_review_20261127_v1；manager scripts/research_followup/contribution2_manage_binding_review.py，stdin status/fetch/quit。18:13:50 waiter297000 waiting_for_gpu，等待上面模板验证完整后每20秒检查共享GPU锁。当前尚无复核输出，不提前报性能。
+配置configs/contribution2_binding_review_20261127.json SHAa93f244a75fd8a92ba4935c4534108c63694836d133911bb12da1e1f2679a38c；协议reports/contribution2_binding_review_protocol_20261127.md。17部署文件远端/ZIP SHA、9项服务器行为测试、437真实prompt/450上下文预检通过；独立contribution2_audit_binding_review.py --inputs-only实跑PASS，最长输入2842，512输出。实际基础tokenizer存base_tokenizer，别误用adapter保存的tokenizer；模板在tokenizer_config.json中，无独立chat_template.jinja。
+v6三个seed开发900条及tool/composition均无公开无效记录。tpl seed42/43/44为1/10/0，struct2/16/0，共29份、17份mixed。选择只用JSON/schema/目录公开无效性：所有tpl8组+struct18组，再各split哈希12个全有效控制组；50组150完整E/I/N×3seed=450上下文。不是gold损失选择，不把v5六组旧诊断重做；仍是已曝光合成v6输出、错误组过采样，非独立自然请求/自然错误率。
+Qwen3-4B base无adapter，bf16、greedy、thinking关闭、seed43、512上限。比较不复核、invalid_fields、unresolved_bindings、whole_triggered/always、blind_triggered/always。前三种修复共享原请求/公开默认计划/草稿/诊断；完整绑定允许改坏条款里的合法错角色/类型等，但保留可用条款，只支持同条目数和顺序，投影失败预先规定回退原契约。不能因此声称合法条款语义正确。blind真不看草稿/计划/诊断，非同信息消融。无新训练。
+完整prompt去重437真实调用，同一输出可跨seed/策略复用；逻辑成本与物理调用分开，历史编译逐条成本不全，不声称端到端加速。所有生成结束才gold评分。29公开无效上下文为主，421未触发、N、每seed/split与全部50组均保留。公开有效但语义错误是触发器盲区。局部原则继承ORSMT/MetaAct，不声称新颖成立。
+预设门槛：binding比field至少+3faithful，faithful和safe不低于whole_triggered，全部450 faithful不低于unreviewed；失败停止局部投影配方不扫提示/字段规则。组bootstrap保留兄弟和seed相关性，不伪重复。预计35—65分钟，主动5400秒，等待7200秒；健康任务不抢占。
+完整审计器contribution2_audit_binding_review.py已写，inputs-only通过，完整分支尚未实跑。完成后先完整审计模板前序，再fetch该轮全SHA，复核437原prompt/输出与3150策略决策、字段保留/回退/求解与原评分、所有分层/成本/配对/门槛。原点bootstrap算术校准已通过。
+
+
+## 2026-11-27 18:33 CST：模板全审计、绑定实验约2秒自动接力
+
+冻结模板迁移验证已完成并完整审计，勿重跑：
+remote /root/consdag_audits/frozen-order-coverage-template-transfer-20261127-v1；local outputs/contribution1_balanced_holdout_20261127_v1。17:30:54—18:24:49，3233.41秒；6文件SHA、8adapter来源、4次精确重载校准和1152原输出/评分重放全PASS；readout_audit.json complete_replay_verified。报告reports/contribution1_balanced_holdout_readout_20261127.md。
+按original42/raw、original42/matched、original43/raw、original43/matched、balanced42/raw、balanced42/matched、balanced43/raw、balanced43/matched，faithful/96为22/40/38/30/42/47/33/25，safe为25/46/38/32/45/50/33/25，N原raw45/48、覆盖raw44/48、所有matched48/48；合法144/139/143/144/144/140/141/143。所有cap0。
+覆盖matched对原顺序42+7（16胜9负，区间[−3.13,17.71]pp），顺序43−5（4胜9负，区间[−13.54,2.08]pp）；平均35→36，但最差30→25、差距10→22。matched对同顺序raw原+18/−8、覆盖+5/−8，稳定优势仍未成立。matched资源原11/3→12/0（50）、非资源29/27→35/25（46），不能只报47/96或N保持；开发FAIL后停止粗类别配方，不扫参。
+固定RNG43、全部两顺序/原覆盖/rawmatched，无新训练/辅助，历史已曝光模板面板非独立确认；部署仍计旧144编译成本。配置SHA5474eaf3cd486fffaa51241fbc6120aa751afe74aa0679a5414ffa2325783148。1152规划输入1310636/输出33142token/3151.71秒，4校准另4858/146/16.79秒。完整审计已完成，不再称等待。
+
+18:24:50.961 waiter297000/worker297326自动启动，比前序完成晚1.817秒。18:32:46实查70/437调用、GPU39%/8876MiB、无failure。预计19:00—19:30，活动上限19:54:50；保持健康运行，全部输出完成并审计前不报性能。
+绑定输入独立审计PASS，437条prompt核对使用实际基础模型tokenizer。旧adapter保存的tokenizer字节不一致已正确排除，不改活跃worker；9项服务器行为检查全部通过。完整绑定审计分支待运行结束执行。小时自动化继续ACTIVE/当前会话，每小时。
+
+
+## 2026-11-27 21:26 CST — 绑定复核完整审计及适配对照启动
+
+公开无效契约绑定复核已完成且完整审计，停止局部投影配方：
+remote /root/consdag_audits/public-invalid-contract-binding-review-20261127-v1；local outputs/contribution2_binding_review_20261127_v1。18:24:50—19:17:16 CST，3144.05秒。8文件SHA、437调用、3150决策原prompt/字段保留/回退/符号求解/原评分全量PASS；readout_audit.json complete_replay_verified。报告reports/contribution2_binding_review_readout_20261127.md；error_diagnostics.json完整逐例及mixed/envelope/损害/精确约束遗漏。
+触发29（seed42/43/44为3/26/0）；不复核/field/binding/whole/blind faithful为0/3/6/9/12，safe0/3/9/11/14。全450 faithful按unreviewed/field/binding/whole-triggered/whole-always/blind-triggered/blind-always为404/407/410/413/274/416/171，safe404/407/413/415/388/418/261。N faithful148/148/148/148/48/149/24（150）。field回退18、binding4；物理cap8，逻辑cap分别0/1/0/1/1/1/18。不要隐去cap。
+预设门槛FAIL：binding-field+3通过，低于whole faithful/safe；停止局部投影，不扫prompt/字段。421未触发whole-always改坏141修好2，blind-always改坏251修好6；原421中仍17失败，公开可用不是语义正确。17mixed中field/binding/whole/blind faithful3/4/5/6；8全部条款未决0/1/1/3；4顶层无效0/1/3/3。whole和blind的错改/遗漏不能靠只看safe掩盖。50组150请求×3旧compiler，不当450独立请求；所有输出复用相关性保留，组bootstrap。
+437调用输入792378、输出68745token、3103.42s；逻辑触发29/always450，编译成本另计，非端到端加速。配置SHAa93f244a75fd8a92ba4935c4534108c63694836d133911bb12da1e1f2679a38c。全部已审计，不再重跑/称待审计。20:58:12实查GPU空闲，前序结束至新任务约2小时4分钟空档，不称无缝。
+
+当前运行：任务适配复核器对照，服务器三个已有模型连续执行
+remote /root/consdag_audits/task-adapted-contract-reviewer-20261127-v1；local outputs/contribution2_reviewer_adaptation_20261127_v1；manager scripts/research_followup/contribution2_manage_reviewer_adaptation.py，stdin deploy/status/fetch/quit。已部署，不重复deploy。21:21:46 CST（UTC+8）waiter301807/worker301821启动；21:26:49实查54/1137，GPU27%/8964MiB，无failure，两项base原文/token/cap校准已通过。
+固定50组150E/I/N×3旧compiler=450上下文，继承原379prompt（229whole+150blind）逐字不改；只换已有SFT42/43/44三adapter，各379调用，共1137新调用+2base校准，输出全部冻结后评分6750策略决策。不运行已失败field/binding局部投影。bf16、greedy、thinking关、seed43、512输出，最大输入2757，无新训练/外部API/本机GPU。完整3×3旧compiler×reviewer保留，不挑最好权重。
+科学问题：base复核损害是否受缺少任务适配影响；以及适配后whole是否仍不如直接blind。不是原创SFT，不称复核vsblind为同信息消融（草稿/计划/诊断不同）。历史compiler是batch16/384输出，不能当新blind同设置对照；新blind全部统一单条/512。既有compiler训练已完成，3adapter与历史completion SHA核验通过。
+协议reports/contribution2_reviewer_adaptation_protocol_20261127.md；配置configs/contribution2_reviewer_adaptation_20261127.json SHAe4cb1a990b4d002a62a31e940dce90b037d2bddb42d480f94686b80df0f10ddf。16部署源码及ZIP/远端SHA、4项本机CPU和4项服务器行为测试、1137真实输入长度/防gold预检全PASS；独立contribution2_audit_reviewer_adaptation.py --inputs-only已实跑inputs_verified。
+预设解释A：三reviewer的whole-always全faithful均>base274/450且N均>48/150；只说明部分适配解释。继续门槛：每个reviewer的whole-triggered在29触发faithful至少比同reviewer blind多3，safe不低于blind，且全450faithful不低于原404；任一不满足停止扩展，不扫prompt/模型尺寸/seed。
+预计23:00—次日00:00 CST（纽约当日10:00—11:00 EST）完成，活动硬上限次日00:21:46 CST（纽约11:21:46 EST），10800秒。三个模型在同worker自动串联；健康任务不抢占。当前后面尚无额外独立实验，下一小时需在当前结束前依据实际进度准备有价值后继，不为占GPU无目标开任务。
+完成后fetch全SHA，执行scripts/research_followup/contribution2_audit_reviewer_adaptation.py完整分支。完整分支已实现但尚未实跑，禁止误称全审计；核验1137调用/6750决策/2校准、每reviewer与原seed/split/E/I/N/trigger/全部分母、编译字段、组bootstrap、mixed和改坏/遗漏、所有cap与成本、预设门槛。审计器可修，活跃worker/config不可改。此前binding完整审计勿重复。
+
+21:30:23 CST最终实查：适配复核器96/1137，2校准通过，GPU25%/8964MiB，无failure；consdag-2新prompt读回一致（服务去除末尾换行），ACTIVE/每小时/当前thread已核验。5个新实现/审计入口语法检查及git diff --check通过。完整结果审计分支待作业完成，不冒称已运行。
+
+## 2026-11-28 06:51 CST：模型自然漏项核查完成，纯漏项分支停止
+
+新增 CPU-only 审计 `contribution1_model_omission_20261128_v1`，读取已保存的 Qwen3-4B v6 seed42/43/44 `test_struct_ho` 预测，无模型调用、无远端计算。配置、协议、审计器、4项单测已登记；4 tests PASS。首轮在输出前被 seed43 SHA 防线拦截，核对 recovery receipt/completion 后确认是配置中一字符哈希录入错误，已在任何结果计算前更正并记入协议；数据和预测未修改。
+
+冻结人群170个显式多约束任务组×3 seed=510条，输入/输出哈希通过，逐条记录唯一完整。510/510严格解析，509/510所有预测子句可用，502/510 action core完全匹配；8条不匹配均同时含漏掉金标与多出/错配预测子句，分布于6组。有效非空严格子集0/510，默认计划原样保留0/510，预设false-preserve事件0/510；group bootstrap 0/170 [0,0]，仅条件于已曝光合成组及固定三个seed。逐seed：42核心匹配166/170、完整金标违规2；43为168/170、违规1；44为168/170、违规0。
+
+3条完整金标违规均伴随类型/参数错配，且规划器都改动默认计划，故另列为类型/绑定错误线索，不计纯漏项事件。详见 `reports/contribution1_model_omission_readout_20261128.md`；此前373/373 oracle删项是人为干预诊断，不能外推自然漏检。06:51服务器实查RTX 4080 SUPER利用率0%、显存1 MiB、无ConsDAG进程。该机制未出现在保存预测，当前不为它新启动GPU作业；先用独立证据判断是否存在值得预注册的后续问题，不扫提示/尺寸/seed。
+
+## 2026-11-28 07:34 CST：完成资源边界与复核适配审计读数
+
+- 资源边界完整回放审计已证实默认检查预设门槛通过：四臂相关资源下恢复E/I faithful分别19/48、29/48、12/48、4/48，原始资源、无关资源、N均无逐例faithful损害。广义过度修改解释未复现：匹配contract seed42的E/I与N差52.1pp；seed43差8.3pp，未达预设10pp。完整读数见`contribution1_satisfied_boundary_readout_20261128.md`，不把有限检查写成新颖性或生产保证。
+- 复核适配完整回放审计已证实适配解释条件通过，但预注册继续条件失败。whole-triggered相对blind在seed42/43/44分别−8/0/−3 faithful（各29触发上下文），seed42/44 safe更低。按协议停止此分支，见`contribution2_reviewer_adaptation_readout_20261128.md`。
+- 独立材料检查：本地没有`data/tds_c15`样本；旧`test_tool_ho`、`test_tpl_ho`已有基线使用记录；V6人工审阅包各250条，答案仍空。未发现可直接用于确认的新独立集。
+- 07:31 CST两处现有SSH端点均连接失败，无法读取当前GPU/进程/锁状态；最近可验证的服务器遥测为06:51 CST空闲。没有发起作业，避免在无法检查共享GPU时提交任务。待连接恢复后只读核查服务器，再决定是否有符合门槛的预注册实验。
+- 暴露核查补正：`test_composition_ho`已有Qwen3-4B seed42/43/44预测以及强模型评估报告，不是未曝光切分；当前没有现成的独立确认集。
+
+
+2026-11-28 07:51 CST：续接当前会话后尝试远端只读核查，连接到安全密码提示但未输入凭据即终止；当前GPU/进程/锁未知，未启动新任务。
+
+
+## 2026-11-28 11:04 CST批次完成后补记 — 外部CCTU累计316次服务器推理已审计
+
+本轮承接原会话上下文与既有三批140次结果，无重复旧任务。10:40服务器实查空闲后，先完成第三批逐例来源审计、冻结协议，再接续两批176次新调用；仅服务器RTX 4080 SUPER，本机GPU未用。没有声称空档期间持续满载。
+
+- 旧关键词筛选40题前瞻失败：首JSON full顺序16/20、无顺序5/20；evidence_lines12/20、20/20。顺序退步4超过最多2。无顺序full15次失败中13为可解析误加关系、2无效输出。5个原正确→错误中4个删掉明确条款、1个源文/标签冲突。8个筛选顺序错例中7个存在确定的证据删除。原始分保持不变，停止旧规则扩张。
+- 完整工具段落/一致别名开发诊断120次完成：60道已曝光题，两新臂首JSON均26/32顺序、21/28无顺序；历史full25/32、8/28。两新臂逐题正确性相同，2个顺序图变化未达3题门槛，名称表面分支停止。完整段落在40题开发子集16/20、16/20，过开发门槛，但这不是独立确认。完整运行171.76秒；10:57实测GPU100%、10606MiB，10:57:32结束。
+- 一次冻结28题检查56次完成：剩余8顺序全取+哈希选20无顺序，source selector与开发部署SHA相同。首JSON full6/8、6/20，tool_blocks7/8、16/20；11胜0负，预设工程门槛通过。严格JSON full3/8、2/20，tool_blocks2/8、16/20，格式不足不能隐藏。0生成上限。完整模型运行91.37秒，11:04实测GPU100%、10720MiB，11:04:10完成，11:04:32空闲0%、1MiB。
+- 新120+56次的全部远端/本地SHA、父数据与标签、实际输入、模型/加载器/解码、抽样与别名往返、独立DFS评分已核验。11项CPU不变量测试通过。报告 `reports/cctu_order_probe_readout_20261128.md`；两份 `comparison_audit.json` 均 complete_replay_verified，source_case_audit保留原文和原分。
+- 28题来源审查覆盖全部8顺序与完整段落4个无顺序失败。id162修复漏链；id159两臂均输出目录外工具且源文混合条件数据流，不能当无歧义政策标签；id144将同工具同轮两次误为自环；id150并行误为先后；178/73对列举/词义加边。普通段落定位保留为强基线，不宣称CCF-B创新成立。
+
+暴露状态：已评测88个不同题组，原暂排除12组不变，剩100个未评测题组全是无顺序，不再有未曝光顺序确认组。不能把它们重新描述成完整独立验证集，也不继续拿剩余负题调规则。
+
+源码语义补正：静态读官方tool.py，顺序使用此前回合快照，并行使用Counter多重集，累计次数独立检查。允许重复调用时，同一工具对before+parallel未必不可满足；id165是checker加了源文不支持的边，不能据此声称全局不可满足；id186带每工具最多一次，仅在相应工具必须出现的条件下有冲突。没有执行下载函数。原registry漏注册判断已撤回，继续保留更正。
+
+下一步具体问题卡：`reports/cctu_temporal_binding_problem_card_20261128.md`。先用已曝光材料做调用实例/次数/并行语义的CPU可证伪诊断并核对最接近原文，再登记联合编译与继承逐类型控制的GPU实验；不把标准多类型检查或图表示当独创。没有训练排队，不要把五批已完成说成仍在运行。
+
+连接已恢复，沿用User级RC_PASS→单进程SEETA_PASSWORD→finally删除，不显示/保存凭据。两个新管理入口分别为 `scripts/research_followup/manage_cctu_coverage.py status|fetch` 与 `scripts/research_followup/manage_cctu_confirmation.py status|fetch`。均已部署完成，不再deploy。远端目录 `/root/consdag_audits/cctu-coverage-name-binding-qwen3-4b-20261128-v1` 与 `/root/consdag_audits/cctu-tool-block-confirmation-qwen3-4b-20261128-v1`。
+
+每小时自动化consdag-2已通过应用工具保留ACTIVE/每小时/当前会话，已移除旧“服务器不通/没有外部材料/凭据只能手输”提示；最终结果继续同步并读回核验。旧分支不复活、原始失败不覆盖、文献机制继承不否定方向。
+
+
+11:09:25 CST最终遥测：服务器GPU 0%、1MiB，无计算进程；五批316次均已完成，没有任务在跑或排队。consdag-2最终提示读回逐字一致，ACTIVE/每小时/当前会话已验证。11个新增/调整入口语法解析及git diff --check通过。下一小时按问题卡继续实际语义诊断，不重复已完成GPU配方。
+
+
+## 2026-11-28 11:37 CST：语义更正与三类型对照接续
+
+**明确撤回旧宽泛判断**：“A先单独调用，再A+B同轮，允许重复就能解开before+parallel”不符合官方对组内每个工具的对称并行检查。若只有允许组[A,B]且A必须早于B，首次A/B就无法合法，重复不能解。只有存在其他允许组（例如[A,C]），才可能先A+C再A+B。id165/186的指定相关工具不可达不是必须加最多一次才成立；原文/标签差异仍单列，原标注评分不改。此段更正上文历史推断，不抹去旧记录。
+
+88题的调用语义CPU审计已完成：仅覆盖此前回合顺序、对称OR并行多重集、每工具次数上限，不执行下载的Python。逐个相关工具必须出现的诊断全部结束；165有2个、186有4个不可达目标。要求所有相关工具出现时84例找到片段见证、2例片段无解、2例达到100000状态上限（64/190）。搜索上限不算无解；片段见证不等于完整任务可执行，空轨迹仍可能真空满足。产物：outputs/cctu_temporal_semantics_20261128_v1/audit.json。
+
+三类型分别抽取vs联合抽取已部署并实际运行：88道已曝光题×4调用=352，不读剩余100题；继承同一tool_blocks、三类型共同定义、同Qwen3-4B/bf16/greedy/seed42。分别三臂各256新token、联合768，生成上限总量一致，分别策略输入读3次，计算量不相同。11:33:57 CST取得UUID锁启动，waiter323680/worker323691；11:37:03完成99/352，GPU59%、10304MiB。最大实际输入6998 token；没有截断输入。本机只CPU。
+
+冻结协议reports/cctu_typed_extraction_protocol_20261128.md；远端/root/consdag_audits/cctu-independent-joint-types-qwen3-4b-20261128-v1；本地outputs/cctu_typed_extraction_20261128_v1；入口manage_cctu_typed.py只用status/fetch，不能重复deploy。来源、标签、父面板、352条真实输入、上传SHA已独立核验，33项相关测试通过；完整模型结果和评分尚未完成。审计入口audit_cctu_typed.py将保留严格/首JSON、原并行组/最小合法批次签名、各类错误、生成上限和成本。复合正确净增至少5、各类型退步不超2才继续；机制子组净减误投影至少3且纯顺序损失不超1另判。全部开发诊断，不声称创新已成立。
+
+
+## 2026-11-28 12:02 CST：第六/七批完结，第八批接续
+
+第六批352次已于11:42:31完成且全量回放核验。首JSON复合独立21/88→联合54/88（各类型54→75、43→67、68→69），严格复合15→49但次数68→63，退5超过允许2；两parser不能选择有利口径宣布整体通过。普通类型/图/联合机制仍为继承，不是CCF-B创新证明。
+
+第七批264次聚焦定义控制11:59:13完成，492.57秒，完整审计complete_replay_verified；旧独立严格复合15→0，首JSON21→2，各类型下降。错误字段14→0但次数合法错误16→44，截断2→10，不支持“共同定义削弱基线”猜测。联合对更弱聚焦控制的正差不升级结论，不重跑该配方。累计七批932次完成。
+
+CPU源文审查确认51/64/129/68四题全称次数条款被tool-name段落选择删除，涉及39工具；47有正标签但源文一致性待查。一次完整源输入对照88次已在聚焦结果取回前冻结、11:59:29取得GPU锁接续运行，waiter324622/worker324674；12:01:24完成38/88、GPU60%、10640MiB，历史遥测需实查。只更换来源覆盖、其余联合指令/权重/768预算不变，联合旧输出复用。完整审计器已在下载前冻结并验证88条全部原文无删改。远端/root/consdag_audits/cctu-typed-full-source-qwen3-4b-20261128-v1；本地outputs/cctu_typed_full_source_20261128_v1；manage_cctu_full.py status/fetch，不重复deploy。
+
+详见reports/cctu_typed_extraction_readout_20261128.md和cctu_typed_full_source_protocol_20261128.md。此对照只测证据覆盖，不能声称联合优于完整来源独立策略。全文核查见cctu_fulltext_audit_20261128.md：CCTU v2 38页可检索文字已全部读完，不含逐像素图核对或作者模型复现，覆盖图23–25、31等继承机制；论文例子算文献暴露。语义更正继续有效：单独A再A+B通常违反对称并行，必须有其他允许组才能解；不再沿用旧错误例子。
+
+
+## 2026-11-28 12:08 CST：八批1020次已完成，覆盖对照门槛失败
+
+第八批完整来源88次于12:02:45 CST结束，183.11秒，四文件SHA及来源/输入/标签/模型/解码/父预测全量回放通过，comparison_audit.json为complete_replay_verified。严格三类复合工具段落49→完整41、次数63→54；首JSON54→42、次数69→55。并行语义签名严格52→46、首JSON57→47。四个固定全称次数条款案例只恢复64（1/4，门槛3/4），51/129/68仍漏掉；所有门槛失败。首JSON复合5胜17负，0输出截断。完整输入481,928/4,156输入/输出token，177.49秒逐调用；旧段落396,750/3,532，144.94秒。不能拿全来源替换当前较强段落控制。
+
+29例来源证据存outputs/cctu_typed_full_source_20261128_v1/source_case_audit.json，包括全部19个次数损失/5个恢复和四题全称/重复实例。168把全局5次映射成每工具5次；108把全局/回合4映射成具体工具4；164把一工具上限1扩到另一工具；144/145仍丢同轮重复并误加累计最多2。原标签分保留，源文与标签不一致另列。不是全部29题都已无歧义人审。
+
+第六批联合比较严格次数失败、第七批聚焦定义控制失败、第八批全来源控制失败均不改写。停止本轮提示/定义/来源配方扩张；不为占卡复跑。后续候选是来源和作用域共同表示及调用实例状态判断，需先以有真值的条件轨迹区分误放行/误拒绝，与继承的联合强基线公平比较，不能把常规类型/图/checker/中间表示包装成创新。详细readout为reports/cctu_typed_extraction_readout_20261128.md。
+
+累计1020次外部CCTU服务器推理已完成，本轮新增264+88=352次。12:04:31 CST服务器0%、1MiB，没有运行或排队后继；状态必须实查，不能说仍运行。manage_cctu_typed.py、manage_cctu_focus.py、manage_cctu_full.py均仅status/fetch，完成作业不再deploy。每小时consdag-2仍接当前会话；继续有效探索不等于无条件保持GPU满载。
+
+
+## 2026-11-28 12:20 CST：第九批作用域候选结束，累计1108次
+
+在此前停止来源配方的计划之后，又追加一次88题作用域路由候选；这是明确研究计划变化，不换名伪称与来源/提示无关，启动前补充登记已保留。联合原输入加入全称逐工具上限段落，并附一条作用域说明，两因素组合不能单独归因。本批12:16:03 CST完成，154.64秒；四文件SHA、父结果、全输入/标签/模型/解码全量回放通过。严格三类复合49→51、首JSON54→57；首JSON顺序75→77、并行67→72、次数69→74。并行语义复合严格52→53、首JSON57→59。
+
+固定四目标只恢复64/129（2/4，低于3/4），51/68原文完整仍漏，故所有门槛判定失败。五全局预算负控仍0/5；39无逐工具上限题误加或无效5→3，不能混淆两个子组。首JSON6胜3负（损失87/83/150），严格多一个21损失。0生成上限，输入402463、输出3661、逐调用149.26秒。结果包含格式改进，不全归于语义。
+
+详见reports/cctu_scope_routing_readout_20261128.md及outputs/cctu_scope_routing_20261128_v1/source_case_audit.json。原审计器在下载前封存；额外v2校验添加失败导致评分中断，撤回并字节级恢复原归档后才评分，未改数据/标签/门槛。49项CCTU CPU测试通过；误收集全仓旧训练测试因本机缺torch出4项依赖错误，不声称全仓通过。本机GPU始终未用。
+
+本轮新增440次，九批累计1108次全部结束；12:20:16 CST GPU0%、1MiB，无运行/排队后继，manage_cctu_scope.py仅status/fetch。按本批冻结承诺不再修改/迭代此选择器。继续研究授权仍有效，但应推进来源和作用域表示/调用状态的独立问题及原文核查，不能再拿GPU占用推动相同筛选或提示配方。CCF-B创新尚未成立，普通多类型/图/checker/regex不当独创。
+
+
+## 2026-11-28 12:35 CST：第十批执行后果诊断启动
+
+此前九批1108次均已完成，无重复来源选择器。新176次服务器推理12:34:13取得锁，waiter325847/worker325858；12:35:09实测26/176、GPU63%、10196MiB。88题同源直接判定与给定官方结构诊断两臂，946条受控轨迹（528合法/418非法，70题同时有正负）。复用旧joint/independent预测回放，不重复抽取。两个CPU实现全量核对；53项CCTU测试通过，冻结代码1ffa8b6。max输入7250，无截断；探针答案未上传，oracle臂明确提供官方结构。
+
+协议reports/cctu_trace_consequences_protocol_20261128.md、进度reports/cctu_trace_consequences_readout_20261128.md。本地outputs/cctu_trace_consequences_20261128_v1；远端/root/consdag_audits/cctu-trace-consequences-qwen3-4b-20261128-v1。manage_cctu_trace.py只status/fetch，不重复部署。待完成后全量SHA及评分回放。官方三类型片段/合成探针不能冒充源文独立人审真值、自然执行或完整任务成功；新颖性未成立。两个parser均要求FA下降≥5个百分点且FR增≤2个百分点，连同abstain/覆盖率报告，禁止全拒绝伪胜利。consdag-2仍ACTIVE/每小时/当前会话。
+
+
+## 2026-11-28 12:46 CST：第十批完结、第十一批标准输出控制运行
+
+原执行后果176次12:38:32完成，246.81秒；累计1284次。四文件SHA和全量回放通过。blocks有效41/88、FA68/418 FR385/528；oracle17/88、FA25/418 FR484/528。旧joint严格FA56/418 FR118/528，首JSON58/418、78/528；原两个门槛均失败。发现blocks39题/oracle67题逐字照抄提示里的两项示例，另有错ID，0截断；这是本实验对照的接口失败，不能说oracle推理失败或编译胜出。原始分和接口证据保留。
+
+第十一批标准有限JSON语法控制12:42:54取得服务器锁，waiter326215/worker326226；12:46:30实测79/176、GPU64%、11078MiB。原176输入字节不变，所有2^n真假向量均可生成，语法只强制答全ID和合法结构，非代填答案；输出键序/空格/EOS也属于这一约束。协议reports/cctu_trace_json_control_protocol_20261128.md，代码61763b8，输入/评分器/协议均部署前冻结。55项CCTU测试通过，真实tokenizer全答案往返验证，max输入7250，无截断。
+
+远端/root/consdag_audits/cctu-trace-json-coverage-qwen3-4b-20261128-v1；本地outputs/cctu_trace_json_control_20261128_v1；manage_cctu_trace_json.py仅status/fetch。完成后audit_cctu_trace_json.py，要求新两臂各88/88有效再讨论执行推理，并沿用两个parser的FA下降5pp/FR增≤2pp门槛。原结果不改；本批为结果后的接口控制，不是创新或独立确认。完成后不再改示例/提示/seed寻优。每小时任务保留ACTIVE/当前会话。
+
+
+## 2026-11-28 13:00 CST：两批352次完成，累计1460次
+
+第十/十一批各176次全部取回，四文件SHA、输入/模型/解码/评分回放均通过。第十一批12:50:04结束414.94秒，13:00:01实测GPU0%、1MiB、无计算进程与后继队列。两个manage_cctu_trace入口均已仅status/fetch。55项CCTU测试通过、12个相关入口AST及git diff --check通过；本机GPU未用。
+
+最终报告reports/cctu_trace_json_control_readout_20261128.md：标准格式两直接臂均88/88有效；同源blocksFA157/418 FR201/528，旧joint严格56/418和118/528、首JSON58/418和78/528。两解析口径既定工程算术门槛均通过，区间不跨0。但前两项仍有74/88和82/88符合示例值，存在明显锚定嫌疑，不能据此升级稳健方法优势或创新结论。不再改示例/提示/seed寻优。原第十批接口失败和两个门槛失败不改；oracle不是纯推理上限。
+
+joint首JSON残余58次FA（36次数、12并行、10顺序）、78次FR（48无效编译、30有效过严），所有30残余题完整来源/标签/预测/轨迹包为outputs/cctu_trace_json_control_20261128_v1/residual_source_case_audit.json，不是独立人审。下一项锁定已保留条款的量词范围与成员覆盖：70顺序对但漏同段次数；156六工具只覆盖四；178八工具只覆盖六且误加并行；180任选至少二被收紧成三者全选。47/179/114/183/165等源标签差异不抹去。先冻结来源真值和反事实执行后果，再登记新机制对照，不复活选择器或将标准编译/checker当创新。每小时consdag-2保持ACTIVE与当前会话，并同步全部最终结果。
+
+
+## 2026-11-28 14:55 CST：范围/基数新矩阵544次在服务器运行
+
+用户要求先做完能做的判别实验。14:46实查服务器空闲；新矩阵14:53:42取得UUID锁，waiter329557/worker329568，14:54:59完成18/544，GPU64%、10458MiB。本机仅CPU。88已曝光题×5臂440次，40程序构造明确真值案例104次；三次数臂sparse/dense/rules，二并行臂flat/rules。输入为同一完整来源+catalog，各768新token/greedy/bf16/seed42，实际max输入7819，无输入截断；标签未上传。冻结提交31794b2/cdac18c，10项新CPU测试通过。首次准备的catalog序列化错误在冻结/推理前修复，无实验结果被改。
+
+协议reports/cctu_binding_matrix_protocol_20261128.md，读数reports/cctu_binding_matrix_readout_20261128.md；outputs/cctu_binding_matrix_20261128_v1；远端/root/consdag_audits/cctu-scope-cardinality-matrix-qwen3-4b-20261128-v1。manage_cctu_binding.py只需status/fetch，禁止重复deploy。活动上限3600秒，不抢健康作业、不自动重跑。完成取回四文件SHA并audit_cctu_binding_matrix.py全量回放。量词规则需超过完整填表这个强基线，不能只比稀疏列举；并行规则需超过直接组。两个parser/自然精确增益/负控损失/受控准确门槛均已冻结。普通表示/展开不当创新，所有自然材料已曝光。
+
+来源复核更谨慎：178原文列8工具后多处一般per-tool限制，目录有11工具，范围解释可能不唯一，不能把其全部官方偏差当无歧义模型错。47/114/179/183等源标差异保留。计划跟到544次完成、来源审计和旧执行探针替换后果结束，不只启动就停止。每小时任务已更新并验证ACTIVE/当前会话。
+
+
+## 2026-11-28 17:29 CST：544次矩阵及全部补充实验完成
+
+第十二批范围/基数矩阵544/544完成，模型阶段1240.60秒，累计12批外部CCTU服务器推理2004次。末条运行遥测为15:15:15 CST complete；17:26:49 CST重新实查GPU0%、1MiB、无计算进程，无所检索实验runner/waiter（除本次只读检查进程自身）。不把完成后空闲说成持续占卡。四文件SHA、冻结输入/源文件、模型/加载器/解码及全量评分均通过；comparison_audit.json为complete_replay_verified。冻结评分与协议未改，本机只CPU。
+
+自然题严格/首JSON精确相同：caps_sparse27/88、caps_dense15/88、caps_rules6/88；parallel_flat23/88、parallel_rules35/88。范围规则相对前两基线净增−21/−9，79项无效中78项违反all不能列成员的接口契约；受控11/24。并行规则自然净增12但负控损失3>2，受控12/16且重复同工具调用0/4、39次误放行。两个parser的两个候选完整门槛全部失败，按预先承诺停止本轮提示/schema/seed配方，不改变规则抢救分数，不据此否定所有量词/基数方向。
+
+补充CPU全部完成：40受控真值28520次独立谓词核验通过；旧946执行探针的全部11种替换×2parser以及7种金标理想修复×2parser均回放。两语义实现逐条一致，父joint严格772/946、首JSON810/946完全复现；全部11种新替换均低于各自父joint。首JSON理想修复全部三个字段可达898/946（FA0、FR48），剩48是无效父编译全拒绝；这是带标签特权的上界诊断，不可部署。自然额外调用、输入输出token、时间完整列出，不当等成本系统优势。
+
+30个残余题来源全部补注，覆盖58FA/78FR；reports/cctu_residual_source_review_20261128.md及residual_source_review.json保留引句/行号、解析错误和原分，不冒称独立人审。47/114/168/178/179/183/189存在源标范围/条件/支持疑点；186内部冲突；178明确降格为范围歧义。历史64/190状态上限补以构造轨迹，两实现核验所有86可行轨迹，165/186有首次出现矛盾证书；片段86可行/2不可行/0待判定。64/190各11调用超另行全局10次预算，不能称完整任务可执行，也不假定真实任务必须调用所有工具。
+
+本批输入2395883、输出34060token，1次输出截断；各臂完整成本见reports/cctu_binding_matrix_readout_20261128.md。全部69项CCTU CPU测试通过、git diff --check通过；不声称全仓旧torch训练测试通过。补充实现提交464d3ed。没有新GPU队列，当前能直接完成的已登记判别实验已收尾；独立人审/真实业务材料仍缺，不能由继续扫GPU替代。继续研究授权与唯一CCF-B目标有效，但尚无创新成立结论；每小时任务保持ACTIVE/当前会话，改用本最终状态。
+
+
+## 2026-11-28 18:25 CST：单向并行表示能力更正，CPU判别完成
+
+18:19:09 CST服务器实查第十二批complete、544次、GPU0%/1MiB；未新增GPU任务。静态复读官方ToolParallelHandler后，发现旧limitation“并行表示不能表达单向要求”过强：允许单成员组且组间按每成员取OR，[A,B]及[B]可表示A⇒B并允许B单独执行。原文183和当前AB-only官方标签确有差异，但应归为具体编码/来源差异，不能说检查器必然无法表达。
+
+先登记reports/cctu_unilateral_expressivity_protocol_20261128.md，再完成4245规则表、334836批次穷举（97857合法、236979非法），直接蕴含/继承Counter/独立列表谓词/事件轨迹四路一致，39.69秒CPU，0模型调用/GPU/远端计算；新增4项解析测试通过。产物outputs/cctu_unilateral_expressivity_20261128_v1/result.json与all_matrices.jsonl，报告cctu_unilateral_expressivity_readout_20261128.md，包含正向闭包双向等价证明及SHA。普通闭包/蕴含非创新。
+
+不改冻结主评分器、comparison_audit.json、原标签/预测或失败门槛；报告追加更正。165/186对实际给定组的首次出现冲突仍有效，未添加逃逸组；168的both-required语义不在此次证明内。结论只适用单成员正向存在触发和固定目标重数，不覆盖否定/一般析取/全局预算/跨轮/完整任务。已有检查器够用，故不以表达能力不足为理由再跑GPU提取臂；需新的可证伪来源绑定问题才继续新实验。累计服务器调用仍2004，CCF-B创新仍未成立。
+
+
+## 2026-11-28 18:55 CST：原文精读与继承式改进判断更正
+
+用户明确要求不能以机制相似否定方向。本轮完整读取 SCA 16页、SafeOrchestrate 17页、SpecHarness 16页、CGAP 25页和ATG完整HTML的可检索原文/技术附录，合计10231行；另从官方仓库取得SafeOrchestrate commit 0dd6659f678344b469c5b197e850ccad5b700a93外部附录并全文读取，相关代码仅静态核查，未执行。逐篇笔记、版本和哈希见literature/review_improvement_20261128/README.md及reading_manifest.json。全库185个PDF文件按字节去重178份资产，不等于唯一论文数或全部已精读；历史完整/章节/部分阅读凭据分开登记，未冒称全部重读。
+
+新报告reports/literature_improvement_reassessment_20261128.md明确撤回按共同原理排除整个方向的推断：CGAP已有逐请求entity/time/scope/evidence和operation identity；SpecHarness已有来源覆盖但不保证同源全部语义方向恢复；SCA refiner可见请求但规则要求GLOBAL；ATG包含约束且有局部图修复；CIRCE的预测答题概率目标不能等同治理执行。共享机制继承为基础/强对照，题目背景差异通过信息、假设、执行时点和失败代价落实；已有负实验仅否定具体版本，不证明无改进空间。原分、标签和停止门槛不变。
+
+接续实施卡：同一源条款部分义务、成员或调用重数遗漏。继承SpecHarness来源direction、CCTU类型语义、SCA细化、DRAGO保守接受、ORSMT源契约/双向差异；先从无标签父编译及可见目录生成候选解释和最小区分轨迹，再判断其是否为复核器提供新信息。普通逐来源复核、完整重编译、适配源语义修复及无轨迹局部提交为强对照；统计恢复与损害、FA/FR、未决和总成本。该候选尚未实现、冻结或启动GPU，不把实施卡当结果后的预注册，不复活已停schema/提示/seed配方。
+
+18:53:42 CST实查服务器第十二批complete、544/544，GPU0%、1MiB；累计CCTU仍2004次，无新增GPU调用。本机本轮只做文本/代码静态核查和文档产物。五篇阅读清单哈希与所有报告链接检查通过，git diff --check通过。consdag-2已通过应用工具更新为最新继承改进与候选实施卡，保持ACTIVE/每小时/当前会话；后续执行先读本补记和新报告，不再根据“已有原理”排除研究方向。
+
+
+## 2026-11-28 19:05 CST：区分轨迹辅助复核已在服务器启动
+
+用户明确授权实施。先登记reports/cctu_witness_review_protocol_20261128.md（002d9db），再实现并冻结代码a55c7ad。首轮限定逐工具max_calls成员增删，继承源码/语义与来源审查、诊断和保守提交原则，不冒充DRAGO/ORSMT官方复现。原文、目录、父编译无标签生成：80/88有效父编译，783区分候选、26不可区分候选；34项CPU测试及80组单变量输入一致性检查通过。无效父编译不局部抢救。
+
+四新臂fresh_caps/source_review/pair_review/witness_review共328次，前者88次、其余各80次，复用父joint。每次768新token、Qwen3-4B/bf16/greedy/seed42，输入完整、max8982token，输入加输出小于16384。pair与witness候选/系统相同，后者仅追加区分轨迹及父/候选条件判定，均不见官方标签或旧gold探针。冻结面板SHA5625b86814554ef5dd1dad47e1188677a6e9ba06b0d01667872d9bd2e815a242。
+
+面板冻结后才做官方标签覆盖检查：完整有效父caps精确68/88，完美选择候选上界75/88；38有益、714有害、31两者都错的候选。可恢复案例80/67/156/70/51/144/178，178仍有范围歧义，不作为无歧义来源真值。这是有特权的覆盖诊断，非模型成绩，不据此调整面板。
+
+19:04:57部署成功，19:05:01 CST取得UUID锁，waiter336033/worker336044；19:05:23 GPU27%、7934MiB正在加载。远端/root/consdag_audits/cctu-cap-witness-review-qwen3-4b-20261128-v1，本地outputs/cctu_witness_review_20261128_v1；manage_cctu_witness_review.py只status/fetch，禁止再次deploy。3600秒活动上限，冻结审计器audit_cctu_witness_review.py需取回四文件SHA后完整回放。主线程跟到结束；累计旧CCTU仍2004次已完成，新328次正在运行，不能提前报全完成。每小时任务已同步运行上下文，保留当前会话。
+
+
+## 2026-11-28 19:21 CST：328次区分轨迹复核全部完成，完整门槛失败
+
+第十三批328/328次于19:14:12 CST结束，模型阶段531.27秒，外部CCTU累计13批2332次；19:21:12重新实查GPU0%、1MiB，无新增后继任务。完整结果四文件远端/本地SHA、冻结输入/来源/父结果、模型/加载器/解码全部核验；两套执行判定逐条一致，旧parent严格772/946、首JSON810/946复现。报告reports/cctu_witness_review_readout_20261128.md；outputs/cctu_witness_review_20261128_v1/comparison_audit.json状态complete_replay_verified。34项相关CPU测试通过，冻结文件无改动。本机未用GPU。
+
+审计校验补正透明保留：原audit_cctu_witness_review.py在评分前错误要求新3600秒上限等于旧1800秒。保留原文件，新增audit_cctu_witness_review_v2.py只将该项与本轮预登记manifest的3600比较；auditor_repair_registration.json含时间、哈希和diff。评分循环以下字节完全相同，输入、门槛、原标签不变。后续回放用v2，不重复调用模型。
+
+冻结主指标要求整份编译有效且次数精确，parser严格/首JSON分别：parent62/68，fresh_caps25/29，source_review32/37，pair_review2/3，witness_review2/2（分母88）。首JSON执行946探针：parent810(FA58/FR78)，fresh787(44/115)，source796(43/107)，pair721(136/89)，witness714(145/87)。严格对应772、752、760、699、692。两parser完整门槛均失败。witness首JSON恢复51/144两题，却损坏全部68个原正确题；相比pair次数净-1、执行净-7，FA+2.153pp，按题95%区间[0.472,4.396]。排除预定8源争议题后仍parent64/80、pair3/80、witness2/80。
+
+输出大多合法，不归为JSON格式失败。后验interface_diagnostic.json保留明确语义混淆：id58原上限2已正确，两个选择臂却选删除该上限的c09。51个正确上限删除候选，pair选33、witness选45；witness总计采纳30有益/293有害/6两者都错，pair31/244/9。输出与“受限工具ID集合”吻合24/80、29/80，与正确编辑集合仅3/80、2/80；这是接口误读嫌疑，不证明模型内部意图。未映射翻转答案或修改原分。候选783中714原本有害，噪声和接受保护不足也是明确边界，不能笼统说反例机制无效或DRAGO/ORSMT官方方法失败。
+
+成本：输入1,866,389、输出9,740token，0生成截断。fresh88次160.80秒；source80次132.09秒；pair80次107.83秒；witness80次121.17秒。witness比pair输入+10.15%、时间+12.37%且质量下降，不说等实际计算量或效率优势。源文七例审查和单组件诊断另存输出目录，非独立人类审查。
+
+按预先承诺停止本轮成员翻转候选/accept接口的prompt/schema/seed配方，不改阈值挽救结果；方向和CCF-B目标继续保留。后续须先核查文献已有语义反馈和保守接受如何提供独立于错误候选的证据，并形成不同机制的可证伪问题，不能把本轮损害归结为已有研究故无路可走。每小时自动化保持ACTIVE/当前会话，更新为完成状态；管理入口manage_cctu_witness_review.py只status/fetch，不deploy重跑。
+
+
+## 2026-11-29 12:15 CST：固定①③复用，②服务器与本机并行
+
+①小模型解析及③数据集直接复用旧权重、留出/多seed表和完整性验证，新增证据表见contributions_1_3_reuse_20261129.md。①cap-binding已完成全量回放，构造增益未迁移自然面板，具体配方扩seed门槛失败；不替换旧①主结果。
+
+②服务器规划器四臂pure-function-constraint-reward-GRPO-20261129-v1正常运行，12:14:55 CST前三臂24/24、第四臂7/24，288/360评测，GPU95%/11584MiB。只更新规划器，不能称解析改善。完成后用fetch_reward_separation_metrics.py取回小文件并核SHA，再运行冻结audit_reward_separation.py，不重复deploy。
+
+本机4060已建立隔离py310环境，torch2.5.1/cu124、transformers4.57.1、peft0.17.1；依赖及CUDA实测通过。未设置KMP_DUPLICATE_LIB_OK，未修改旧环境。新环境torch目录连接干净Conda缓存，不可用pip重装/卸载该torch。v1真实预检发现PEFT第二adapter精度转换，使reference偏离SFT，训练前失败记录保留。v2仅修复精确参考权重加载，数据、参数、预算、奖励、门槛不变；真实反传224张量改变、reference不变。12:12:46 CST正式启动v2，启动器80424/worker56912，12:14:50基线15/216、GPU34%/4456MiB。还未完成训练，不冒称解析提升。代码0308da4、0fffb09；独立新目录outputs/compiler_reward_separation_20261129_v2。
+
+服务器同路径CPU加载测试确认PEFT0.22.0没有相同精度问题，四臂首步KL均0，记录reference_loading_cpu_diagnostic.json。Beyond ReAct/CARL/GDPO/SOTERIA/SEVerA合计145页全文已读、PDF与分页文本SHA核对，统一reading_manifest.json区分阅读、源码检查和复现；Beyond ReAct官方奖励7项组件检查通过，均未冒称官方全训练复现。全文综合见reward_separation_literature_synthesis_20261129.md。
+
+最新续接入口continuation_20261129_reward_separation.md。consdag-2当前实际PAUSED，保持当前会话，不无依据恢复ACTIVE；旧ACTIVE日志仅为历史。
+
+
+## 2026-11-29 12:20 CST：①旧三seed主结果全量评分重算通过
+
+不占GPU重新运行原run_e1解析评分器及eval_exec_v6执行评分器，seed42/43/44×5切分，共15,300条保存输出，全部字段与原metrics完全一致，0差异，CPU92.343秒。核验27份回收文件、数据和四个评分/执行源码SHA与原provenance一致。outputs/contribution1_reuse_replay_20261129_v1/audit.json状态complete_replay_verified；报告contribution1_reuse_replay_20261129.md。这补上2026-11-26恢复报告只校验文件未完整重算的范围缺口；不是再次训练或独立人审，不改变原成绩。
+
+
+## 2026-11-29 12:42 CST：②四臂完成，原评分回放；继承改进两臂接续
+
+服务器首轮四臂完整完成，1536训练rollout、360评测、3265.94秒。18小结果文件SHA通过。冻结审计器在训练Python3.12.3上CPU完整回放通过：SFT safe31/48，四臂均34/48；F全部71/72、N保持24/24；faithful原29，merged_plain28/separate_plain27/merged_whiten27/separate_whiten28。两种whitening下分离safe逐题完全相同，next_seed_gate=false。不能把追加训练收益当分离收益。报告reward_separation_readout_20261129.md。
+
+本机Python3.10原样审计的数值相等断言失败；定位为标准库sum精度，全部优势最大差1.33e−15，Python3.12重算0差异。原审计器未改，改在服务器训练runtime CPU执行通过。临时审计目录初次模块路径导入失败另存，补齐同训练PYTHONPATH，不改评分规则。完整runtime_audit_receipt.json和audit.json已回收核SHA。
+
+有效信号诊断：旧merged_plain96组中67组无变化、23组单通道、6组双通道，没有F/C相反方向样本对。后继只检验有效通道平均，避免常量通道稀释；保留有/无whitening，同预算同初始同seed两臂，旧四臂作为冻结基线。分析显示仅3组相比merged明显改变，预期增量有限，不声称新公式。不扩失败旧配方seed。协议和审计器先冻结28d86e3，CPU解析检查/torch检查/输入预检通过；12:41:16 CST取得GPU锁，waiter362581/worker362592；12:41:57 GPU99%/9862MiB。远端active-channel-reward-GRPO-20261129-v1，本地active_reward_20261129_v1，active cap3600秒。
+
+本机compiler_reward_separation_20261129_v2运行中：SFT216/216，12:41:53 merged_plain10/24、160rollout、前40组无组内变化；GPU54%/6638MiB。这是原训练集信号饱和的阶段诊断，不能提前裁决完整实验，继续保留四臂。①完整15,300条评分重算0差异的复用报告已交付，③旧结果继续复用。最新续接continuation_20261129_reward_separation.md。
+
+
+## 2026-11-29 16:05 CST：环境对齐与数据通过，②active负结果及v2协议纠正
+
+本机/服务器新共同环境及双端CPU行为核验PASS：Python3.10.19、27项共享依赖版本无差异，torch2.5.1/cu124、transformers4.57.1、peft0.17.1、cuDNN90100，pip check通过。使用同SHA测试文件核对policy/reference精确载入、更新后reference/base保持，以及有效temperature1/top_p1/top_k0和生成scores对应原始logits。环境汇总为outputs/environment_alignment_20261129_v1/alignment_summary.json，报告common_environment_alignment_20261129.md。服务器新环境/root/autodl-tmp/consdag-envs/py310-torch251-cu124-v1/bin/python；旧/root/miniconda3/bin/python和旧实验保留。双端CPU通过不等于真实模型CUDA已检查，也不承诺不同OS/GPU下逐位采样一致。
+
+③数据全量复核：v5 16050条、v6 17100条验证通过；文件SHA与冻结报告及原训练metadata一致；247927计划、346517约束判断重跑0差异；48测试通过。首次默认系统临时目录权限错误日志保留，改用项目内临时目录后通过，未修改数据或断言。用户2026-11-29已确认人工语义通过，human_semantic_confirmation.json记录passed_user_confirmed；原pending/exported_not_reviewed保留为历史快照，不再作为继续实验阻塞，不补造人审统计。报告dataset_reconfirmation_20261129.md，①③既有成果继续复用。
+
+②active-channel-reward-GRPO-20261129-v1两臂13:07:40 CST结束，新增768rollout/48更新/144评测，模型阶段1564.38秒；12小文件共12523254字节SHA一致。旧Python3.12.3 CPU原样冻结审计complete_replay_verified，首批与原merged_plain一致。active_plain/active_whiten均safe34/48、F71/72、N保持24/24、faithful26/48。相同whitening下相对merged/separate，safe逐题完全相同、F/N差0，faithful减少1–2条；next_seed_gate=false，不扩该配方种子。两臂各67/96组无变化信号、22单通道、7双通道。原门槛与结果未改，不以本轮失败否定功能/约束分离方向。报告active_reward_readout_20261129.md；旧环境结果不可与新共同环境实验硬拼同预算因果对照。13:08:58 GPU0%/1MiB为历史释放快照。
+
+本机compiler_reward_separation_20261129_v2已于12:57:20 CST停止，protocol_failure.json为stopped_protocol_mismatch。transformers4.57.1实际把temperature1/top_p1变为0.6/0.95，采样分布与未温度缩放/截断的token_logps不匹配。原输出、配置与故障记录全部保留，不进入T1或修复后v3有效比较；v2低多样性不能证明temperature1下训练无信号。旧日志仍运行和继续四臂的描述由本条更正。依据compiler_sampling_audit_20261129.md及outputs/compiler_sampling_audit_20261129_v1/generation_resolution.json。
+
+v3协议与显式最终采样修复已准备，维持原SFT、数据、超参数、预算、奖励和停止门槛。截至本条v3未启动，待主任务持锁完成真实模型CUDA检查并提供实际运行记录，再追加启动信息。环境CPU通过不作为训练启动证据，也不预先宣称解析提升；协议见compiler_reward_separation_protocol_20261129_v3.md。本次只追加续接文档与实验日志，没有GPU操作或训练文件改动。
+
+
+## 2026-11-29 16:12 CST：双端真实CUDA核验及v3实际运行证据
+
+本机4060与服务器4080 SUPER同Qwen3-0.6B/v5 seed42模型CUDA采样和一次更新检查均通过。模型/adapter/tokenizer/公开样本SHA、提示和指定completion token一致；两端有效temperature1/top_p1/top_k0，生成scores与原始logits差0，各224个policy张量更新且reference不变。相同teacher-forcing序列logp跨机最大绝对差0.4998893738、平均0.1062389374，原样保留为描述，不宣称跨机数值相同、不事后设置误差阈值。证据common_real_cuda_parity_20261129.md及outputs/environment_alignment_20261129_v1/real_cuda_comparison.json；该检查没有正式训练收益结论。
+
+本机v3于16:09:50 CST进入实际运行，results/state.json状态running/PID82324，job管理PID82504。registration.json实算SHA为ccdf6852c9b9dc252751fd7a47e9c8f64f98473fdcbbbe8192881bdba8f66579，与job_state登记一致；panel_identity_receipt.json确认v2/v3训练及三个评测面板SHA一致；smoke.json记录PASS、224 policy张量更新、reference不变。当前仍是SFT基线评测，不能把外层job的training标签当作正式四臂更新完成。任务完成后自动接逐输出/奖励/优势回放审计，尚未产生完整v3对照结果，不能报告解析改善；不要重复启动。
+
+上述真实证据替代16:05记录中的CUDA待检/v3未启动状态，原时间快照保留。服务器4B零更新信号普查目前待部署，无已运行数量；等待主任务提供实际启动/进度再追加。v2采样故障排除及三个固定创新点不变，本次只补记指定两份文档。
+
+
+## 2026-11-29 16:47 CST：本机v3自行预算终止，服务器v4准备接续
+
+本机v3在16:40:15 CST触发注册的1800秒评测上限，state为failed/AssertionError，16:40:16外层job记录退出码1。实际完成SFT基线77/216条、生成1801.16秒、正式训练更新0，未完成基线或进入四臂训练。local_budget_stop.json已保留原状态及already_ended_local_budget_unattainable说明；主线程检查时任务自行结束，没有kill已结束进程，不放宽冻结预算、不覆盖失败产物。
+
+当前本机速度较v2慢、在原预算不能完成基线是运行事实，尚不据此指定硬件根因；全部77条属于未更新SFT，不能形成训练后收益、退步或T1信号不足结论。16:12运行描述保留为历史，由本条终止状态覆盖。服务器v4按相同科学协议准备接续，尚无实际启动证据；以独立登记、完整服务器基线和四臂为准，不拼接本机部分输出。实际启动后再补记，不修改原训练/评测预算与科学门槛。
+
+服务器4B零更新信号普查已有真实运行证据：outputs/compiler_4b_signal_probe_20261129_v1/status.json记录16:26:42持锁/PID368969，16:28:42快照26/96组、104rollout、GPU48%/9356MiB，sampling_scores_canary为PASS。该快照completion/summary均未产生，不能把它当16:47实时数量或全量完成；等待完整取回及回放。这项是0更新信号诊断，不是解析训练收益。本次仅追加指定两份记录，保留旧状态和所有冻结产物。
+
+
+## 2026-11-29 17:00 CST：4B信号普查96/96完成，当前初始化诊断门槛失败
+
+4B/v5 seed42三轮SFT零更新普查16:33:09 CST完成，372.47秒、退出码0；锁释放并重新获取检查通过。主任务完整取回后，本地复核12文件/3228142字节SHA、137冻结源哈希，以及CPU逐输出解析、奖励、优势、种子/顺序、截断和汇总重算，全部一致；completion为complete_replay_verified、updates0、policy_unchanged=true。policy不变引用服务器运行时检查，本地回放没有加载GPU权重。T1/top_p1/top_k0生效及scores canary通过。
+
+96请求×4=384条，E/I/N各32请求128条，全部F=C=1。96组F/C方差0、merged与separate优势全0、非共线0，组内原文及解析结构均无变化，非法0、未EOS截断0。工程门槛F变化≥8/C变化≥8/非共线≥4全部未过，suggest_full_factorial_grpo=false。只能说当前full-SFT在固定train面板没有区分信号，不能当奖励分离方法无效或测试泛化结论。按原协议不立即运行该初始化/面板的原样四臂或扩种子；后续需可追溯较早SFT或固定一轮SFT登记后重检，不任意扰动或测试选样。
+
+成本：正式rollout输入token记录280060、输出27704，峰值CUDA8870902784字节；输入按每条rollout累计、非物理前向量，不含canary。报告compiler_4b_signal_readout_20261129.md；完整取回目录outputs/compiler_4b_signal_probe_20261129_v1/downloaded，summary SHA f3fa5da13814dd14fb3edd086d8fa55162defbda36c02ff5527598187632a69d。旧26/96快照仍保留，由本条完成状态替代。本轮仅本地复核和文档，不远端调用、不操作GPU；v4实际启动仍待主任务后续证据。

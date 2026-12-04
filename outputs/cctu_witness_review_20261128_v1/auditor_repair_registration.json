@@ -1,0 +1,14 @@
+{
+  "utc": "2026-11-28T11:16:13.071083+00:00",
+  "reason": "Original verifier compared a planned 3600-second run limit with the unrelated parent 1800-second limit; protocol and manifest both froze 3600 before launch.",
+  "original_error": "AssertionError: active_seconds_cap, before result scoring loop",
+  "original_path": "scripts/research_followup/audit_cctu_witness_review.py",
+  "original_sha256": "ae2d4e5fadedf3a19420ec3a653bdcc682767c27e420df81c305006a1848c7ed",
+  "corrected_path": "scripts/research_followup/audit_cctu_witness_review_v2.py",
+  "corrected_sha256": "7eafe621f21aee4e63265c0f78c43499a79351d10fca898e3a9a36397871ed11",
+  "diff": "--- audit_cctu_witness_review.py\n+++ audit_cctu_witness_review_v2.py\n@@ -91,8 +91,9 @@\n     done, flight = read(run / 'completion.json'), read(run / 'preflight.json')\n     assert done['status'] == 'complete' and done['calls_sha256'] == digest(run / 'calls.jsonl')\n     reference = read(PARENT / 'run_results/preflight.json')\n-    for field in ['model_sha256', 'loader_sha256', 'decoding', 'active_seconds_cap']:\n+    for field in ['model_sha256', 'loader_sha256', 'decoding']:\n         assert flight[field] == reference[field], field\n+    assert flight['active_seconds_cap'] == manifest['budget']['active_seconds_cap'] == 3600\n     assert flight['manifest_sha256'] == digest(OUT / 'frozen_panel/manifest.json')\n     assert flight['source_sha256'] == manifest['implementation_sha256']['cctu_witness_runner.py']\n     assert flight['budgets'] == manifest['budget']\n",
+  "original_preserved": true,
+  "scoring_changed": false,
+  "thresholds_changed": false,
+  "inputs_changed": false
+}

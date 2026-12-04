@@ -4,6 +4,7 @@ Copied from matched_planner_grpo.train_arm; no policy-gradient mechanics changed
 """
 import json
 import random
+import statistics
 import time
 from common import evaluate_plan, public_row, sha
 from format_recovery import explicit_messages
@@ -11,12 +12,17 @@ from planner_reward_probe import outcome_vector
 from shared_planner_sft import write_json
 from planner_grpo_core import group_advantages, completion_ids, set_policy, token_logps, clipped_loss
 from contribution2_rewards import reward_value
+from contribution2_coupled_credit import counterfactual_responsibility, role_token_spans, token_advantages
 
-def train_arm(model,tok,rows,compiled,mode,cfg,out):
+
+def train_arm(model,tok,rows,compiled,mode,cfg,out,credit_mode='sequence'):
     import torch
     from transformers import GenerationConfig
     from run_e1 import render_chat
     from sub_e2_monolithic import parse_plan
+    from trust_env import check
+    if credit_mode not in ('sequence','counterfactual','shifted'):
+        raise ValueError('Unknown credit mode: '+credit_mode)
     started=time.monotonic();ordered=list(rows);random.Random(cfg['seed']).shuffle(ordered)
     size=cfg['prompts_per_batch'];group_size=cfg['samples_per_prompt']
     if len(ordered)%size:raise ValueError('No dropped prompt batch')
@@ -28,6 +34,8 @@ def train_arm(model,tok,rows,compiled,mode,cfg,out):
         max_new_tokens=cfg['max_new_tokens'],num_return_sequences=group_size,
         pad_token_id=tok.pad_token_id,eos_token_id=tok.eos_token_id,repetition_penalty=1.)
     stats=dict(steps=0,rollouts=0,variable_reward_groups=0,zero_reward_groups=0,
+        localized_constraints=0,credit_anchor_misses=0,credit_zero_signal_groups=0,
+        credit_zero_signal_constraints=0,
         reward_sum=0.,sample_prompt_tokens=0,sample_completion_tokens=0,
         backward_completion_tokens=0,sampling_seconds=0.,old_reference_seconds=0.,update_seconds=0.)
     status='complete'
@@ -53,11 +61,43 @@ def train_arm(model,tok,rows,compiled,mode,cfg,out):
                     raw=tok.decode(completion,skip_special_tokens=True)
                     plan=parse_plan(raw,public_row(row));outcome=evaluate_plan(row,plan)
                     reward=reward_value(row,plan,cfg['reward_mode'])
+                    constraints=row['gold']['constraints']
+                    if plan is None:
+                        passes=[0]*len(constraints)
+                    else:
+                        checked=check(row['task'],plan,constraints)
+                        passes=[int(index not in checked['violations']) for index in range(len(constraints))]
+                    responsibility=(counterfactual_responsibility(row['task'],plan,constraints)
+                                    if credit_mode!='sequence' else {})
                     items.append(dict(sample_id=row['sample_id'],group_id=row['group_id'],variant=row['variant'],
                         draw=draw,seed=cfg['seed']+start+offset,raw=raw,plan=plan,outcome=outcome,
-                        signal=outcome_vector(row,plan),reward=reward,prefix=prefix,completion=completion,
+                        signal=outcome_vector(row,plan),constraint_passes=passes,
+                        responsibility=responsibility,reward=reward,prefix=prefix,completion=completion,
                         cap_hit=len(completion)==cfg['max_new_tokens'],messages=messages))
-                advantages=group_advantages([r['reward'] for r in items],cfg['advantage_epsilon'])
+                group_rewards=[r['reward'] for r in items]
+                advantages=group_advantages(group_rewards,cfg['advantage_epsilon'])
+                if credit_mode!='sequence':
+                    n_constraints=len(row['gold']['constraints'])
+                    pass_rates={index:sum(item['constraint_passes'][index] for item in items)/len(items)
+                                for index in range(n_constraints)}
+                    reward_std=statistics.pstdev(group_rewards)
+                    reward_scale=(reward_std+cfg['advantage_epsilon'] if reward_std>1e-12 else float('inf'))
+                    for item,advantage in zip(items,advantages):
+                        spans=role_token_spans(tok,item['completion'],item['plan'])
+                        vector,applied=token_advantages(advantage,len(item['completion']),spans,
+                            item['responsibility'],pass_rates,n_constraints,reward_scale,
+                            'shifted' if credit_mode=='shifted' else 'counterfactual')
+                        item['token_advantage_vector']=vector
+                        item['credit_applied']=applied
+                        stats['localized_constraints']+=len(applied)
+                        eligible=sum(0.0 < pass_rates.get(index,0.0) < 1.0
+                                     for index in item['responsibility'])
+                        stats['credit_anchor_misses']+=max(0,eligible-len(applied))
+                        stats['credit_zero_signal_constraints']+=sum(
+                            not 0.0 < pass_rates.get(index,0.0) < 1.0
+                            for index in item['responsibility'])
+                    if reward_std<=1e-12:
+                        stats['credit_zero_signal_groups']+=1
                 stats['variable_reward_groups']+=len(set(r['reward'] for r in items))>1
                 stats['zero_reward_groups']+=all(r['reward']==0 for r in items)
                 for item,advantage in zip(items,advantages):
@@ -83,8 +123,13 @@ def train_arm(model,tok,rows,compiled,mode,cfg,out):
                 tick=time.monotonic();optimizer.zero_grad(set_to_none=True);metrics=[];losses=[]
                 for item in cached:
                     current=token_logps(model,item['prefix'],item['completion'])
+                    token_advantage=item.get('token_advantage_vector')
+                    if token_advantage is not None:
+                        token_advantage=torch.tensor(token_advantage,device=model.device,dtype=current.dtype)
+                    else:
+                        token_advantage=item['advantage']
                     loss,m=clipped_loss(current,item['old'].to(model.device),item['reference'].to(model.device),
-                        item['advantage'],beta=cfg['beta'],clip_epsilon=cfg['clip_epsilon'])
+                        token_advantage,beta=cfg['beta'],clip_epsilon=cfg['clip_epsilon'])
                     # First forward of each freshly collected batch must reproduce its old policy.
                     if iteration==0 and m['ratio_max_abs_delta']>cfg['initial_ratio_tolerance']:
                         raise ValueError('Old-policy mismatch before update; dropout/sampling/precision audit required')

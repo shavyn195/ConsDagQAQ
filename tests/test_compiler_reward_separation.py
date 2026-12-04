@@ -50,6 +50,26 @@ def test_normalization_analytical_and_c_not_gated():
     assert abs(sum(r['advantage'] for r in items))<1e-12
 
 
+def test_hierarchical_functional_priority_and_constraint_tie_break():
+    # F varies: the failed functional rollout must remain below the successful
+    # rollout even when its constraint score is larger.
+    items=[dict(signal=dict(functional=f,semantic=c),completion=[1,2])
+           for f,c in [(0,1),(1,0),(1,1),(1,1)]]
+    values=assign_group(items,[],n_constraints=1,mode='sequence',separation='hierarchical')
+    assert values[0]['advantage_pre_whiten'] < values[1]['advantage_pre_whiten']
+
+    # F tied: constraint quality is the only remaining ordering signal.
+    tied=[dict(signal=dict(functional=1,semantic=c),completion=[1,2])
+          for c in (0., .2, .8, 1.)]
+    values=assign_group(tied,[],n_constraints=1,mode='sequence',separation='hierarchical')
+    assert [v['advantage_pre_whiten'] for v in values] == sorted(
+        v['advantage_pre_whiten'] for v in values)
+
+    constant=[dict(signal=dict(functional=1,semantic=1),completion=[1,2]) for _ in range(4)]
+    values=assign_group(constant,[],n_constraints=1,mode='sequence',separation='hierarchical')
+    assert all(abs(v['advantage_pre_whiten']) < 1e-12 for v in values)
+
+
 def test_auditor_on_perfect_and_malformed_outputs():
     from audit_compiler_reward import record, summarize
     rows = read_rows(ROOT / 'data/processed_v5/train.jsonl')[:3]

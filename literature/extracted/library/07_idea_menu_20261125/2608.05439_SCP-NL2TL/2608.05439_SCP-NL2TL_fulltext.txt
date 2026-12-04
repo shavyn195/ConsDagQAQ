@@ -1,0 +1,1446 @@
+
+============================================================
+=== PAGE 1 ===
+============================================================
+
+SCP-NL2TL: Selective Conformal Prediction with Semantic Verification for
+Natural Language to Temporal Logic Specifications
+A PREPRINT
+Yixuan Wang1, Licheng Luo1, Yu Fu1, Kaidi Xu2, Yue Dong1, Mingyu Cai1
+1University of California, Riverside, Riverside, CA, USA
+2City University of Hong Kong, Hong Kong SAR, China
+ywang1457@ucr.edu, lichengl@ucr.edu, yfu093@ucr.edu
+kaidixu at cityu.edu.hk, yue.dong@ucr.edu, mingyuc@ucr.edu
+ABSTRACT
+Translating natural language instructions into machine-interpretable formal specifications enables
+robots and autonomous systems to plan, reason, and formally verify their behavior. However, existing
+translation models typically generate a specification for every input, even when the result is unreliable
+or fails to capture the user’s intent, creating risks in safety-critical applications. Inspired by selective
+conformal prediction, we propose a selective translation framework that not only generates formal
+specifications but also determines when they can be trusted. Reliability is scored by two complemen-
+tary black-box signals, the fidelity of the specification back-translated into natural language and the
+dispersion of repeated translations under exact semantic equivalence, which fail on different errors and
+jointly separate incorrect translations more sharply than either alone. Conformal risk control calibrates
+this score into a decision that accepts a specification or abstains, with a distribution-free bound on the
+rate at which incorrect specifications are accepted for execution, and a conformal anomaly detector
+on instruction embeddings screens out-of-distribution inputs before any translation is attempted.
+The proposed framework is general across formal specification languages, with experiments on
+Signal Temporal Logic (STL), Linear Temporal Logic (LTL), and geometric Spatio-Temporal Logic
+(SpaTiaL) demonstrating improved translation reliability, robustness under the evaluated cross-tier
+shifts, and effective uncertainty-aware abstention. This work establishes a foundation for trustworthy
+natural language interfaces by enabling AI systems to recognize when generated specifications may
+not be reliable. Project materials are available at sites.google.com/ucr.edu/scpnl2tl.
+Keywords Natural Language to Temporal Logic Translation · Conformal Risk Control · Selective Prediction
+1
+Introduction
+Translating natural language instructions into machine-interpretable formal specifications enables robots and au-
+tonomous systems to plan, reason, and formally verify their behavior [1–4]. Formal languages such as Linear Temporal
+Logic (LTL), Signal Temporal Logic (STL), and geometric Spatio-Temporal Logic (SpaTiaL) provide representations of
+temporal and spatial requirements [5–7], but writing them requires formal methods expertise. Recent natural language
+to temporal logic (NL2TL) systems have made this process more accessible using semantic parsing, sequence models,
+and, more recently, pretrained language models with structured intermediate representations [8–10]. Although these
+methods substantially improve translation accuracy and structural validity, they invariably generate a specification for
+every input.
+Always producing a specification is undesirable in safety-critical applications. A formula may be syntactically valid
+yet semantically incorrect by assigning an incorrect predicate, argument, temporal operator, interval, logical scope, or
+spatial relation, causing downstream planners or verifiers to execute behavior that does not reflect the user’s intent.
+A practical NL2TL system should therefore determine not only what specification to generate, but also whether it
+is sufficiently reliable to be executed. Standard evaluation metrics offer no such judgment, as exact-match accuracy
+arXiv:2608.05439v1  [cs.AI]  5 Aug 2026
+
+============================================================
+=== PAGE 2 ===
+============================================================
+
+arXiv Template
+A PREPRINT
+characterizes average benchmark performance rather than the trustworthiness of an individual translation [11–14].
+Conformal prediction (CP) supplies the statistical machinery for such a judgment. From any heuristic score and a set of
+calibration examples, it produces a prediction set that covers the true label at a user-specified rate, requiring only that
+calibration and test data be exchangeable [15]. The guarantee, however, is stated over sets, and a planner executes one
+formula rather than weighing several [16, 17]; a set of candidate specifications has nothing to hand it. Recent work has
+redirected this machinery from covering an answer toward declining to give one. Conformal risk control generalizes
+the coverage target to any bounded monotone loss [18], and selective conformal procedures add a second decision
+ahead of the first, testing whether the calibration data speak for a given test point and withholding a response when they
+do not [19]. Across this line, abstention becomes an outcome the procedure is calibrated to produce rather than an
+admission that it failed.
+We propose a selective layer to any translator that either returns or withholds its generated formula, calibrating the
+decision so the rate of incorrect specifications reaching execution satisfies a user-defined risk budget. Unlike prior
+conformal methods that calibrate prediction sets using model confidence, our framework treats the translator as a
+black box and directly controls the risk of the single specification executed by the planner. Instead of relying on
+token likelihoods, we score translations using two complementary semantic signals: back-translation, which measures
+agreement with the instruction, and repeated sampling, which measures semantic consistency across translations. An
+instruction-level conformal test further rejects out-of-distribution inputs before translation. Across STL, LTL, and
+SpaTiaL, our method consistently satisfies the target risk budget, while coverage-calibrated baselines do not, and the
+instruction-level filter further improves robustness under distribution shift. The core contributions can be summarized
+as follows:
+• To the best of our knowledge, this is the first selective translation framework for NL2TL that augments
+any translator with an accept-or-abstain mechanism and bounds the rate at which incorrect temporal logic
+specifications are accepted for execution.
+• We introduce a semantic consistency score that combines back-translation fidelity and semantic agreement
+across repeated translations, improving discrimination between correct and incorrect specifications.
+• We incorporate an instruction-level conformal anomaly detector before calibration to identify out-of-
+distribution inputs, bound in-distribution deferrals, and improve robustness under distribution shift.
+Related Work. Translating natural language into formal task specifications has been studied using grammar-based
+methods, semantic parsing, and sequence models for robotics and cyber-physical systems [8, 20–22]. Recent approaches
+leverage pretrained language models, structured intermediate representations, retrieval augmentation, model-checker
+feedback, and grammar-constrained decoding to improve translation accuracy and structural validity [9, 10, 23–27].
+These methods focus on generating or refining executable specifications, but they always return a formula regardless
+of its reliability. ConformalNL2LTL attains a guaranteed translation success rate by building the formula through
+conformal QA steps that escalate uncertain decisions to a stronger model or the user [28]. Our work is complementary:
+instead of modifying the translator, we develop a model-agnostic selection layer that determines whether a generated
+specification should be accepted or withheld.
+Conformal prediction has recently been applied to language models for generation sets, prompt selection, API-
+only uncertainty estimation, response validity, factuality, and selective generation [29–34]. Related work has also
+studied semantic uncertainty [35], conformal procedures under non-exchangeability and distribution shift [36–38], and
+conformal significance testing for uncertainty outlier detection [19]. A parallel line acquires specifications from system
+behavior rather than language, learning STL formulas through differentiable robustness and neural structures [39–42],
+with conformal prediction certifying the inferred formulas [43, 44]. Conformal risk control further extends conformal
+calibration from coverage guarantees to bounded monotone losses [18]. The language-model frameworks calibrate
+over a prediction set and derive their nonconformity from model confidence, token likelihoods, or sampled responses,
+none of which is available for a black-box translator whose output is a single executable formula. Conformal prediction
+has also entered language-instructed robot planning, calibrating when an LLM planner should proceed, seek help, or
+escalate [45–48].
+Selective conformal procedures add a decision ahead of the conformal one. SConU tests each incoming sample
+against the uncertainty distribution of the calibration set and declines to answer when the evidence for exchangeability
+is insufficient [19], building on conformal outlier testing [49, 50] and on rank-based anomaly detection under
+exchangeability [51]. A related line pursues conditional rather than marginal risk guarantees through two-stage
+calibration, at the cost of a modified exchangeability requirement [52]. Nearest neighbours in embedding space serve
+as an out-of-distribution statistic in the detection literature independently of conformal calibration [53]. We place such
+a statistic inside the admission gate, computed from the instruction alone so that screening precedes translation, and
+calibrate what follows it on the rate at which incorrect specifications are accepted.
+2
+
+============================================================
+=== PAGE 3 ===
+============================================================
+
+arXiv Template
+A PREPRINT
+2
+Background and Problem
+Formal Logic Languages. Temporal Logic (TL) specifications as formal languages provide mathematically precise
+descriptions of desired system behaviors, enabling automated planning and formal verification for autonomous and
+cyber-physical systems [5, 54, 55]. Unlike natural language, which is inherently ambiguous, a formal specification
+has well-defined syntax and semantics, allowing its correctness to be rigorously analyzed and verified. Let Φ denote
+the space of well-formed formulas in a target formal language. Although numerous formal specification languages
+have been proposed, including LTL [5], STL [6], and SpaTiaL [7], they share a common compositional structure. A
+specification is recursively constructed from atomic predicates, Boolean operators, and domain-specific operators, such
+as temporal or spatial modalities:
+φ ::= µ | ¬φ | φ1 ∧φ2 | φ1 ∨φ2 | O(φ),
+(1)
+where µ is an atomic predicate and O denotes one or more logic-specific operators. For example, LTL employs temporal
+operators such as Eventually (F), Always (G), and Until (U); STL augments these operators with bounded time
+intervals over continuous-valued signals; and SpaTiaL further introduces geometric predicates and spatial operators.
+Each logic pairs this grammar with a formal semantics specifying when a system trajectory satisfies a specification,
+which is what makes generated formulas executable and verifiable downstream.
+Natural Language to Formal Specification.
+Given a natural language instruction u ∈U, NL2TL aims to generate a formal specification ˆφ = fθ(u) ∈Φ. Most
+approaches learn the conditional distribution pθ(φ|u) and predict the most likely specification [9, 10, 23, 24], but
+the predicted formula may be syntactically valid while failing to preserve the semantic intent of the instruction, and
+likelihood under pθ offers no measure of this semantic correctness [56].
+Conformal Prediction (CP). CP provides a model-agnostic framework for quantifying prediction reliability with
+finite-sample, distribution-free guarantees [15]. Given a calibration set and a nonconformity score s(x, y), CP computes
+a threshold from calibration scores and constructs a prediction set Cα(x) = {y : s(x, y) ≤ˆq}, which satisfies
+Pr(Y ∈Cα(X)) ≥1 −α under exchangeability. While this guarantee ensures the correct label is contained in the
+prediction set with high probability, it is not directly suitable for NL2TL, where downstream planners typically require
+a single executable formal specification rather than a set of candidates. This limitation motivates conformal methods
+tailored to selective and reliable formal specification generation.
+Problem Formulation. Let x ∈X be a natural-language instruction and let Φ be the space of well-formed formulas in
+a target specification language, as in the preliminaries; the formulation applies to any logic generated by the grammar in
+Eq. 1, with STL, LTL, and SpaTiaL serving as our experimental instances. A translator ˆφ = f(x) ∈Φ is treated as a
+black box: the framework uses only the final pair (x, ˆφ), with no access to parameters, likelihoods, or internal states.
+The translator may be of any construction [9, 10, 57]; only the instruction and the final formula enter the framework.
+We augment f with a selection function g(x, ˆφ) ∈{0, 1}, where g = 1 indicates that ˆφ is returned and g = 0 indicates
+abstention. Let φ⋆denote the reference formula and define the translation error as z(x, ˆφ, φ⋆) = 1[ ˆφ ̸≡φ⋆], where ≡
+is the semantic-equivalence criterion of the target benchmark. The selective translator is evaluated by its joint risk and
+coverage,
+Rjoint = E[ g(x, ˆφ) · z(x, ˆφ, φ⋆) ] ,
+C = P(g(x, ˆφ) = 1) .
+(2)
+The joint risk is the probability that a translation is both accepted and incorrect, taken over the full input stream rather
+than over the accepted subset; an abstention contributes zero regardless of the underlying error.
+Challenges and Motivation. Designing a conformal framework for NL2TL differs fundamentally from standard
+classification. First, the output space Φ is effectively unbounded, making prediction sets impractical while downstream
+planners require a single executable specification or abstention. Second, the objective is selective risk rather than
+coverage: standard conformal prediction guarantees that the correct specification belongs to a prediction set but does
+not control the probability that an accepted translation is incorrect, nor the joint rate at which incorrect translations
+reach execution. Third, conventional nonconformity scores depend on model confidences or token likelihoods, which
+are unavailable for black-box translators and often poorly aligned with semantic correctness. Therefore, reliable NL2TL
+requires a framework that (i) performs accept-or-abstain decisions instead of prediction-set construction, (ii) calibrates
+acceptance risk rather than set coverage, and (iii) uses scores computable solely from the instruction and the generated
+specification.
+3
+Methodology
+Conformal risk control (CRC) [18] extends conformal calibration from coverage guarantees to arbitrary bounded
+monotone losses by selecting the largest acceptance threshold whose expected loss remains below a prescribed budget
+3
+
+============================================================
+=== PAGE 4 ===
+============================================================
+
+arXiv Template
+A PREPRINT
+Figure 1: Overview of the selective translation framework: instructions are screened before translation (level δ), scored
+by two complementary signals after it, and returned only when a threshold calibrated to the joint-risk budget α admits
+the evidence.
+under exchangeability. However, CRC provides only the calibration mechanism, not the scoring function, selection
+criterion, or robustness to distribution shift. Building on CRC, we propose a black-box conformal selection framework
+that augments any NL2TL translator with an accept-or-abstain decision layer: an instruction-level screen, two semantic
+scores, and a calibrated threshold (Fig. 1). The objective is to maximize acceptance subject to a prescribed budget
+α ∈(0, 1) on the joint risk of Eq. 2:
+max
+g
+C
+s.t.
+Rjoint ≤α.
+(3)
+3.1
+Semantic Consistency Scoring
+The decision function in Eq. 3 requires a scalar nonconformity score computed from the instruction–translation pair
+(x, ˆφ) that assigns higher values to less reliable translations. Our default score is based on back-translation. A back-
+translator B (an LLM prompted with the target logic) converts ˆφ into natural language, ˆu = B( ˆφ), and an LLM judge
+evaluates its semantic consistency with the original instruction across four dimensions: logical structure, temporal
+operators, time constraints, and overall meaning. The average agreement A(x, ˆu) ∈[0, 1] defines the nonconformity
+score
+Sbt(x, ˆφ) = 1 −A (x, B( ˆφ)) .
+(4)
+Invalid or unparsable formulas receive the maximum score, Sbt = 1, enforcing syntactic correctness before semantic
+evaluation. This design isolates logic-specific knowledge within the back-translator, while the judge operates entirely in
+natural language, making the scoring pipeline applicable to any target logic generated by Eq. 1. The approach combines
+the round-trip principle from machine translation [58] with the LLM-as-judge paradigm [59]. Because back-translation
+inspects only the final output, a complementary score measures the stability of repeated stochastic translations. Given k
+samples, translator uncertainty is measured by
+Ssc(x) = 1 −1
+k max
+1≤j≤k
+���
+�
+m : ˆφ(m) ≃ˆφ(j) ����,
+(5)
+4
+
+============================================================
+=== PAGE 5 ===
+============================================================
+
+arXiv Template
+A PREPRINT
+where the maximum is the size of the largest cluster of mutually equivalent samples, ≃denotes semantic equivalence
+under logic-specific canonicalization, and invalid formulas are equivalent only to themselves. This extends self-
+consistency [60] to formal specifications, where equivalence can be checked exactly [35]. Since Sbt detects semantic
+mismatches while Ssc captures translation uncertainty, their equal-weight fusion
+Sfu = 1
+2 (Sbt + Ssc)
+(6)
+provides the default reliability score. When repeated sampling is unavailable, such as for deterministic or offline
+translators, Sbt alone can be used without changing the subsequent calibration procedure, which accepts any score in
+[0, 1].
+3.2
+Risk-Calibrated Selection
+The score orders translations by suspicion but does not say where acceptance should stop; that boundary must come
+from data. A threshold is calibrated on translations whose outcomes are known,
+Dcal = {(xi, ˆφi, φ⋆
+i )}n
+i=1,
+(7)
+Si = S(xi, ˆφi),
+zi = 1[ ˆφi ̸≡φ⋆
+i ] ,
+(8)
+where S is the deployed consistency score, either the fusion Sfu or the output-only Sbt. A candidate threshold τ accepts
+every translation scoring at or below it, and its empirical joint risk on the calibration set is
+�R(τ) = 1
+n
+n
+�
+i=1
+1[Si ≤τ] zi.
+(9)
+Every calibration sample contributes to this sum: an abstention counts zero, an accepted error counts one. The quantity
+is therefore an average over the full sample rather than over the accepted subset, which is what permits the direct
+application of conformal risk control. Following the calibration rule of Angelopoulos et al. [18], the threshold is
+ˆτ = max
+�
+τ ∈T :
+n
+n+1 �R(τ) +
+1
+n+1 ≤α
+�
+,
+(10)
+where T is the set of distinct calibration scores together with −∞, and ties are resolved by admitting all samples that
+share a score. The correction term accounts for the unseen test point and is what turns an empirical constraint into a
+population guarantee. At test time,
+g(x, ˆφ) = 1[S(x, ˆφ) ≤ˆτ] .
+(11)
+Theorem 1 (Joint risk control). Fix a calibration group. If the calibration pairs of this group and the test pair are
+exchangeable and ˆτ is chosen by Eq. 10 on this group’s calibration scores, then the decision rule of Eq. 11 satisfies, for
+test inputs of the same group,
+Rjoint = E[ g(X, ˆφ) · Z ] ≤α.
+Proof. The loss ℓτ = 1[S ≤τ] z is bounded in [0, 1] and non-increasing as τ decreases, since lowering the threshold
+can only remove accepted samples. The claim is the conformal risk control theorem of Angelopoulos et al. [18] applied
+to this loss.
+The guarantee in Theorem 1 holds in expectation over the calibration and test samples. Consequently, a threshold
+that fully utilizes the risk budget will achieve expected risk close to α, while individual realizations may exceed α.
+Feasibility depends on both the calibration size and score distribution. Since the empirical risk is evaluated at resolution
+1
+n+1, risk budgets below this level cannot be certified, analogous to the minimum conformal p-value attainable with n
+calibration samples [15, 19]. Moreover, tied scores force samples to enter the acceptance region together. If the smallest
+nonempty acceptance region contains L0 calibration errors, a feasible threshold exists only when
+α ≥αℓ= L0 + 1
+n + 1 .
+(12)
+Otherwise, Eq. 10 returns ˆτ = −∞, causing the system to abstain on every input rather than provide an uncertifiable
+guarantee. Since αℓis determined entirely by the calibration data, feasibility can be assessed before deployment. It can
+be improved by increasing the calibration set or relaxing the risk budget. Calibrating each group separately in this way
+yields group-conditional guarantees, at the cost of fewer calibration samples per group and thus a potentially larger αℓ.
+Coverage is maximized by construction through the largest feasible threshold in Eq. 10. Its performance is naturally
+bounded by two references. For a translator with error rate p under budget α, the maximum achievable acceptance rate
+is min(1, 1 −p + α), attained by a perfect score that ranks all correct translations above all incorrect ones. At the other
+extreme, an uninformative score achieves acceptance rate α/p by accepting a random subset with the population error
+rate. The realized acceptance rate therefore quantifies how closely the score approaches the optimal ranking.
+5
+
+============================================================
+=== PAGE 6 ===
+============================================================
+
+arXiv Template
+A PREPRINT
+Table 1: Error-detection AUROC by scoring channel, grouped by information source. Best values in each column are
+shown in bold. Darker cells indicate higher AUROC within each formalism. The ∆row reports the fusion margin over
+the best single channel.
+STL (GPT-5.2 few-shot)
+SpaTiaL (fine-tuned LLaMA)
+Source
+Channel
+D2
+D3
+D4
+All
+D2†
+D3
+D4
+All
+Intrinsic
+self-consistency Ssc
+0.614
+0.644
+0.693
+0.655
+0.773
+0.786
+0.906
+0.867
+Extrinsic
+back-translation mean-4 Sbt
+0.586
+0.580
+0.720
+0.634
+0.774
+0.815
+0.918
+0.871
+direct judge mean-4
+0.614
+0.520
+0.728
+0.630
+0.661
+0.858
+0.939
+0.892
+single-question
+0.640
+0.569
+0.700
+0.635
+0.870
+0.824
+0.881
+0.863
+embedding cosine Semb
+0.673
+0.536
+0.571
+0.585
+0.825
+0.599
+0.691
+0.662
+Fusion
+3-judge mean
+0.660
+0.556
+0.727
+0.656
+0.842
+0.875
+0.944
+0.915
+1
+2 (Ssc + Sbt)
+0.679
+0.663
+0.752
+0.706
+0.824
+0.870
+0.953
+0.920
+∆over best single
++0.006 +0.018 +0.025 +0.051
+–
++0.012 +0.015 +0.028
+† SpaTiaL D2 contains only seven incorrect translations, too few to estimate ranking quality reliably. The bootstrap 95% confidence
+interval for Sbt spans [0.49, 0.96], so the reported values indicate at most the direction of the ranking. No per-column boldface or
+∆is shown for this column.
+3.3
+Filtering Out-of-Distribution Instructions
+Theorem 1 assumes exchangeability between calibration and test data, an assumption that may fail under distribution
+shift. We therefore introduce an upstream input filter that defers instructions outside the calibration distribution before
+translation and scoring. Unlike the CRC threshold in Eq. 10, which abstains when translation evidence is insufficient,
+the filter abstains when no statistical guarantee can be provided.
+The filter measures the atypicality of an instruction using its embedding. Scores are computed against a fixed reference
+set Xref of training-sourced instructions, disjoint from the instructions on which the deferral level is calibrated and
+from the test stream. Let e(x) ∈Rd denote the normalized embedding of instruction x, and define its average
+k-nearest-neighbor distance to the reference set as
+D(x) = 1
+k
+�
+xj∈Nk(x)
+��e(x) −e(xj)
+��
+2,
+(13)
+where Nk(x) is the set of k nearest reference embeddings. The same function scores the m deferral-calibration
+instructions x1, . . . , xm and any test instruction, and the conformal p-value of a test instruction is
+p(x) = 1 + �m
+i=1 1[D(xi) ≥D(x)]
+m + 1
+,
+(14)
+Theorem 2 (Filter validity). If the test instruction is exchangeable with the deferral-calibration instructions, then the
+filter defers it with probability at most δ,
+P(p(X) < δ) ≤δ.
+Proof. The score function D is fixed by Xref and depends on none of x1, . . . , xm or the test instruction, so exchange-
+ability of the instructions carries over to their scores. The rank of D(X) among {D(x1), . . . , D(xm), D(X)} is then
+uniformly distributed up to ties, and ties only enlarge p(X) through the inequality in Eq. 14, so P(p(X) < δ) ≤δ.
+Theorem 2 guarantees that an in-distribution instruction is deferred with probability at most δ. Under distribution shift,
+the filter removes detected atypical inputs before translation; Theorem 1 applies to the retained stream to the extent that
+its exchangeability with the calibration data is preserved. Since no finite-sample procedure can detect every shifted
+input, the filter replaces the assumption of no distribution shift with the weaker assumption that significant shifts are
+detected, and the residual risk under partial detection is evaluated experimentally.
+4
+Experimental Results
+Tasks and data.
+Three specification languages instantiate the framework: STL and interval-free LTL from the NL2TL
+benchmark [9], and SpaTiaL from the NL2SpaTiaL benchmark [10]. Each language is divided into three difficulty tiers
+(D2–D4). For SpaTiaL, tiers are determined during data generation by controlling the depth and branching of logical
+trees [10]. For STL and LTL, tiers are defined post hoc by the number of atomic propositions in the reference formula
+6
+
+============================================================
+=== PAGE 7 ===
+============================================================
+
+arXiv Template
+A PREPRINT
+Table 2: From score to selective prediction. AUROC↑is computed over all tiers. The acceptance rate at α = 0.10 and
+the feasibility floor αℓare calibrated on the three tiers of each language merged into a single calibration set (n = 600),
+and are therefore not comparable to the per-tier compliance tables.
+Domain
+Score
+AUROC↑
+Acc. rate@α=0.10
+αℓ
+STL
+Ssc
+0.655
+0.000
+0.2696
+Sbt
+0.634
+0.280
+0.0582
+Sfu
+0.706
+0.347
+0.0483
+SpaTiaL
+Ssc
+0.867
+0.857
+0.0483
+Sbt
+0.871
+0.748
+0.0083
+Sfu
+0.920
+0.889
+0.0083
+(at most two, three, and at least four), serving as a proxy for logical complexity. The tier labels indicate increasing
+difficulty within each language and are not comparable across languages. For each random resplit 200 examples per
+tier are assigned to calibration and 150 disjoint examples to testing. Paraphrases associated with the same reference
+formula are always kept in the same partition to prevent semantic leakage. Translation correctness is determined using
+the benchmark-provided canonical equivalence checker, which accounts for commutativity, De Morgan transformations,
+and argument-order normalization.
+LLM Translators.
+Two translators spanning a wide reliability range are evaluated. The first is the fine-tuned LLaMA-
+3-8B model of Luo et al. [10], equipped with tier-specific LoRA adapters, achieving a raw error rate of approximately
+15%. The second is GPT-5.2 prompted with twenty in-context examples for STL and LTL, following the few-shot
+setup of the unfine-tuned baselines in Chen et al. [9], with prompts and exemplars developed independently, yielding a
+48% error rate under semantic-equivalence evaluation. For completeness, the fine-tuned T5 model of Chen et al. [9]
+(approximately 2% error) is included only to verify the applicability of the self-consistency score, as its error rate is too
+low for meaningful tier-level risk evaluation.
+Scoring and calibration configuration.
+Back-translation uses GPT-5.2 with a prompt frozen before any evaluation
+run; judging uses GPT-5.4 with the four-dimensional rubric defined above; self-consistency draws k = 5 samples
+at temperature 1.0. STL and LTL share the same back-translation and judging prompts, while SpaTiaL uses its own
+back-translation prompt and a categorical rubric. Within each language, prompts and rubric texts are fixed once and
+identical across translators and evaluation runs. Thresholds are calibrated per language and tier. Every reported risk and
+coverage figure is the mean over 100 random calibration–test resplits, with its standard error; the resplit protocol, the
+filtering level δ = 0.05, and the rule that marks a cell as borderline when its mean lies within one standard error of α
+were all fixed before either arm of any comparison was inspected.
+Baseline and metrics.
+The baseline adapts standard conformal calibration to selective prediction by applying
+the coverage-based conformal quantile rule to the same nonconformity score and using the resulting threshold for
+acceptance. Thus, both methods share the score, data, and decision rule, differing only in the calibration objective. They
+are compared using three metrics: the joint risk in Eq. 9, the acceptance rate, and the number of resplits in which the
+realized joint risk exceeds α. The exceedance count reflects the expectation-level nature of the guarantee rather than a
+failure. The guarantee constrains the mean risk over resplits, not each realization, so a method that spends its budget
+operates near α and individual resplits land on either side; the count locates the operating point relative to the budget
+rather than measuring compliance. Score quality is evaluated independently of calibration. Let P and N denote the
+correct and incorrect translations within a tier. We report
+AUROC(S) =
+1
+|P| |N|
+�
+p∈P
+�
+q∈N
+�
+1[S(q) > S(p)] + 1
+21[S(q) = S(p)]
+�
+,
+(15)
+which equals the area under the ROC curve [61]. AUROC measures the probability that the score ranks an incorrect
+translation above a correct one, assigning half credit to ties. It ranges from 0.5 (random ranking) to 1 (perfect separation),
+is invariant to monotone score transformations, and is independent of any acceptance threshold or risk budget, making
+it well suited for comparing scoring methods before calibration. Results are reported per tier, with bootstrap confidence
+intervals for low-error cases and uninformative intervals explicitly marked.
+Scoring Ablation. Although CRC can calibrate any score in [0, 1], its practical efficiency depends on both error-ranking
+quality and score resolution. We therefore evaluate ranking quality before calibration and then examine the operating
+behavior induced by each score. Table 1 reports per-tier AUROC for the three proposed scores—back-translation (Sbt),
+self-consistency (Ssc), and their fusion (Sfu)—together with four ablations: a direct judge without back-translation, a
+7
+
+============================================================
+=== PAGE 8 ===
+============================================================
+
+arXiv Template
+A PREPRINT
+Table 3: Joint-risk compliance under the stated calibration sizes. Entries report mean joint risk ± standard error over
+100 random calibration/test splits. Green cells indicate clear CRC compliance; red cells indicate violations by more
+than one standard error; gray cells lie within one standard error of the target risk budget. Uncolored Split CP cells are
+numerically below the risk budget but carry no joint-risk guarantee. No sel. accepts all translations, and ‡ denotes full
+abstention when no valid CRC threshold exists.
+Tier
+No
+sel.
+Method
+Risk budget α
+0.05
+0.10
+0.15
+0.20
+0.25
+0.30
+(a) STL
+GPT-5.2 few-shot translator
+D2
+0.423
+CRC
+abst.‡
+0.069 ±0.006 ✓
+0.133 ±0.003 ✓
+0.190 ±0.004 ✓
+0.243 ±0.005 ✓
+0.293 ±0.005 ✓
+Split CP
+0.349 ±0.003 ✗
+0.326 ±0.003 ✗
+0.312 ±0.003 ✗
+0.275 ±0.003 ✗
+0.252 ±0.003†
+0.237 ±0.003
+D3
+0.434
+CRC
+0.046 ±0.002 ✓
+0.097 ±0.004†
+0.151 ±0.004†
+0.192 ±0.004 ✓
+0.250 ±0.005†
+0.301 ±0.005†
+Split CP
+0.371 ±0.003 ✗
+0.329 ±0.003 ✗
+0.306 ±0.003 ✗
+0.296 ±0.003 ✗
+0.293 ±0.003 ✗
+0.278 ±0.003
+D4
+0.551
+CRC
+0.012 ±0.003 ✓
+0.094 ±0.003 ✓
+0.143 ±0.003 ✓
+0.184 ±0.004 ✓
+0.235 ±0.004 ✓
+0.291 ±0.004 ✓
+Split CP
+0.485 ±0.004 ✗
+0.373 ±0.004 ✗
+0.292 ±0.004 ✗
+0.233 ±0.003 ✗
+0.205 ±0.003
+0.183 ±0.003
+(b) SpaTiaL
+fine-tuned LLaMA translator
+D2
+0.0372
+CRC
+0.034 ±0.001 ✓
+0.035 ±0.001 ✓
+0.035 ±0.001 ✓
+0.035 ±0.001 ✓
+0.035 ±0.001 ✓
+0.035 ±0.001 ✓
+Split CP
+0.017 ±0.001
+0.016 ±0.001
+0.016 ±0.001
+0.016 ±0.001
+0.016 ±0.001
+0.013 ±0.001
+D3
+0.149
+CRC
+0.049 ±0.002†
+0.095 ±0.004 ✓
+0.140 ±0.003 ✓
+0.149 ±0.002 ✓
+0.149 ±0.002 ✓
+0.149 ±0.002 ✓
+Split CP
+0.052 ±0.001 ✗
+0.050 ±0.001
+0.046 ±0.001
+0.046 ±0.001
+0.040 ±0.001
+0.035 ±0.001
+D4
+0.309
+CRC
+0.046 ±0.002 ✓
+0.088 ±0.003 ✓
+0.138 ±0.004 ✓
+0.190 ±0.004 ✓
+0.242 ±0.004 ✓
+0.274 ±0.005 ✓
+Split CP
+0.066 ±0.002 ✗
+0.061 ±0.002
+0.055 ±0.002
+0.039 ±0.001
+0.034 ±0.001
+0.034 ±0.001
+single-question judge, cosine similarity between instruction and back-translation embeddings, and mean/max ensembles
+of the judge-based scores.
+Three observations emerge. First, judge-side variants offer little benefit: on STL, back-translation, direct judging,
+and single-question judging achieve similar AUROCs (0.634–0.635), while ensembling improves only marginally to
+0.656, indicating correlated errors. Second, self-consistency provides complementary information. Although Ssc alone
+achieves AUROCs of 0.655 (STL) and 0.867 (SpaTiaL), combining it with back-translation yields the best overall
+performance (0.706 and 0.920), consistently across STL tiers and robust to mixing weights λ ∈[0.3, 0.7]. Third, the
+gain reflects complementary failure modes rather than averaging. On STL, 77.8% of inconsistent translation samples are
+erroneous, while among consistent samples, where self-consistency is uninformative, back-translation still distinguishes
+errors (AUROC 0.600), with 37.5% of confidently generated translations remaining incorrect. Thus, self-consistency
+detects uncertain failures, whereas back-translation detects confident semantic mismatches.
+The remaining errors are largely intrinsic to the task. Invalid formulas are assigned the maximum score by construction,
+but syntactically valid convention errors and genuinely ambiguous instructions often remain indistinguishable. The
+benchmark itself contains 114 instruction strings paired with conflicting reference formulas, limiting the achievable
+discriminability of any score derived solely from the instruction and translation. The self-consistency score also requires
+sufficient translation errors for reliable ranking; the fine-tuned T5 baseline (≈2% error) contains too few negatives for
+meaningful AUROC estimation and is therefore used only to verify the applicability of the score.
+Table 2 translates ranking into selective prediction, reporting acceptance at α = 0.10 and the minimum certifiable risk
+αℓ, which AUROC alone does not determine. On STL, self-consistency and back-translation have similar AUROCs,
+yet Ssc cannot certify risks below 0.270 because many tied scores concentrate calibration errors, causing complete
+abstention at α = 0.10, whereas Sbt accepts 28.0% of inputs. The fusion inherits the continuous resolution of
+back-translation, reducing the certifiable floor to 0.048 and increasing acceptance to 34.7%. On SpaTiaL, where
+back-translation already achieves αℓ= 0.008, the fusion preserves this guarantee while improving acceptance by 14
+percentage points. On LTL, error rates of 0.503–0.649 place αℓabove 0.10 for every score, and the calibration abstains
+in full at this budget; the complete LTL results appear in the appendix. Effective calibration thus requires accurate
+ranking and sufficient score resolution together, and the fusion supplies both wherever any score does.
+Risk Control. Table 3 compares CRC calibration with coverage calibration on two translators. A cell is compliant if its
+mean joint risk does not exceed the budget. For the few-shot translator, with unconditional error rates of 0.423, 0.434,
+and 0.551 across the STL tiers, the calibration target decides the outcome. CRC satisfies the budget in all eighteen
+settings, with joint risk rising toward each budget as α widens and several operating points within one standard error of
+their targets, the position of an expectation-level guarantee spending its budget in full; the single infeasible cell, the
+easiest tier at α = 0.05, lies below the feasibility floor of Eq. 12 and abstains in full. Using the same score and data,
+8
+
+============================================================
+=== PAGE 9 ===
+============================================================
+
+arXiv Template
+A PREPRINT
+Table 4: Deployment drift on STL with frozen τ, α = 0.10, gate level δ = 0.05, and 100 reseeds. Columns denote the
+calibration tier and rows denote the test tier. The three panels report joint risk without gating, joint risk with gating, and
+abstention rate. Bold entries are the in-distribution diagonal; off-diagonal entries are cross-tier shifts.
+No gate
+Gated
+Abstained
+Test
+tier
+D2
+D3
+D4
+D2
+D3
+D4
+D2
+D3
+D4
+D2
+0.061
+0.109
+0.109
+0.061
+0.026
+0.026
+0.006
+0.395
+0.321
+D3
+0.064
+0.125
+0.151
+0.056
+0.110
+0.151
+0.056
+0.054
+0.026
+D4
+0.083
+0.123
+0.137
+0.062
+0.076
+0.137
+0.164
+0.253
+0.007
+Split CP violates the budget in thirteen cells. Its risk may decrease as α increases because the relaxed coverage target
+can produce a stricter acceptance threshold; it tracks coverage rather than joint risk.
+The fine-tuned translator, with error rates of 0.037, 0.149, and 0.309, inverts the reading: many budgets already exceed
+the unconditional error, so compliance on the easier tiers reflects the translator rather than the selection. The deepest
+tier shows the mechanism at work, abstaining on approximately 23% of inputs at α = 0.10 to reduce joint risk from
+0.309 to 0.088; acceptance rates for all cells appear in the appendix ledger. Split CP reports lower risk on this translator,
+decreasing from 0.066 to 0.034 on the deepest tier as α increases because acceptance becomes more restrictive, yet it
+still violates the two tightest budgets. Abstention thus arises from two mechanisms: a threshold declining individual
+translations, active throughout the feasible cells, and a budget below the feasibility floor, which declines the entire
+stream and occurs once.
+Deployment Drift.
+The acceptance threshold guarantees risk only under exchangeability, and the instruction-level filter rejects out-of-
+distribution inputs before translation. Table 4 evaluates the full pipeline on STL under the cross-tier protocol of Wang
+et al. [19]. Each column fixes a calibration tier, threshold and kNN reference included, and each row supplies the test
+stream, replaced off the diagonal by another tier’s without recalibration. On the diagonal the filter defers 0.6%, 5.4%,
+and 0.7% of clean in-distribution inputs across the three tiers, consistent with the level δ = 0.05 up to Monte Carlo
+variation at m = 50. All six shifted settings raise joint risk (0.109–0.151) over their diagonals. The filter reduces risk
+in five of the six and returns four below the budget, and the largest recovery, from 0.123 to 0.076, occurs where the
+deepest-tier stream meets the intermediate calibration.
+Some instructions the filter rejects would have been rejected by the CRC threshold as well and therefore do not affect
+execution. Both settings that test the intermediate stream are of this kind, with the filter adding 0.8% abstention against
+the shallow calibration and none against the deep one, so protection there falls entirely to the threshold. Intermediate
+instructions sit inside both neighboring reference distributions, and detectability is directional in general, with deeper
+streams standing out against shallower references while the reverse shift passes the filter, the pattern anticipated in the
+Sec. 3. In the remaining four settings the filter rejects 5.2%–15.6% of inputs the threshold would have accepted, and
+39%–72% of these are incorrect translations that read plausibly, reflecting the distinct evidence the two components
+use, instruction typicality and translation reliability. Abstention alone still overstates the filter, as the two settings on
+the shallowest stream abstain at 39.5% and 32.1% with identical gated risk because the extra rejections fall on correct
+translations. Screening before translation also avoids 31–474 downstream model calls per 150 shifted instructions.
+References
+[1] Zhe Xu, Yuxin Chen, and Ufuk Topcu. Adaptive teaching of temporal logic formulas to preference-based learners.
+In Proceedings of the AAAI Conference on Artificial Intelligence, volume 35, pages 5061–5068, 2021.
+[2] Rajarshi Roy, Jean-Raphaël Gaglione, Nasim Baharisangari, Daniel Neider, Zhe Xu, and Ufuk Topcu. Learning
+interpretable temporal properties from positive examples only. In Proceedings of the AAAI Conference on Artificial
+Intelligence, volume 37, pages 6507–6515, 2023.
+[3] Tathagata Chakraborti, Jungkoo Kang, Francesco Fuggitti, Michael Katz, and Shirin Sohrabi.
+Interactive
+plan selection using linear temporal logic, disjunctive action landmarks, and natural language instruction. In
+Proceedings of the AAAI Conference on Artificial Intelligence, volume 38, pages 23775–23777, 2024.
+[4] Xingyu Zhao, Valentin Robu, David Flynn, Fateme Dinmohammadi, Michael Fisher, and Matt Webster. Proba-
+bilistic model checking of robots deployed in extreme environments. In Proceedings of the AAAI Conference on
+Artificial Intelligence, volume 33, pages 8066–8074, 2019.
+9
+
+============================================================
+=== PAGE 10 ===
+============================================================
+
+arXiv Template
+A PREPRINT
+[5] Amir Pnueli. The temporal logic of programs. In 18th annual symposium on foundations of computer science
+(sfcs 1977), pages 46–57. ieee, 1977.
+[6] Oded Maler and Dejan Nickovic. Monitoring temporal properties of continuous signals. In International
+symposium on formal techniques in real-time and fault-tolerant systems, pages 152–166. Springer, 2004.
+[7] Christian Pek, Georg Friedrich Schuppe, Francesco Esposito, Jana Tumova, and Danica Kragic. Spatial: mon-
+itoring and planning of robotic tasks using spatio-temporal logic specifications. Autonomous Robots, 47(8):
+1439–1462, 2023.
+[8] Jie He, Ezio Bartocci, Dejan Niˇckovi´c, Haris Isakovic, and Radu Grosu. Deepstl: from english requirements
+to signal temporal logic. In Proceedings of the 44th International Conference on Software Engineering, pages
+610–622, 2022.
+[9] Yongchao Chen, Rujul Gandhi, Yang Zhang, and Chuchu Fan. Nl2tl: Transforming natural languages to temporal
+logics using large language models. In Proceedings of the 2023 Conference on Empirical Methods in Natural
+Language Processing, pages 15880–15903, 2023.
+[10] Licheng Luo, Kaier Liang, Yu Xia, and Mingyu Cai. Nl2spatial: Generating geometric spatio-temporal logic
+specifications from natural language for manipulation tasks. The IEEE/RSJ International Conference on Intelligent
+Robots and Systems (IROS), 2026.
+[11] Elias Stengel-Eskin and Benjamin Van Durme. Calibrated interpretation: Confidence estimation in semantic
+parsing. Transactions of the Association for Computational Linguistics, 11:1213–1231, 2023.
+[12] Yunmo Chen, William Walden, Tongfei Chen, Aaron Steven White, and Benjamin Van Durme. A unified view of
+evaluation metrics for structured prediction. In Proceedings of the 2023 Conference on Empirical Methods in
+Natural Language Processing, pages 12868–12882, 2023.
+[13] Ruiqi Zhong, Tao Yu, and Dan Klein. Semantic evaluation for text-to-sql with distilled test suites. In Proceedings
+of the 2020 Conference on Empirical Methods in Natural Language Processing (EMNLP), pages 396–411, 2020.
+[14] Oleg Somov and Elena Tutubalina. Confidence estimation for error detection in text-to-sql systems. In Proceedings
+of the AAAI Conference on Artificial Intelligence, volume 39, pages 25137–25145, 2025.
+[15] Vladimir Vovk, Alexander Gammerman, and Glenn Shafer. Algorithmic learning in a random world. Springer,
+2005.
+[16] Yonatan Geifman and Ran El-Yaniv. Selectivenet: A deep neural network with an integrated reject option. In
+International conference on machine learning, pages 2151–2159. PMLR, 2019.
+[17] Minjae Lee, Kyungmin Kim, Taesoo Kim, and Sangdon Park. Selective generation for controllable language
+models. Advances in Neural Information Processing Systems, 37:50494–50527, 2024.
+[18] Anastasios Angelopoulos, Stephen Bates, Adam Fisch, Lihua Lei, and Tal Schuster. Conformal risk control.
+In B. Kim, Y. Yue, S. Chaudhuri, K. Fragkiadaki, M. Khan, and Y. Sun, editors, International Conference on
+Learning Representations, volume 2024, pages 55198–55218, 2024. URL https://proceedings.iclr.cc/
+paper_files/paper/2024/file/f3549ef9b5ff520a7e41ff3cc306ab2b-Paper-Conference.pdf.
+[19] Zhiyuan Wang, Qingni Wang, Yue Zhang, Tianlong Chen, Xiaofeng Zhu, Xiaoshuang Shi, and Kaidi Xu.
+SConU: Selective conformal uncertainty in large language models. In Wanxiang Che, Joyce Nabende, Ekaterina
+Shutova, and Mohammad Taher Pilehvar, editors, Proceedings of the 63rd Annual Meeting of the Association
+for Computational Linguistics (Volume 1: Long Papers), pages 19052–19075, Vienna, Austria, July 2025.
+Association for Computational Linguistics. ISBN 979-8-89176-251-0. doi:10.18653/v1/2025.acl-long.934. URL
+https://aclanthology.org/2025.acl-long.934/.
+[20] Vasumathi Raman, Constantine Lignos, Cameron Finucane, Kenton CT Lee, Mitchell P Marcus, and Hadas
+Kress-Gazit. Sorry dave, i’m afraid i can’t do that: Explaining unachievable robot tasks using natural language. In
+Robotics: science and systems, volume 2, pages 2–1. Berlin, Germany, 2013.
+[21] Nakul Gopalan, Dilip Arumugam, Lawson LS Wong, and Stefanie Tellex. Sequence-to-sequence language
+grounding of non-markovian task specifications. In Robotics: Science and Systems, volume 2018, 2018.
+[22] Christopher Wang, Candace Ross, Yen-Ling Kuo, Boris Katz, and Andrei Barbu. Learning a natural-language to
+ltl executable semantic parser for grounded robotics. In Conference on Robot Learning, pages 1706–1718. PMLR,
+2021.
+[23] Matthias Cosler, Christopher Hahn, Daniel Mendoza, Frederik Schmitt, and Caroline Trippel. nl2spec: Interactively
+translating unstructured natural language to temporal logics with large language models. In International
+Conference on Computer Aided Verification, pages 383–396. Springer, 2023.
+10
+
+============================================================
+=== PAGE 11 ===
+============================================================
+
+arXiv Template
+A PREPRINT
+[24] Daniel Mendoza, Christopher Hahn, and Caroline Trippel. Translating natural language to temporal logics with
+large language models and model checkers. In 2024 Formal Methods in Computer-Aided Design (FMCAD), pages
+1–11. IEEE, 2024.
+[25] Yue Fang, Zhi Jin, Jie An, Hongshen Chen, Xiaohong Chen, and Naijun Zhan. Enhancing transformation
+from natural language to signal temporal logic using llms with diverse external knowledge. In Findings of the
+Association for Computational Linguistics: ACL 2025, pages 10446–10458, 2025.
+[26] William English, Dominic Simon, Sumit Kumar Jha, and Rickard Ewetz. Grammar-forced translation of natural
+language to temporal logic using llms. arXiv preprint arXiv:2512.16814, 2025.
+[27] Francesco Fuggitti and Tathagata Chakraborti. Nl2ltl–a python package for converting natural language (nl)
+instructions to linear temporal logic (ltl) formulas. In Proceedings of the AAAI Conference on Artificial Intelligence,
+volume 37, pages 16428–16430, 2023.
+[28] David Smith Sundarsingh, Jun Wang, Jyotirmoy V Deshmukh, and Yiannis Kantaros. Conformalnl2ltl: Translating
+natural language instructions into temporal logic formulas with conformal correctness guarantees. arXiv preprint
+arXiv:2504.21022, 2025.
+[29] Jiayuan Su, Jing Luo, Hongwei Wang, and Lu Cheng. Api is enough: Conformal prediction for large language
+models without logit-access. In Findings of the Association for Computational Linguistics: EMNLP 2024, pages
+979–995, 2024.
+[30] Zhiyuan Wang, Jinhao Duan, Lu Cheng, Yue Zhang, Qingni Wang, Xiaoshuang Shi, Kaidi Xu, Heng Tao Shen,
+and Xiaofeng Zhu. Conu: Conformal uncertainty in large language models with correctness coverage guarantees.
+In Findings of the Association for Computational Linguistics: EMNLP 2024, pages 6886–6898, 2024.
+[31] Victor Quach, Adam Fisch, Tal Schuster, Adam Yala, Jae Ho Sohn, Tommi Jaakkola, and Regina Barzilay.
+Conformal language modeling. In International Conference on Learning Representations, volume 2024, pages
+11654–11681, 2024.
+[32] Christopher Mohri and Tatsunori Hashimoto. Language models with conformal factuality guarantees. arXiv
+preprint arXiv:2402.10978, 2024.
+[33] Thomas Zollo, Todd Morrill, Zhun Deng, Jake Snell, Toniann Pitassi, and Richard Zemel. Prompt risk control:
+A rigorous framework for responsible deployment of large language models. In International Conference on
+Learning Representations, volume 2024, pages 4045–4067, 2024.
+[34] John J Cherian, Isaac Gibbs, and Emmanuel J Candès. Large language model validity via enhanced conformal
+prediction methods. Advances in Neural Information Processing Systems, 37:114812–114842, 2024.
+[35] Sebastian Farquhar, Jannik Kossen, Lorenz Kuhn, and Yarin Gal. Detecting hallucinations in large language
+models using semantic entropy. Nature, 630(8017):625–630, 2024.
+[36] António Farinhas, Chrysoula Zerva, Dennis Ulmer, and Andre Martins. Non-exchangeable conformal risk control.
+In International Conference on Learning Representations, volume 2024, pages 50952–50966, 2024.
+[37] Ryan J Tibshirani, Rina Foygel Barber, Emmanuel Candes, and Aaditya Ramdas. Conformal prediction under
+covariate shift. Advances in neural information processing systems, 32, 2019.
+[38] Rina Foygel Barber, Emmanuel J Candes, Aaditya Ramdas, and Ryan J Tibshirani. Conformal prediction beyond
+exchangeability. The Annals of Statistics, 51(2):816–845, 2023.
+[39] Karen Leung, Nikos Aréchiga, and Marco Pavone. Backpropagation through signal temporal logic specifications:
+Infusing logical structure into gradient-based methods. The International Journal of Robotics Research, 42(6):
+356–370, 2023.
+[40] Danyang Li, Mingyu Cai, Cristian-Ioan Vasile, and Roberto Tron. Tlinet: Differentiable neural network temporal
+logic inference. arXiv preprint arXiv:2405.06670, 2024.
+[41] Danyang Li, Mingyu Cai, Cristian-Ioan Vasile, and Roberto Tron. Learning signal temporal logic through neural
+network for interpretable classification. In 2023 American Control Conference (ACC), pages 1907–1914. IEEE,
+2023.
+[42] Licheng Luo, Kaier Liang, Cristian-Ioan Vasile, and Mingyu Cai. Differentiable spatial: Symbolic learning and
+reasoning with geometric temporal logic for manipulation tasks. The IEEE/RSJ International Conference on
+Intelligent Robots and Systems (IROS), 2026.
+[43] Danyang Li, Yixuan Wang, Matthew Cleaveland, Mingyu Cai, and Roberto Tron. Conformal prediction for signal
+temporal logic inference. arXiv preprint arXiv:2509.25473, 2025. Accepted at the 65th IEEE Conference on
+Decision and Control.
+11
+
+============================================================
+=== PAGE 12 ===
+============================================================
+
+arXiv Template
+A PREPRINT
+[44] Yixuan Wang, Danyang Li, Matthew Cleaveland, Roberto Tron, and Mingyu Cai. Conformalized signal temporal
+logic inference under covariate shift. arXiv preprint arXiv:2603.27062, 2026. Accepted at the 65th IEEE
+Conference on Decision and Control.
+[45] Jun Wang, Jiaming Tong, Kaiyuan Tan, Yevgeniy Vorobeychik, and Yiannis Kantaros. Conformal temporal logic
+planning using large language models. ACM Transactions on Cyber-Physical Systems, 2023.
+[46] Jun Wang, Guocheng He, and Yiannis Kantaros. Probabilistically correct language-based multi-robot planning
+using conformal prediction. IEEE Robotics and Automation Letters, 10(1):160–167, 2024.
+[47] Allen Z Ren, Anushri Dixit, Alexandra Bodrova, Sumeet Singh, Stephen Tu, Noah Brown, Peng Xu, Leila
+Takayama, Fei Xia, Jake Varley, et al. Robots that ask for help: Uncertainty alignment for large language model
+planners. arXiv preprint arXiv:2307.01928, 2023.
+[48] Lars Lindemann, Matthew Cleaveland, Gihyun Shim, and George J Pappas. Safe planning in dynamic environments
+using conformal prediction. IEEE Robotics and Automation Letters, 8(8):5116–5123, 2023.
+[49] Stephen Bates, Emmanuel Candès, Lihua Lei, Yaniv Romano, and Matteo Sesia. Testing for outliers with
+conformal p-values. The Annals of Statistics, 51(1):149–178, 2023.
+[50] Ying Jin and Emmanuel J Candès. Selection by prediction with conformal p-values. Journal of Machine Learning
+Research, 24(244):1–41, 2023.
+[51] Rikard Laxhammar and Göran Falkman. Inductive conformal anomaly detection for sequential detection of
+anomalous sub-trajectories. Annals of Mathematics and Artificial Intelligence, 74(1):67–94, 2015.
+[52] Yunpeng Xu, Wenge Guo, and Zhi Wei. Selective conformal risk control. arXiv preprint arXiv:2512.12844, 2025.
+[53] Yiyou Sun, Yifei Ming, Xiaojin Zhu, and Yixuan Li. Out-of-distribution detection with deep nearest neighbors.
+In Kamalika Chaudhuri, Stefanie Jegelka, Le Song, Csaba Szepesvari, Gang Niu, and Sivan Sabato, editors,
+Proceedings of the 39th International Conference on Machine Learning, volume 162 of Proceedings of Machine
+Learning Research, pages 20827–20840. PMLR, 17–23 Jul 2022. URL https://proceedings.mlr.press/
+v162/sun22d.html.
+[54] Christel Baier and Joost-Pieter Katoen. Principles of model checking. MIT press, 2008.
+[55] Calin Belta, Boyan Yordanov, and Ebru Aydin Gol. Formal methods for discrete-time dynamical systems,
+volume 89. Springer, 2017.
+[56] Jinhao Duan, Hao Cheng, Shiqi Wang, Alex Zavalny, Chenan Wang, Renjing Xu, Bhavya Kailkhura, and Kaidi
+Xu. Shifting attention to relevance: Towards the predictive uncertainty quantification of free-form large language
+models. In Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1:
+Long Papers), pages 5050–5063, 2024.
+[57] Jason Xinyu Liu, Ziyi Yang, Benjamin Schornstein, Sam Liang, Ifrah Idrees, Stefanie Tellex, and Ankit Shah.
+Lang2ltl: Translating natural language commands to temporal specification with large language models. In
+Workshop on Language and Robotics at CoRL 2022, 2022.
+[58] Jihyung Moon, Hyunchang Cho, and Eunjeong L Park. Revisiting round-trip translation for quality estimation. In
+Proceedings of the 22nd Annual Conference of the European Association for Machine Translation, pages 91–104,
+2020.
+[59] Lianmin Zheng, Wei-Lin Chiang, Ying Sheng, Siyuan Zhuang, Zhanghao Wu, Yonghao Zhuang, Zi Lin, Zhuohan
+Li, Dacheng Li, Eric Xing, et al. Judging llm-as-a-judge with mt-bench and chatbot arena. Advances in neural
+information processing systems, 36:46595–46623, 2023.
+[60] Xuezhi Wang, Jason Wei, Dale Schuurmans, Quoc V Le, Ed H. Chi, Sharan Narang, Aakanksha Chowdhery,
+and Denny Zhou. Self-consistency improves chain of thought reasoning in language models. In The Eleventh
+International Conference on Learning Representations, 2023. URL https://openreview.net/forum?id=
+1PL1NIMMrw.
+[61] James A Hanley and Barbara J McNeil. The meaning and use of the area under a receiver operating characteristic
+(roc) curve. Radiology, 143(1):29–36, 1982.
+12
+
+============================================================
+=== PAGE 13 ===
+============================================================
+
+arXiv Template
+A PREPRINT
+A
+Appendix
+A.1
+Reproducing Results
+All reported results use the fixed prompts, data partitions, and calibration settings described in the main text. Additional
+implementation details and complete result tables are provided below. The submitted code package contains the data,
+scoring outputs, and the full calibration pipeline. Running the entry script as described in its README regenerates the
+CP results and compliance tables from the shipped scored files, without network or API access, and reconciles them
+against the reported numbers. All results use the fixed prompts, data partitions, and calibration settings described in the
+main text.
+A.2
+Computing infrastructure.
+All local computation ran on a single workstation with one NVIDIA RTX 4080 GPU (16 GB), Ubuntu 22.04, Python
+3.8, and PyTorch 2.4.1+cu121. Translation and back-translation used GPT-5.2-2025-12-11 and judging used GPT-5.4-
+2026-03-05 through their public APIs; instruction embeddings used all-mpnet-base-v2. Calibration, resplitting, and
+table generation are CPU-only and complete in minutes.
+A.3
+Example Prompt
+One accepted and one rejected translation per language, traced through the back-translation scoring pipeline. LTL
+shares the STL prompts unchanged; SpaTiaL uses its own back-translation prompt and a categorical rubric, shown after
+the examples. Rejected examples parse and read fluently; the judge locates the error in a single rubric dimension.
+STL — accepted.
+Instruction x: “If ( prop_1 ) then at a time within the next 12 to 50 time units ultimately ( prop_2 ).”
+Candidate ˆφ: globally ( prop_1 imply finally [12,50] prop_2 )
+Back-translation ˆu: “At all times, if prop_1 holds, then prop_2 must hold at some time between 12 and 50 time units from then.”
+Judge: logical 95, temporal 92, time constraints 100, overall 95 ⇒Sbt = 0.045; the calibrated threshold admits it and the formula is returned.
+STL — rejected.
+Instruction x: “On condition that ( prop_1 ), then ( prop_2 ) and this scenario has to always hold for the first 3 to 12 time units.”
+Candidate ˆφ: globally [3,12] ( prop_1 imply prop_2 )
+reference: globally ( prop_1 imply globally [3,12] prop_2 )
+Back-translation ˆu: “Between 3 and 12 time units from now, it must always be the case that if prop_1 holds then prop_2 holds.”
+Judge: logical 95, temporal 70, time constraints 40, overall 68 ⇒Sbt = 0.318; the threshold does not admit it and the translation is withheld. The interval is
+attached to the outer globally rather than to the inner one governing prop_2.
+LTL — accepted.
+Instruction x: “if at some time (prop_1), never (prop_2)”
+Candidate ˆφ: ( finally prop_1 imply globally ( negation prop_2 ) )
+Back-translation ˆu: “If eventually prop_1 happens, then from now on it is always the case that prop_2 does not happen.”
+Judge: logical 92, temporal 96, time constraints 100, overall 95 ⇒Sbt = 0.043; admitted and returned.
+LTL — rejected.
+Instruction x: “⟨eval_nl⟩”
+Candidate ˆφ: ⟨pred⟩
+reference: ⟨gold⟩
+Back-translation ˆu: “⟨nl_back⟩”
+Judge: logical ⟨n⟩, temporal ⟨n⟩, time constraints ⟨n⟩, overall ⟨n⟩⇒Sbt = ⟨S⟩; withheld. The prediction moves the parenthesization of until, scoping it
+over the first argument alone.
+STL — back-translation prompt (system):
+You translate Signal Temporal Logic (STL) formulas into precise English. Operators: globally/finally/until (may carry a time interval [a,b], b can be “infinite”),
+and/or/imply/equal/negation. Atomic propositions are placeholders prop_1, prop_2, . . .
+Rules: keep every prop_i symbol exactly as-is (never merge, never pronominalize); state every time interval with its exact numbers; do not add or drop conditions;
+output one English sentence, nothing else. Write plain English only: never include formula notation, brackets, operator words as symbols, or interval syntax like [a,b]
+— always express intervals as English phrases such as ‘between a and b time units from now’.
+STL — judge prompt (system):
+You are a semantic-equivalence judge. You will receive two English sentences describing a temporal-logic specification: A — an original human instruction;
+B — a machine paraphrase. Rate how well B matches A on four dimensions, each an INTEGER 0–100: logical_structure (boolean connectives and nesting:
+and/or/imply/equal/negation, grouping); temporal_operators (temporal semantics: always/globally, eventually/finally, until); time_constraints (time-interval
+numbers and bounds; if BOTH sentences state no time constraint, score 100); overall_meaning (overall semantic equivalence). Return ONLY valid JSON
+{"logical_structure": n, "temporal_operators": n, "time_constraints": n, "overall_meaning": n}.
+User: A (original): ⟨instruction x⟩
+B (paraphrase): ⟨back-translation ˆu⟩
+13
+
+============================================================
+=== PAGE 14 ===
+============================================================
+
+arXiv Template
+A PREPRINT
+SpaTiaL — accepted.
+Instruction x: “From time 11 through time 25, make sure obj_r stays strictly inside the region reg_sort.”
+Candidate ˆφ: G[11,25](enclIn(obj_r, reg_sort))
+Back-translation ˆu: “It is always the case, at every time point from 11 through 25, that obj_r is enclosed in reg_sort.”
+Judge: object match, spatial partial, temporal match, quantifier/negation match ⇒Sbt = 0.125; admitted and returned. The single partial reflects the strictness
+nuance between “strictly inside” and “enclosed”.
+SpaTiaL — rejected.
+Instruction x: “Ensure that at some point between time 12 and time 17, there is a continuous 10-time-unit period during which obj_y overlaps obj_r the entire time.”
+Candidate ˆφ: F[12,17](G[20,30](ovlp(obj_y, obj_r)))
+reference: F[12,17](G[0,10](ovlp(obj_y, obj_r)))
+Back-translation ˆu: “At some time between 12 and 17, it will be the case that, at all times between 20 and 30, ovlp(obj_y, obj_r) holds.”
+Judge: object match, spatial match, temporal mismatch, quantifier/negation partial ⇒Sbt = 0.375; withheld. The inner window is written as absolute [20,30]
+where the instruction requires a relative ten-unit window.
+SpaTiaL — back-translation prompt (system):
+You are a formal-language interpreter. Your only task is to render a logical formula as plain English.
+Rules: describe exactly what the formula states — nothing more, nothing less. Do NOT invent objects, relations, or constraints absent from the formula. Do NOT
+guess the user’s original intent or paraphrase loosely. Do NOT omit any part of the formula (every sub-expression must appear in your output). Use neutral, literal
+language. Faithfulness to the formula takes priority over fluency. Output one concise paragraph.
+SpaTiaL — judge prompt (system) (output schema abridged):
+You are a semantic-equivalence judge for spatial-temporal logic descriptions. You will receive two natural-language sentences: A — an original instruction written by
+a human; B — a machine-generated paraphrase of a formal logic formula. Assess how well B captures the meaning of A across four dimensions. For each dimension
+output exactly one label from {match, partial, mismatch} and one short reason (≤20 words). object (same physical objects / regions present in both); spatial (spatial
+relationships: touching, overlapping, inside, far from, between, left of, right of, above, below, oriented ...); temporal (temporal / logical operators and structure:
+always G, eventually F, until U, implies, not, and, or ...); quantifier_negation (negations and implicit universal / existential quantifiers consistent). Return ONLY
+valid JSON with a {"label", "reason"} pair per dimension. Labels are averaged as 1 / 0.5 / 0 to give Sbt.
+User: identical to the STL judge template.
+A.4
+Additional Results: LTL
+Linear Temporal Logic instantiates the framework a third time, with nothing changed: the same scoring pipeline, judge
+prompts, canonical equivalence construction, and calibration machinery are applied to an interval-free logic, using the
+few-shot GPT-5.2 translator and the tier construction of the STL benchmark. What the language contributes to the
+evaluation is an operating regime the first two could not reach: raw error rates of 0.649, 0.503, and 0.503 across the
+three tiers place the translator well past the point where selection is comfortable, and every component of the framework
+is thereby exercised at full load.
+The scoring layer transfers intact (Table 5). Back-translation reaches an overall AUROC of 0.693 and the fusion 0.712,
+within the range the STL setting attains, and the fusion improves the ranking on the two deeper tiers and overall. The
+one cell where it does not, the shallowest tier, is itself informative: errors there are almost entirely structural, 52.9%
+operator confusions and 41.9% scope or nesting errors, with predicate, connective, and negation errors nearly absent.
+Both signals inspect a translation whose predicates are trivially right and whose few operators read plausibly in either
+arrangement, so the tier compresses exactly the failure mode that consistency evidence sees least well. Deeper tiers
+disperse their errors across content, connective errors rise from 7.0% to 25.0% with depth, and the ranking recovers
+accordingly.
+The calibration layer answers with feasibility rather than performance (Table 6). With errors this dense, the smallest
+certifiable risk level rises to αℓ= 0.184 on the shallowest tier, and four cells across the grid fall below their floors. The
+procedure abstains on the entire stream in each, which is the designed response: a budget the calibration data cannot
+certify is withheld, announced before deployment, and priced against its remedies. Where budgets are feasible the rule
+spends them fully; the deepest tier tracks its budget within one standard error at every level of the grid, from 0.048
+at α = 0.05 to 0.304 at 0.30, the cleanest budget-exhaustion profile among the three languages. Across all eighteen
+cells the risk-calibrated arm records no violation, while the coverage-calibrated arm exceeds the budget in thirteen; at
+α = 0.05 on the shallowest tier the contrast is starkest, with the coverage arm passing 90 incorrect formulas per 150
+instructions downstream against none for the risk-calibrated arm.
+The tier profile also completes an observation begun in the main text. Across four translator–language configurations
+the difficulty gradient now takes four shapes: rising with depth, falling with depth, U-shaped, and here reversed, with
+the shallowest tier hardest. The same translator that finds STL’s deepest tier hardest finds LTL’s shallowest tier hardest,
+so the direction is a property of the configuration, not of structural depth, and the error composition above explains
+why: a six-word instruction concentrates its entire difficulty in operator arrangement, while longer instructions spread it
+across content. Difficulty along a structural axis cannot be assumed in advance, which is the case for calibrating each
+tier separately rather than pooling across a heterogeneous stream.
+14
+
+============================================================
+=== PAGE 15 ===
+============================================================
+
+arXiv Template
+A PREPRINT
+Table 5: Error-detection AUROC by scoring channel on LTL using the GPT-5.2 few-shot translator. Best values in each
+column are shown in bold. Darker cells indicate higher AUROC. The ∆row reports the margin of 1
+2(Ssc + Sbt) over
+the best single channel in each column.
+AUROC ↑
+Source
+Channel
+D2
+D3
+D4
+All
+Intrinsic
+self-consistency Ssc
+0.556
+0.616
+0.646
+0.606
+Extrinsic
+back-translation mean-4 Sbt
+0.558
+0.731
+0.803
+0.693
+direct judge mean-4
+0.588
+0.656
+0.701
+0.651
+single-question
+0.591
+0.612
+0.714
+0.644
+embedding cosine Semb
+0.480
+0.581
+0.591
+0.585
+Fusion
+3-judge mean
+0.593
+0.669
+0.761
+0.674
+3-judge max
+0.589
+0.655
+0.721
+0.658
+1
+2 (Ssc + Sbt)
+0.580
+0.752
+0.812
+0.712
+∆over best single
+−0.011 +0.021 +0.009 +0.019
+Table 6: Risk-control compliance matrix on LTL (GPT-5.2 few-shot translator, deployed score Sfu, ncal = 200). Values
+are mean joint risk ± standard error over 100 random calibration/test splits. Green cells indicate clear CRC compliance,
+red cells indicate violations by more than one standard error, and gray cells indicate results within one standard error of
+α. Uncolored Split CP entries carry no compliance claim. The symbol ‡ denotes full abstention when no valid CRC
+threshold exists.
+Tier
+No
+sel.
+Method
+Risk budget α
+0.05
+0.10
+0.15
+0.20
+0.25
+0.30
+D2
+0.649
+CRC
+abst.‡
+abst.‡
+abst.‡
+0.186 ±0.007 ✓
+0.243 ±0.005 ✓
+0.297 ±0.005†
+Split CP
+0.608 ±0.003 ✗
+0.565 ±0.004 ✗
+0.528 ±0.003 ✗
+0.493 ±0.004 ✗
+0.450 ±0.004 ✗
+0.412 ±0.004 ✗
+D3
+0.503
+CRC
+abst.‡
+0.077 ±0.005 ✓
+0.139 ±0.004 ✓
+0.190 ±0.004 ✓
+0.245 ±0.004 ✓
+0.298 ±0.005†
+Split CP
+0.399 ±0.004 ✗
+0.329 ±0.004 ✗
+0.276 ±0.004 ✗
+0.229 ±0.003 ✗
+0.193 ±0.003
+0.159 ±0.003
+D4
+0.503
+CRC
+0.048 ±0.002†
+0.098 ±0.003†
+0.148 ±0.004†
+0.198 ±0.004†
+0.249 ±0.004†
+0.304 ±0.005†
+Split CP
+0.346 ±0.003 ✗
+0.272 ±0.004 ✗
+0.223 ±0.003 ✗
+0.180 ±0.004
+0.138 ±0.003
+0.110 ±0.002
+✗count:
+CRC: 0/18 (8 †, 4 abst.)
+Split CP: 13/18
+Table 7: Wrong translations executed per 150 test instructions, with the per-row budget α · 150. Each entry is the mean
+joint risk of the corresponding compliance matrix scaled by the test-set size; the two tables carry the same information
+in different units. A ✓marks clear CRC compliance, ✗marks a violation by more than one standard error, and † marks
+a result within one standard error of the budget. Unmarked Split CP entries carry no compliance claim. Entries are
+means over 100 resplits, not per-run guarantees.
+STL
+LTL
+SpaTiaL
+Tier α (bud.)
+Split
+CRC
+Tier α (bud.)
+Split
+CRC
+Tier α (bud.)
+Split
+CRC
+D2
+0.05 (7.5) 51.2 ✗
+abst.‡
+D2
+0.05 (7.5) 91.2 ✗
+abst.‡
+D2
+0.05 (7.5)
+2.6
+5.2 ✓
+0.10 (15)
+42.9 ✗12.8 ✓
+0.10 (15)
+84.8 ✗
+abst.‡
+0.10 (15)
+2.4
+5.3 ✓
+0.20 (30)
+37.5 ✗28.4 ✓
+0.20 (30)
+73.9 ✗27.9 ✓
+0.20 (30)
+2.4
+5.3 ✓
+D3
+0.05 (7.5) 49.5 ✗
+6.6 ✓
+D3
+0.05 (7.5) 59.9 ✗
+abst.‡
+D3
+0.05 (7.5) 7.8 ✗
+7.3†
+0.10 (15)
+41.7 ✗
+15.3†
+0.10 (15)
+49.4 ✗11.6 ✓
+0.10 (15)
+7.6
+14.3 ✓
+0.20 (30)
+34.1 ✗
+30.7 ✗
+0.20 (30)
+34.3 ✗28.5 ✓
+0.20 (30)
+6.9
+22.3 ✓
+D4
+0.05 (7.5) 69.2 ✗
+5.9 ✓
+D4
+0.05 (7.5) 51.9 ✗
+7.2†
+D4
+0.05 (7.5) 9.9 ✗
+6.9 ✓
+0.10 (15)
+49.8 ✗13.9 ✓
+0.10 (15)
+40.8 ✗
+14.7†
+0.10 (15)
+9.1
+13.2 ✓
+0.20 (30)
+28.7
+28.9 ✓
+0.20 (30)
+27.0
+29.6†
+0.20 (30)
+5.8
+28.5 ✓
+15
+
+============================================================
+=== PAGE 16 ===
+============================================================
+
+arXiv Template
+A PREPRINT
+A.5
+Executed-Error Counts
+Table 7 restates the compliance matrices in executed-error counts, so the unit change alters no conclusion but makes
+the stake concrete. At α = 0.05 the coverage-calibrated arm passes up to 91 incorrect formulas per 150 instructions
+downstream, against at most 7.3 for the risk-calibrated arm across the nine settings; on LTL’s shallowest tier the
+risk-calibrated arm withholds the entire stream at this budget, so the corresponding count is zero by construction. The
+count scale also separates the two failure geographies: the coverage arm exceeds its budget almost everywhere the
+translator is weak and nowhere it is strong, while the risk-calibrated arm sits under or within one standard error of every
+budget except a single cell, STL D3 at α = 0.20, which lands 0.7 formulas over a budget of 30, the sampling position
+of an expectation-level guarantee rather than a failure of control.
+A.6
+Proof of Theorem 1
+This appendix gives the complete proof of Theorem 1. Fix one calibration group and let n be its calibration size. Write
+(S1, Z1), . . . , (Sn, Zn), (Sn+1, Zn+1)
+for the score and error pairs of the calibration examples and one test example, where Zi = 1[�φi ̸≡φ⋆
+i ]. The n + 1 pairs
+are exchangeable within the group.
+For a threshold τ, define the calibration error count
+Nn(τ) =
+n
+�
+i=1
+1[Si ≤τ] Zi.
+Since �Rn(τ) = Nn(τ)/n, the constraint in Eq. 10 is equivalent to
+Nn(τ) + 1
+n + 1
+≤α.
+Let
+Kα = max
+�
+k ∈{0, . . . , n} : k + 1
+n + 1 ≤α
+�
+,
+when this set is nonempty. A threshold is feasible precisely when Nn(τ) ≤Kα. If the set defining Kα is empty, then
+α < 1/(n + 1), no threshold satisfies the calibration constraint, and the procedure abstains on every test input; more
+generally, when 1/(n + 1) ≤α < αℓin Eq. 12, the only feasible operating point is full abstention, so �τ = −∞and
+g ≡0.We therefore assume below that Kα is well defined.
+For each j ∈{1, . . . , n + 1}, regard the j-th pair as the test example and the remaining n pairs as the calibration sample.
+Let �τ (−j) be the largest feasible threshold selected from the distinct scores of the remaining sample together with −∞,
+and define the leave-one-out test loss
+Aj = Zj 1
+�
+Sj ≤�τ (−j)�
+.
+We first establish the deterministic bound
+n+1
+�
+j=1
+Aj ≤Kα + 1.
+(16)
+For any s ∈[0, 1], let C(s) = �n+1
+i=1 Zi 1[Si ≤s] be the number of errors in the full sample whose scores do not
+exceed s. Suppose Aj = 1, so that Zj = 1 and Sj ≤�τ (−j). Feasibility of �τ (−j) gives
+�
+i̸=j
+Zi 1
+�
+Si ≤�τ (−j)�
+≤Kα,
+and the full-sample count at �τ (−j) adds at most the j-th error itself, so
+C(Sj) ≤C
+�
+�τ (−j)�
+≤Kα + 1.
+Thus every index with Aj = 1 is an error whose score lies among the first Kα + 1 errors in the nondecreasing ordering
+of the full sample, and there are at most Kα +1 such indices, which proves Eq. 16. The argument uses only the counting
+function C and covers tied scores without modification.
+16
+
+============================================================
+=== PAGE 17 ===
+============================================================
+
+arXiv Template
+A PREPRINT
+The map from the n + 1 pairs to Aj applies the same selection rule to every held-out index: �τ (−j) is the largest
+feasible threshold among the distinct scores of the remaining n pairs and −∞. In particular, for j = n + 1 the held-out
+construction coincides with the deployed calibration, so
+An+1 = Zn+1 1
+�
+Sn+1 ≤�τ
+�
+.
+Exchangeability of the pairs therefore implies E[A1] = · · · = E[An+1], and
+E
+�
+Zn+1 1[Sn+1 ≤�τ]
+�
+=
+1
+n + 1 E
+�n+1
+�
+j=1
+Aj
+�
+≤Kα + 1
+n + 1
+≤α,
+where the first inequality is Eq. 16 and the second follows from the definition of Kα. The deployed rule in Eq. 11 is
+g(X, �φ) = 1[Sn+1 ≤�τ]. Hence Rjoint = E
+�
+g(X, �φ) Zn+1
+�
+= E
+�
+Zn+1 1[Sn+1 ≤�τ]
+�
+≤α. This proves Theorem 1.
+□
+17

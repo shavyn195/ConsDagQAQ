@@ -1,0 +1,360 @@
+[
+  {
+    "query": "all:GraphGPO",
+    "http": 200,
+    "entries": [
+      {
+        "id": "http://arxiv.org/abs/2605.26684v2",
+        "title": "Beyond Trajectory-Level Attribution: Graph-Based Credit Assignment for Agentic Reinforcement Learning",
+        "published": "2026-05-26T08:23:34Z",
+        "updated": "2026-06-01T06:20:12Z",
+        "summary": "Group-based reinforcement learning (RL) methods have achieved remarkable success in improving the performance of large language models (LLMs) and have been rapidly extended to agentic tasks. However, their credit assignment relies heavily on coarse-grained trajectory-level attribution according to final outcomes, making it difficult to capture the contribution of individual steps, such as valuable steps obscured within failed trajectories. To uncover latent information and enable more faithful step-level credit assignment, we propose Graph-based Group Policy Optimization (GraphGPO), which first aggregates all rollout trajectories into a unified state-transition graph and then estimates the distance from each state to the task goal using the global information encoded in the graph. Finally, GraphGPO assigns credit to each edge by estimating a graph-based advantage, based on how much the transition reduces the distance to the task goal. In this way, GraphGPO significantly improves training efficiency and achieves state-of-the-art performance across a range of challenging benchmarks.",
+        "authors": [
+          "Xin Cheng",
+          "Shuo He",
+          "Lang Feng",
+          "HaiYang Xu",
+          "Ming Yan",
+          "Lei Feng",
+          "Bo An"
+        ],
+        "journal_ref": ""
+      },
+      {
+        "id": "http://arxiv.org/abs/2611.27068v1",
+        "title": "Decision Models Are General-Purpose Process Reward Models",
+        "published": "2026-11-20T03:36:18Z",
+        "updated": "2026-11-20T03:36:18Z",
+        "summary": "Reinforcement learning (RL) from verifiable outcomes gives a language agent one reward per episode: every step is credited alike, and nothing about the task is learned when all rollouts fail. The last mile, step-level credit, usually requires step labels, a learned critic, costly LLM judges or hand-written rules. We introduce DM-PRM, which turns a general-purpose decision model -- one answering yes/no questions with probabilities -- into a general-purpose process reward model (PRM), zero-shot: no step labels, no fine-tuning, no critic. DM-PRM asks one question per step and adds the standardised answers to the advantage. It plugs into any policy-gradient method; one model, with one question text per environment, serves household tasks, web shopping and multiple RL methods. With Qwen2.5-1.5B it lifts GRPO by over twenty points on ALFWorld and over ten on WebShop, overtakes GiGPO on ALFWorld and learns in far fewer iterations; it also improves GiGPO and GraphGPO on both benchmarks and reaches the highest success of our comparison, ahead of critic-based PPO and of state-of-the-art GiGPO, HGPO and GraphGPO. Its scores locate useful steps in failed rollouts, and trained agents drop idle actions and explore instead of circling. DM-PRM shows that step credit need not be learned: it can be asked for.",
+        "authors": [
+          "Jiajun Fan",
+          "Qinglong Zheng",
+          "Ziwen Wang",
+          "Bangji Yang",
+          "Neil He",
+          "Ruihan Guo",
+          "Chaoran Cheng",
+          "Ge Liu"
+        ],
+        "journal_ref": ""
+      },
+      {
+        "id": "http://arxiv.org/abs/2610.13755v1",
+        "title": "Matched-Context Group Policy Optimization for LLM Agent Training",
+        "published": "2026-10-09T15:41:37Z",
+        "updated": "2026-10-09T15:41:37Z",
+        "summary": "Training long-horizon language model agents requires assigning credit to intermediate decisions from sparse terminal feedback. Within a finite group of sibling rollouts, useful action comparisons depend on their context, evidence for both alternatives, and how that evidence enters learning. We propose Matched-Context Group Policy Optimization (MCGPO), a procedure for constructing weighted action preferences from already collected trajectories. MCGPO defines comparison contexts with pre-action state summaries and observed rubric progress, annotated by task rules. Two-action support selects among ordered exact and coarse matching rules. Fixed folds separate candidate decisions from the terminal outcomes used to orient their preferences, and support-dependent evidence weights scale an auxiliary pairwise objective alongside shared GraphGPO task learning. MCGPO reuses rollout data and each response's original history, preserving critic-free training. Across six environment-backbone settings with three training seeds each, MCGPO improves mean success over matched GraphGPO: by 0.47-1.46 percentage points on ALFWorld and WebShop with Qwen2.5-1.5B and 7B, and by 3.96 and 5.16 points on WebShop with Qwen3-4B and 8B. The ALFWorld gains build on baseline success above 92%, where remaining headroom is limited. Integrated success improves in three of four Qwen2.5 settings. Three-seed factorial controls support opposite-fold evidence and evidence weighting; joint state-rubric matching achieves the highest mean in all four representation-control settings.",
+        "authors": [
+          "Chenxu Zhang",
+          "Yaorui Shi",
+          "Wenlong Zhang",
+          "Jianchao Tan",
+          "Zihan Wang",
+          "Yiming Cheng"
+        ],
+        "journal_ref": ""
+      },
+      {
+        "id": "http://arxiv.org/abs/2607.16169v4",
+        "title": "When Does Muon Help Agentic Reinforcement Learning?",
+        "published": "2026-07-17T17:49:05Z",
+        "updated": "2026-08-02T14:51:38Z",
+        "summary": "Muon is competitive with AdamW in large-scale pre-training, but its operating regime in reinforcement-learning post-training remains unclear. We map this regime on ALFWorld, a sparse-reward agentic benchmark, using three group-based objectives and Qwen2.5 models from 0.5B to 3B. Under a shared KL and clipping recipe, matched optimizer comparisons and AdamW rate controls trace the usable step-size range. AdamW responds non-monotonically to rate, whereas fan-in Muon remains stable at a more aggressive effective step: at $3 \\times 10^{-5}$ it improves late success over an AdamW $10^{-6}$ baseline after correction across rate-metric tests. Its normalized-AUC effect is directionally positive but less uniform; the heuristic-matched lower-rate effect is less consistent, and tuned AdamW nearly matches high-rate Muon at 3B GraphGPO. High-rate Muon applies $3.53 \\times$ AdamW's hidden-matrix update RMS; a full-budget RMS-matched control removes the late-success gain. Together, these results identify a recipe-level operating regime in which fan-in Muon supports a more aggressive stable effective step under shared KL and clipping: the margin is largest when optimization headroom remains and contracts near saturation, after AdamW tuning, or under magnitude matching. The scale-matched control ties this spectral effect to Muon's scale convention rather than establishing a universal optimizer ranking. Code is available at https://github.com/x66ccff/verl-muon.",
+        "authors": [
+          "Kai Ruan",
+          "Jinghao Lin",
+          "Zihe Huang",
+          "Ziqi Zhou",
+          "Qianshan Wei",
+          "Xuan Wang",
+          "Hao Sun"
+        ],
+        "journal_ref": ""
+      }
+    ]
+  },
+  {
+    "query": "all:GiGPO",
+    "http": 200,
+    "entries": [
+      {
+        "id": "http://arxiv.org/abs/2505.10978v3",
+        "title": "Group-in-Group Policy Optimization for LLM Agent Training",
+        "published": "2025-05-16T08:26:59Z",
+        "updated": "2025-10-28T15:11:36Z",
+        "summary": "Recent advances in group-based reinforcement learning (RL) have driven frontier large language models (LLMs) in single-turn tasks like mathematical reasoning. However, their scalability to multi-turn LLM agent training remains limited. Unlike static tasks, agent-environment interactions unfold over many steps and often yield sparse or delayed rewards, making credit assignment across individual steps significantly more challenging. In this work, we propose Group-in-Group Policy Optimization (GiGPO), a novel RL algorithm that achieves fine-grained credit assignment for LLM agents while preserving the appealing properties of group-based RL: critic-free, low memory, and stable convergence. GiGPO introduces a two-level structure for estimating relative advantage: (i) At the episode-level, GiGPO computes macro relative advantages based on groups of complete trajectories; (ii) At the step-level, GiGPO introduces an anchor state grouping mechanism that retroactively constructs step-level groups by identifying repeated environment states across trajectories. Actions stemming from the same state are grouped together, enabling micro relative advantage estimation. This hierarchical structure effectively captures both global trajectory quality and local step effectiveness without relying on auxiliary models or additional rollouts. We evaluate GiGPO on challenging agent benchmarks, including ALFWorld and WebShop, as well as tool-integrated reasoning on search-augmented QA tasks, using Qwen2.5-1.5B/3B/7B-Instruct. Crucially, GiGPO delivers fine-grained per-step credit signals, achieves performance gains of > 12% on ALFWorld and > 9% on WebShop over GRPO, and obtains superior performance on QA tasks (42.1% on 3B and 47.2% on 7B): all while maintaining the same GPU memory overhead, identical LLM rollout, and incurring little to no additional time cost.",
+        "authors": [
+          "Lang Feng",
+          "Zhenghai Xue",
+          "Tingcong Liu",
+          "Bo An"
+        ],
+        "journal_ref": ""
+      },
+      {
+        "id": "http://arxiv.org/abs/2609.37111v2",
+        "title": "Learning from Viable Failure Prefixes: Milestone Viability Potential Policy Optimization for Long-Horizon LLM Agents",
+        "published": "2026-09-29T09:26:54Z",
+        "updated": "2026-09-30T06:52:56Z",
+        "summary": "Long-horizon LLM agents require reinforcement learning methods that can assign credit to intermediate decisions under sparse and delayed rewards. Existing group-based methods such as GRPO and GiGPO alleviate this issue by comparing rollout returns or repeated anchor states, but they still fail when the compared returns have no variation. We identify this failure mode as zero-credit failure: during early training, many failed rollouts contain useful prefixes, yet existing methods assign them no task-discriminative advantage. To address this issue, we propose Milestone Viability Potential Policy Optimization (MVPO), a potential-routed policy optimization algorithm that learns from viable failure prefixes. MVPO estimates prefix potential over Union-Find viability regions, repairs zero-credit groups with potential-difference advantages, and attenuates the potential branch according to relative performance progress. Experiments with Qwen2.5-1.5B-Instruct show that MVPO outperforms eight strong baselines, including GRPO and GiGPO. Under the same training length, MVPO improves over the GiGPO baseline by +4.4 success points on ALFWorld and +5.3 on WebShop, while adding only 0.16%-0.20% advantage-construction overhead.",
+        "authors": [
+          "Qi Zhou",
+          "Yuanfan Li"
+        ],
+        "journal_ref": ""
+      },
+      {
+        "id": "http://arxiv.org/abs/2611.27068v1",
+        "title": "Decision Models Are General-Purpose Process Reward Models",
+        "published": "2026-11-20T03:36:18Z",
+        "updated": "2026-11-20T03:36:18Z",
+        "summary": "Reinforcement learning (RL) from verifiable outcomes gives a language agent one reward per episode: every step is credited alike, and nothing about the task is learned when all rollouts fail. The last mile, step-level credit, usually requires step labels, a learned critic, costly LLM judges or hand-written rules. We introduce DM-PRM, which turns a general-purpose decision model -- one answering yes/no questions with probabilities -- into a general-purpose process reward model (PRM), zero-shot: no step labels, no fine-tuning, no critic. DM-PRM asks one question per step and adds the standardised answers to the advantage. It plugs into any policy-gradient method; one model, with one question text per environment, serves household tasks, web shopping and multiple RL methods. With Qwen2.5-1.5B it lifts GRPO by over twenty points on ALFWorld and over ten on WebShop, overtakes GiGPO on ALFWorld and learns in far fewer iterations; it also improves GiGPO and GraphGPO on both benchmarks and reaches the highest success of our comparison, ahead of critic-based PPO and of state-of-the-art GiGPO, HGPO and GraphGPO. Its scores locate useful steps in failed rollouts, and trained agents drop idle actions and explore instead of circling. DM-PRM shows that step credit need not be learned: it can be asked for.",
+        "authors": [
+          "Jiajun Fan",
+          "Qinglong Zheng",
+          "Ziwen Wang",
+          "Bangji Yang",
+          "Neil He",
+          "Ruihan Guo",
+          "Chaoran Cheng",
+          "Ge Liu"
+        ],
+        "journal_ref": ""
+      },
+      {
+        "id": "http://arxiv.org/abs/2610.07349v1",
+        "title": "RELACE: retrospective likelihood-based action credit estimation for long-horizon language agents",
+        "published": "2026-10-05T20:19:04Z",
+        "updated": "2026-10-05T20:19:04Z",
+        "summary": "Group Relative Policy Optimization (GRPO) avoids a separate critic by estimating advantages from rollout groups. For multi-turn agents, however, trajectory-level supervision provides coarse, noisy credit: terminal rewards do not locate errors and can penalize useful actions alongside mistakes. Group-in-Group Policy Optimization (GiGPO) and subsequent methods refine supervision through state-conditioned comparisons, but their credit estimates remain sensitive to downstream decisions and outcomes. We introduce RELACE, Retrospective Likelihood-based Action, a critic-free framework that integrates retrospective action assessment with state-conditioned advantage estimation. RELACE evaluates executed actions through teacher-forced likelihood scoring under both their original contexts and outcome-augmented contexts. Comparing these likelihoods yields a trajectory-normalized retrospective factor that captures outcome-dependent changes in action plausibility, rather than hindsight plausibility alone. We use this factor to reweight discounted task returns and construct local advantages by comparing weighted returns among actions from equivalent states within a task. This couples retrospective relevance with observed reward, producing fine-grained credit that complements trajectory-level GRPO supervision. Temporal smoothing and success-protecting masking further stabilize the local signal. RELACE requires neither auxiliary value nor reward models nor additional autoregressive rollouts for credit estimation. Experiments on ALFWorld and WebShop with Qwen2.5-1.5B-Instruct and Qwen2.5-7B-Instruct demonstrate substantial improvements over GRPO, GiGPO, and HCAPO. With the 1.5B model, RELACE achieves $96.35\\%$ success on ALFWorld and $79.43\\%$ on WebShop, surpassing GiGPO by $5.47$ and $5.60$ percentage points, respectively.",
+        "authors": [
+          "Sayak Chakrabarti",
+          "Sathish Reddy Indurthi"
+        ],
+        "journal_ref": ""
+      },
+      {
+        "id": "http://arxiv.org/abs/2606.25556v1",
+        "title": "BiPACE: Bisimulation-Guided Policy Optimization with Action Counterfactual Estimation for LLM Agents",
+        "published": "2026-06-24T08:32:42Z",
+        "updated": "2026-06-24T08:32:42Z",
+        "summary": "Stepwise group-based RL is an attractive way to train long-horizon LLM agents without a learned critic: it reuses multiple sampled rollouts to estimate local advantages. Its weakness is less visible but more fundamental: every group-relative estimator assumes that the steps it compares are equivalent for credit assignment. We show that current agentic variants violate this assumption through a state-action credit mismatch. The observation-hash partition is overly fine on the state side, creating singleton groups with zero step-level signal, while a single within-group mean is too coarse on the action side, mixing state-value estimation with action-specific credit. We introduce BiPACE (Bisimulation-Guided Policy Optimization with Action Counterfactual Estimation), a drop-in advantage estimator that fixes both sides without adding a critic, auxiliary loss, or extra rollouts. BiGPO clusters steps by cosine distance in the actor's own hidden-state geometry, an empirical policy-induced proxy for bisimulation that substantially lowers the singleton rate left by observation hashing. PACE then recenters returns within each behavioral cluster using action-conditioned peer baselines; its Q-style instance estimates a local Q(s,a)-V(s) nonparametrically. On ALFWorld/Qwen2.5-7B, BiPACE_Q raises overall validation success from GiGPO's 90.8 to $97.1\\pm0.9$ over three seeds, and crosses the 95% threshold on every seed, which GiGPO never does within the same budget. On Qwen2.5-1.5B it reaches $93.5\\pm1.2$ versus GiGPO's 86.7, and on WebShop and TextCraft it improves over GRPO and GiGPO at both model scales. The measured BiPACE-specific overhead is 11.3% of a single training-step wall time. Yet it changes the estimator's comparison unit from surface identity to approximate behavioral equivalence plus action-side counterfactuals. The code is available at https://github.com/TianxiangZhao/BiPACE.",
+        "authors": [
+          "Hanyang Wang",
+          "Weijieying Ren",
+          "Yuxiang Zhang",
+          "Ding Cao",
+          "Zhizhao Zeng",
+          "Ke Zeng",
+          "Tianxiang Zhao"
+        ],
+        "journal_ref": ""
+      },
+      {
+        "id": "http://arxiv.org/abs/2606.05885v1",
+        "title": "When Denser Credit Is Not Enough: Evidence-Calibrated Policy Optimization for Long-Horizon LLM Agent Training",
+        "published": "2026-06-04T08:54:09Z",
+        "updated": "2026-06-04T08:54:09Z",
+        "summary": "Long-horizon LLM agents require reinforcement learning methods that can assign credit to intermediate decisions under sparse and delayed rewards. Recent group-based methods such as GiGPO improve over GRPO by constructing step-level advantages at repeated anchor states. However, we show that such dense credit can be statistically unreliable: under limited rollouts, rare but lucky actions may receive overly large advantages, producing divergent anchor bias and late-stage training oscillation. We propose Evidence-Calibrated Policy Optimization (ECPO), a critic-free policy optimization algorithm that calibrates step-level credit before policy updates. ECPO combines Evidence-Calibrated Action Advantage, which groups rollouts by canonical actions and shrinks low-count estimates, with Variance-Gated Credit Weighting, which suppresses anchor states dominated by within-action noise. Experiments on ALFWorld and WebShop with Qwen2.5-1.5B/7B show that ECPO consistently outperforms strong baselines, improving GiGPO by +5.2/+7.3 success points on ALFWorld/WebShop with Qwen2.5-1.5B while adding only 0.1% additional advantage-computation overhead.",
+        "authors": [
+          "Yuanfan Li",
+          "Qi Zhou",
+          "Wenjing Duan",
+          "Lu Chen"
+        ],
+        "journal_ref": ""
+      }
+    ]
+  },
+  {
+    "query": "id:2602.05863",
+    "http": 200,
+    "entries": [
+      {
+        "id": "http://arxiv.org/abs/2602.05863v4",
+        "title": "Constrained Group Relative Policy Optimization",
+        "published": "2026-02-05T16:44:23Z",
+        "updated": "2026-09-02T16:10:42Z",
+        "summary": "Group Relative Policy Optimization (GRPO) remains the dominant critic-free approach for fine-tuning LLMs and VLMs, but its compatibility with constrained policy optimization (e.g. for safety-critical domains) has not been carefully examined. In this work, we introduce Constrained GRPO, a Lagrangian-based extension of GRPO for constrained policy optimization. We show that the standard practice of scalarizing rewards before normalization introduces a critical Lagrangian-specific failure mode: GRPO's within-group normalization makes constrained optimization highly sensitive to how multi-component learning signals are aggregated. We show that scalarizing rewards before normalization introduces shared-denominator coupling, so that changing one multiplier alters not only the emphasis on its corresponding constraint, but also the relative weighting of the reward and other constraints. We address this with a simple but crucial modification: scalarizing standardized advantages rather than rewards. This yields a better-conditioned update by addressing the coupling induced by reward scalarization, resulting in better-behaved multiplier dynamics and more stable constraint enforcement in practice. Empirically, across a controlled gridworld, a real-world autonomous driving benchmark, and a mathematical reasoning task, Constrained GRPO consistently achieves better adherence to specified constraints while maintaining or improving task performance.",
+        "authors": [
+          "Roger Girgis",
+          "Rodrigue de Schaetzen",
+          "Luke Rowe",
+          "Azalée Robitaille",
+          "Christopher Pal",
+          "Liam Paull"
+        ],
+        "journal_ref": ""
+      }
+    ]
+  },
+  {
+    "query": "all:\"Group in Group Policy Optimization\"",
+    "http": 200,
+    "entries": [
+      {
+        "id": "http://arxiv.org/abs/2505.10978v3",
+        "title": "Group-in-Group Policy Optimization for LLM Agent Training",
+        "published": "2025-05-16T08:26:59Z",
+        "updated": "2025-10-28T15:11:36Z",
+        "summary": "Recent advances in group-based reinforcement learning (RL) have driven frontier large language models (LLMs) in single-turn tasks like mathematical reasoning. However, their scalability to multi-turn LLM agent training remains limited. Unlike static tasks, agent-environment interactions unfold over many steps and often yield sparse or delayed rewards, making credit assignment across individual steps significantly more challenging. In this work, we propose Group-in-Group Policy Optimization (GiGPO), a novel RL algorithm that achieves fine-grained credit assignment for LLM agents while preserving the appealing properties of group-based RL: critic-free, low memory, and stable convergence. GiGPO introduces a two-level structure for estimating relative advantage: (i) At the episode-level, GiGPO computes macro relative advantages based on groups of complete trajectories; (ii) At the step-level, GiGPO introduces an anchor state grouping mechanism that retroactively constructs step-level groups by identifying repeated environment states across trajectories. Actions stemming from the same state are grouped together, enabling micro relative advantage estimation. This hierarchical structure effectively captures both global trajectory quality and local step effectiveness without relying on auxiliary models or additional rollouts. We evaluate GiGPO on challenging agent benchmarks, including ALFWorld and WebShop, as well as tool-integrated reasoning on search-augmented QA tasks, using Qwen2.5-1.5B/3B/7B-Instruct. Crucially, GiGPO delivers fine-grained per-step credit signals, achieves performance gains of > 12% on ALFWorld and > 9% on WebShop over GRPO, and obtains superior performance on QA tasks (42.1% on 3B and 47.2% on 7B): all while maintaining the same GPU memory overhead, identical LLM rollout, and incurring little to no additional time cost.",
+        "authors": [
+          "Lang Feng",
+          "Zhenghai Xue",
+          "Tingcong Liu",
+          "Bo An"
+        ],
+        "journal_ref": ""
+      },
+      {
+        "id": "http://arxiv.org/abs/2606.12830v2",
+        "title": "Perceive, Interact, Reason: Building Tool-Augmented Visual Agents for Spatial Reasoning",
+        "published": "2026-06-11T02:54:07Z",
+        "updated": "2026-10-22T14:28:02Z",
+        "summary": "While recent vision-language models (VLMs) demonstrate strong multimodal understanding, they remain limited in spatial reasoning tasks that require active evidence acquisition and multi-step visual interaction. This limitation suggests that relying solely on implicit visual representations from vision encoders is insufficient for recovering fine-grained spatial evidence. We introduce PERception-Interaction-reason Agent (PERIA), a tool-augmented visual agent for spatial reasoning tasks across map reasoning, visual probing, and vision reconstruction. PERIA uses two lightweight tool families: vision perception tools for exposing textual, symbolic, and spatial evidence, and vision interaction tools for manipulating visual context, tracing paths, and verifying spatial relations. To train PERIA, we develop a unified recipe that combines supervised tool-use trajectory synthesis, composite rewards, and Observation-Relaxed Group-in-Group Policy Optimization (OR-GIGPO) for effective multi-tool behavior. Experiments on 13 benchmarks from 8 datasets show that PERIA-8B improves over the Qwen3-8B backbone by 10.0 percentage points on in-distribution benchmarks and 4.4 percentage points on out-of-distribution benchmarks, while outperforming previous state-of-the-art baselines of similar size by 6.9--14.8 percentage points. It also achieves performance comparable to much larger models such as Qwen3-VL-235B-A22B-Thinking and GPT-5, demonstrating the effectiveness of PERIA in enhancing spatial reasoning capabilities.",
+        "authors": [
+          "Changye Li",
+          "Meng Lu",
+          "Yi Wu",
+          "Ligeng Zhu"
+        ],
+        "journal_ref": ""
+      },
+      {
+        "id": "http://arxiv.org/abs/2608.14945v1",
+        "title": "Trust Is Not Enough: Influence Calibration for On-Policy Self-Distillation in Agentic RL",
+        "published": "2026-08-14T23:56:38Z",
+        "updated": "2026-08-14T23:56:38Z",
+        "summary": "On-policy self-distillation (OPSD) gives language agents dense token-level supervision from a privileged self-teacher on the policy's own trajectories. Existing methods allocate this supervision mainly by teacher trust, but trust does not reveal whether emphasizing a token supports the current policy objective. We call this the trust-utility mismatch and introduce Influence Calibration for Self-Distillation (ICSD). For each supervised token, ICSD measures the first-order response of its importance-weighted RL surrogate contribution to a teacher-directed output perturbation. Batch-adaptive calibration converts this non-stationary signal into a bounded allocation weight while preserving the original auxiliary-loss mass within each action turn. These detached weights affect only the distillation loss and require no additional model pass. Across ALFWorld, WebShop, and Search-QA, ICSD improves all matched aggregate metrics over trust-only allocation under Group Relative Policy Optimization (GRPO) and Group-in-Group Policy Optimization (GiGPO), across two model families spanning 1.5B to 7B. At 7B, it reaches 96.1% ALFWorld success and a WebShop score of 93.1. Frozen-batch analyses show that ICSD reduces teacher-supported mass assigned to objective-opposed tokens from 60.1% to 37.8% and raises cosine compatibility with the RL gradient by 0.192. A companion repository is avail- able at https://github.com/lanqz7766/Influence-Calibration-for-On-Policy-Self-Distillation-in-Agentic-RL.",
+        "authors": [
+          "Qizhen Lan",
+          "Xi Xiao",
+          "Xiangchen Guan",
+          "Mengchen Fan",
+          "Moule Lin",
+          "Jung Im Choi",
+          "Lijing Zhu"
+        ],
+        "journal_ref": ""
+      },
+      {
+        "id": "http://arxiv.org/abs/2610.07349v1",
+        "title": "RELACE: retrospective likelihood-based action credit estimation for long-horizon language agents",
+        "published": "2026-10-05T20:19:04Z",
+        "updated": "2026-10-05T20:19:04Z",
+        "summary": "Group Relative Policy Optimization (GRPO) avoids a separate critic by estimating advantages from rollout groups. For multi-turn agents, however, trajectory-level supervision provides coarse, noisy credit: terminal rewards do not locate errors and can penalize useful actions alongside mistakes. Group-in-Group Policy Optimization (GiGPO) and subsequent methods refine supervision through state-conditioned comparisons, but their credit estimates remain sensitive to downstream decisions and outcomes. We introduce RELACE, Retrospective Likelihood-based Action, a critic-free framework that integrates retrospective action assessment with state-conditioned advantage estimation. RELACE evaluates executed actions through teacher-forced likelihood scoring under both their original contexts and outcome-augmented contexts. Comparing these likelihoods yields a trajectory-normalized retrospective factor that captures outcome-dependent changes in action plausibility, rather than hindsight plausibility alone. We use this factor to reweight discounted task returns and construct local advantages by comparing weighted returns among actions from equivalent states within a task. This couples retrospective relevance with observed reward, producing fine-grained credit that complements trajectory-level GRPO supervision. Temporal smoothing and success-protecting masking further stabilize the local signal. RELACE requires neither auxiliary value nor reward models nor additional autoregressive rollouts for credit estimation. Experiments on ALFWorld and WebShop with Qwen2.5-1.5B-Instruct and Qwen2.5-7B-Instruct demonstrate substantial improvements over GRPO, GiGPO, and HCAPO. With the 1.5B model, RELACE achieves $96.35\\%$ success on ALFWorld and $79.43\\%$ on WebShop, surpassing GiGPO by $5.47$ and $5.60$ percentage points, respectively.",
+        "authors": [
+          "Sayak Chakrabarti",
+          "Sathish Reddy Indurthi"
+        ],
+        "journal_ref": ""
+      }
+    ]
+  },
+  {
+    "query": "all:\"GDPO\"",
+    "http": 200,
+    "entries": [
+      {
+        "id": "http://arxiv.org/abs/2603.16769v1",
+        "title": "GDPO-SR: Group Direct Preference Optimization for One-Step Generative Image Super-Resolution",
+        "published": "2026-03-16T15:24:39Z",
+        "updated": "2026-03-16T15:24:39Z",
+        "summary": "Recently, reinforcement learning (RL) has been employed for improving generative image super-resolution (ISR) performance. However, the current efforts are focused on multi-step generative ISR, while one-step generative ISR remains underexplored due to its limited stochasticity. In addition, RL methods such as Direct Preference Optimization (DPO) require the generation of positive and negative sample pairs offline, leading to a limited number of samples, while Group Relative Policy Optimization (GRPO) only calculates the likelihood of the entire image, ignoring local details that are crucial for ISR. In this paper, we propose Group Direct Preference Optimization (GDPO), a novel approach to integrate RL into one-step generative ISR model training. First, we introduce a noise-aware one-step diffusion model that can generate diverse ISR outputs. To prevent performance degradation caused by noise injection, we introduce an unequal-timestep strategy to decouple the timestep of noise addition from that of diffusion. We then present the GDPO strategy, which integrates the principle of GRPO into DPO, to calculate the group-relative advantage of each online generated sample for model optimization. Meanwhile, an attribute-aware reward function is designed to dynamically evaluate the score of each sample based on its statistics of smooth and texture areas. Experiments demonstrate the effectiveness of GDPO in enhancing the performance of one-step generative ISR models. Code: https://github.com/Joyies/GDPO.",
+        "authors": [
+          "Qiaosi Yi",
+          "Shuai Li",
+          "Rongyuan Wu",
+          "Lingchen Sun",
+          "Zhengqiang Zhang",
+          "Lei Zhang"
+        ],
+        "journal_ref": ""
+      },
+      {
+        "id": "http://arxiv.org/abs/2601.05242v1",
+        "title": "GDPO: Group reward-Decoupled Normalization Policy Optimization for Multi-reward RL Optimization",
+        "published": "2026-01-08T18:59:24Z",
+        "updated": "2026-01-08T18:59:24Z",
+        "summary": "As language models become increasingly capable, users expect them to provide not only accurate responses but also behaviors aligned with diverse human preferences across a variety of scenarios. To achieve this, Reinforcement learning (RL) pipelines have begun incorporating multiple rewards, each capturing a distinct preference, to guide models toward these desired behaviors. However, recent work has defaulted to apply Group Relative Policy Optimization (GRPO) under multi-reward setting without examining its suitability. In this paper, we demonstrate that directly applying GRPO to normalize distinct rollout reward combinations causes them to collapse into identical advantage values, reducing the resolution of the training signal and resulting in suboptimal convergence and, in some cases, early training failure. We then introduce Group reward-Decoupled Normalization Policy Optimization (GDPO), a new policy optimization method to resolve these issues by decoupling the normalization of individual rewards, more faithfully preserving their relative differences and enabling more accurate multi-reward optimization, along with substantially improved training stability. We compare GDPO with GRPO across three tasks: tool calling, math reasoning, and coding reasoning, evaluating both correctness metrics (accuracy, bug ratio) and constraint adherence metrics (format, length). Across all settings, GDPO consistently outperforms GRPO, demonstrating its effectiveness and generalizability for multi-reward reinforcement learning optimization.",
+        "authors": [
+          "Shih-Yang Liu",
+          "Xin Dong",
+          "Ximing Lu",
+          "Shizhe Diao",
+          "Peter Belcak",
+          "Mingjie Liu",
+          "Min-Hung Chen",
+          "Hongxu Yin",
+          "Yu-Chiang Frank Wang",
+          "Kwang-Ting Cheng",
+          "Yejin Choi",
+          "Jan Kautz",
+          "Pavlo Molchanov"
+        ],
+        "journal_ref": ""
+      },
+      {
+        "id": "http://arxiv.org/abs/2410.15096v1",
+        "title": "GDPO: Learning to Directly Align Language Models with Diversity Using GFlowNets",
+        "published": "2024-10-19T13:07:52Z",
+        "updated": "2024-10-19T13:07:52Z",
+        "summary": "A critical component of the current generation of language models is preference alignment, which aims to precisely control the model's behavior to meet human needs and values. The most notable among such methods is Reinforcement Learning with Human Feedback (RLHF) and its offline variant Direct Preference Optimization (DPO), both of which seek to maximize a reward model based on human preferences. In particular, DPO derives reward signals directly from the offline preference data, but in doing so overfits the reward signals and generates suboptimal responses that may contain human biases in the dataset. In this work, we propose a practical application of a diversity-seeking RL algorithm called GFlowNet-DPO (GDPO) in an offline preference alignment setting to curtail such challenges. Empirical results show GDPO can generate far more diverse responses than the baseline methods that are still relatively aligned with human values in dialog generation and summarization tasks.",
+        "authors": [
+          "Oh Joon Kwon",
+          "Daiki E. Matsunaga",
+          "Kee-Eung Kim"
+        ],
+        "journal_ref": "EMNLP 2024"
+      },
+      {
+        "id": "http://arxiv.org/abs/2603.25020v1",
+        "title": "GDPO-Listener: Expressive Interactive Head Generation via Auto-Regressive Flow Matching and Group reward-Decoupled Policy Optimization",
+        "published": "2026-03-26T04:36:27Z",
+        "updated": "2026-03-26T04:36:27Z",
+        "summary": "Generating realistic 3D head motion for dyadic interactions is a significant challenge in virtual human synthesis. While recent methods achieve impressive results with speaking heads, they frequently suffer from the `Regression-to-the-Mean' problem in listener motions, collapsing into static faces, and lack the parameter space for complex nonverbal motions. In this paper, we propose GDPO-Listener, a novel framework that achieves highly expressive speaking and listening motion generation. First, we introduce an Auto-Regressive Flow Matching architecture enabling stable supervised learning. Second, to overcome kinematic stillness, we apply the Group reward-Decoupled Policy Optimization (GDPO). By isolating reward normalization across distinct FLAME parameter groups, GDPO explicitly incentivizes high variance expressive generations. Finally, we enable explicit semantic text control for customizable responses. Extensive evaluations across the Seamless Interaction and DualTalk datasets demonstrate superior performance compared to existing baselines on long-term kinematic variance, visual expressivity and semantic controllability.",
+        "authors": [
+          "Zhangyu Jin",
+          "Maksim Siniukov",
+          "Deuksin Kwon",
+          "Ashutosh Chaubey",
+          "Mohammad Soleymani"
+        ],
+        "journal_ref": ""
+      },
+      {
+        "id": "http://arxiv.org/abs/2402.16302v2",
+        "title": "Graph Diffusion Policy Optimization",
+        "published": "2024-02-26T04:58:42Z",
+        "updated": "2024-10-25T15:59:35Z",
+        "summary": "Recent research has made significant progress in optimizing diffusion models for downstream objectives, which is an important pursuit in fields such as graph generation for drug design. However, directly applying these models to graph presents challenges, resulting in suboptimal performance. This paper introduces graph diffusion policy optimization (GDPO), a novel approach to optimize graph diffusion models for arbitrary (e.g., non-differentiable) objectives using reinforcement learning. GDPO is based on an eager policy gradient tailored for graph diffusion models, developed through meticulous analysis and promising improved performance. Experimental results show that GDPO achieves state-of-the-art performance in various graph generation tasks with complex and diverse objectives. Code is available at https://github.com/sail-sg/GDPO.",
+        "authors": [
+          "Yijing Liu",
+          "Chao Du",
+          "Tianyu Pang",
+          "Chongxuan Li",
+          "Min Lin",
+          "Wei Chen"
+        ],
+        "journal_ref": ""
+      },
+      {
+        "id": "http://arxiv.org/abs/2412.20299v2",
+        "title": "No Preference Left Behind: Group Distributional Preference Optimization",
+        "published": "2024-12-28T23:30:47Z",
+        "updated": "2025-05-13T03:06:47Z",
+        "summary": "Preferences within a group of people are not uniform but follow a distribution. While existing alignment methods like Direct Preference Optimization (DPO) attempt to steer models to reflect human preferences, they struggle to capture the distributional pluralistic preferences within a group. These methods often skew toward dominant preferences, overlooking the diversity of opinions, especially when conflicting preferences arise. To address this issue, we propose Group Distributional Preference Optimization (GDPO), a novel framework that aligns language models with the distribution of preferences within a group by incorporating the concept of beliefs that shape individual preferences. GDPO calibrates a language model using statistical estimation of the group's belief distribution and aligns the model with belief-conditioned preferences, offering a more inclusive alignment framework than traditional methods. In experiments using both synthetic controllable opinion generation and real-world movie review datasets, we show that DPO fails to align with the targeted belief distributions, while GDPO consistently reduces this alignment gap during training. Moreover, our evaluation metrics demonstrate that GDPO outperforms existing approaches in aligning with group distributional preferences, marking a significant advance in pluralistic alignment.",
+        "authors": [
+          "Binwei Yao",
+          "Zefan Cai",
+          "Yun-Shiuan Chuang",
+          "Shanglin Yang",
+          "Ming Jiang",
+          "Diyi Yang",
+          "Junjie Hu"
+        ],
+        "journal_ref": ""
+      }
+    ]
+  }
+]

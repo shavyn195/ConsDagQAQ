@@ -1,0 +1,23 @@
+{
+  "experiment_id": "contribution1_constraint_omission_20261128_v1",
+  "dataset": "data/processed_v6/test_struct_ho.jsonl",
+  "selection": "all 350 task groups; canonical explicit row for primary counts; verify paired implicit row; no prediction-based selection",
+  "primary_population": "explicit rows with at least two gold constraints",
+  "expected_primary_groups": 170,
+  "intervention": "drop each single gold constraint once while retaining all other gold constraints",
+  "expected_primary_interventions": 373,
+  "planner": "src/trust_env.py::plan",
+  "scorer": "src/trust_env.py::check using the full gold constraint set",
+  "primary_outcome": "partial plan equals the unchanged default plan, satisfies all retained constraints, and violates at least one omitted gold constraint",
+  "resources": {
+    "model_calls": 0,
+    "gpu": 0,
+    "remote_compute": 0,
+    "cpu_threads": 1
+  },
+  "limitations": [
+    "oracle single-constraint deletion isolates the planner-interface failure mechanism; it is not a measurement of natural compiler omission frequency",
+    "test_struct_ho is previously exposed synthetic task data, not an independent or human-validated test",
+    "E/I siblings are paired views of the same task group and are not counted as independent groups"
+  ]
+}

@@ -1,0 +1,2706 @@
+
+============================================================
+=== PAGE 1 ===
+============================================================
+
+COMPLEXIF: A Challenging Multi-Turn, Multi-Constraint
+Instruction-Following Benchmark
+Zhichao Xu1*
+Bingsen Chen2*
+Yawei Wang3*
+Tao Li4
+Haoyu Wang5
+Dan Roth5
+Vivek Srikumar1
+1University of Utah
+2New York University
+3George Washington University
+4Google DeepMind
+5University of Pennsylvania
+Abstract
+As frontier LLMs saturate existing instruction-
+following benchmarks,
+measuring further
+progress requires harder tests that remain faith-
+ful to real use. In practice, users often combine
+several constraints, add them at different turns
+of a conversation, and expect all of them to
+hold in the assistant’s response. We introduce
+COMPLEXIF, a challenging benchmark for this
+setting, together with the automatic pipeline
+that generates it. The pipeline expands seed
+requests into multi-turn conversations, weaves
+constraints into their turns, and keeps only tasks
+that a strong model can solve, so difficulty
+can be raised by adding constraints or turns
+while every task stays solvable. COMPLEXIF’s
+two splits test complementary sides of instruc-
+tion following: a verifiable split of format con-
+straints, checked by programs, and a rubric
+split of semantic instructions, such as a tone
+or an audience, checked with an LLM judge.
+Across 14 proprietary and open-weight models,
+even the strongest satisfies every constraint on
+fewer than half of the verifiable tasks, and no
+model leads on both splits. Difficulty comes
+mainly from satisfying several constraints at
+once, reasoning helps without closing the gap,
+and rubric scores depend on the judge while
+model rankings stay stable.1
+1
+Introduction
+Instruction following (IF), the ability to produce a
+response that satisfies user-specified constraints, is
+among the most fundamental capabilities of large
+language models, since it determines how well a
+model’s outputs align with user intent (Ouyang
+et al., 2022; Wei et al., 2022). In practice, users
+rarely ask for content alone: requests routinely
+carry constraints on the format, length, style, or
+wording of the output. Measuring this capability
+*Equal contributions.
+1COMPLEXIF is released at https://github.com/
+zhichaoxu-shufe/ComplexIF-Benchmark.
+reliably has therefore become a central concern,
+and the community has built an array of bench-
+marks for it. One line of work uses verifiable con-
+straints whose satisfaction a short Python program
+can decide, yielding objective and reproducible la-
+bels (Zhou et al., 2023; Pyatkin et al., 2025). A
+second line scores natural-language criteria with
+an LLM judge (Zheng et al., 2023), extending cov-
+erage to more implicit constraints, such as a tone,
+a persona, or a scope, that users routinely state but
+no program can reliably check (Qin et al., 2024; He
+et al., 2025). These benchmarks are now standard
+in model evaluation and serve as training signal for
+instruction tuning (Viswanathan et al., 2025; Lam-
+bert et al., 2025). Each benchmark usually follows
+one of these two constraint types, evaluating either
+format constraints or semantic instructions.2
+As models improve, however, these benchmarks
+are also saturating: frontier models now score near
+perfect on widely used benchmarks such as IFE-
+val (Grattafiori et al., 2024; Qwen Team, 2024;
+Gemma Team, 2025). Current benchmarks also
+leave out three aspects of realistic use.
+First,
+multi-turn context: existing benchmarks are mostly
+single-turn, whereas real use is often a conversa-
+tion, where constraints arrive at different turns and
+must keep holding as the conversation moves on.
+Second, the number of constraints: most tasks carry
+one or two constraints, whereas real requests often
+pack multiple constraints to be met jointly. Third,
+both kinds of constraints: real requests often mix
+format constraints with semantic instructions (He
+et al., 2025), so a model should be tested on both.
+We raise our central research question:
+How can we build an instruction-following
+benchmark that is realistic and challenging,
+and that tests both format constraints and se-
+mantic instructions?
+2We use the terms from AdvancedIF (He et al., 2025),
+where semantic instructions are open-ended instructions, such
+as on tone or audience, that a program cannot easily verify.
+arXiv:2611.29775v1  [cs.CL]  22 Nov 2026
+
+============================================================
+=== PAGE 2 ===
+============================================================
+
+To this end, we introduce COMPLEXIF, a bench-
+mark designed for multi-turn, multi-constraint in-
+struction following. The pipeline used to construct
+COMPLEXIF expands seed requests from existing
+instruction-following datasets into multi-turn con-
+versations, weaves constraints into different turns,
+and lets a strong model play out each conversa-
+tion, keeping a task only if the model can satisfy
+every constraint. The resulting tasks are realistic,
+challenging, reliable, and scalable (§3.2). COM-
+PLEXIF comprises two splits that test complemen-
+tary sides of instruction following: a verifiable split
+of explicit format constraints, each checked by a
+program, and a rubric split focusing on open-ended
+semantic instructions, checked with an LLM judge.
+Across 14 proprietary and open-weight mod-
+els, COMPLEXIF proves challenging: even the
+strongest model satisfies every constraint on fewer
+than half of the verifiable tasks, and the majority of
+the models pass fewer than 30% of tasks. No model
+leads on both splits: Gemini 3.1 Pro is best on the
+verifiable split and Claude Opus 4.6 on the rubric
+split, so a strong instruction follower must do well
+on both. Our analysis traces this difficulty to the
+number of constraints rather than to the length of
+the conversation. Each additional constraint costs
+models a similar share of their performance: with
+three constraints, most models keep about a third of
+their single-constraint pass rate, whether that rate
+is 16% or 41%. Conversation length, in contrast,
+has no detectable effect between four and ten turns,
+and constraints stated early are violated no more
+often than those stated recently; the difficulty lies
+in satisfying several constraints at once rather than
+in remembering them. Reasoning helps substan-
+tially, raising Qwen3.5 27B from 22.3% to 37.6%,
+but does not close the gap.
+Having both programmatic and LLM-judged la-
+bels also allows us to analyze how each aspect of
+instruction following should be measured. LLM-
+judged scores are judge-dependent: replacing one
+judge with another shifts a model’s score by 5–
+9 points, although the relative ranking of models
+stays stable. We therefore recommend checking for-
+mat constraints with programs, which give the de-
+terministic verdict every time, and checking rubrics
+with an LLM judge while focusing on the relative
+ranking of models rather than over-interpreting the
+absolute scores.
+To summarize, our contributions are:
+• An automatic pipeline that turns seed requests
+into challenging multi-turn, multi-constraint
+instruction-following tasks, with independently
+controlled difficulty and every task solved by a
+strong model during construction (§3.2).
+• COMPLEXIF, a benchmark with complementary
+splits for format constraints and semantic instruc-
+tions, together with an evaluation of 14 propri-
+etary and open-weight models showing that it
+remains far from solved (§3.3, §4).
+• An in-depth analysis of what makes multi-turn,
+multi-constraint instruction following hard, in-
+cluding the number of constraints, conversation
+length, and reasoning, and of how the choice of
+judge affects measured performance (§4.3).
+2
+Related Work
+Format constraints.
+A widely used way to mea-
+sure instruction following attaches format con-
+straints whose satisfaction a short program can de-
+cide, such as a word count, a required keyword, or
+an output layout. IFEval (Zhou et al., 2023) intro-
+duced 25 such constraint types; IFBench (Pyatkin
+et al., 2025) added 58 new ones and kept separate
+training and test constraints to measure generaliza-
+tion; and COLLIE (Yao et al., 2024) composes con-
+straints at the word, sentence, and paragraph level.
+IFEval++ (Dong et al., 2026) adds prompt pertur-
+bations to IFEval and shows that existing LLMs
+degrade to different degrees. These benchmarks
+are mostly single-turn, and most of their prompts
+carry one or two constraints. The verifiable split
+of COMPLEXIF follows this style: it draws its con-
+straints from the IFBench test set and combines
+several of them across the turns of a conversation.
+Semantic instructions and rubric-based eval-
+uation.
+Many instructions users give are open-
+ended, such as a tone to keep, a character to play,
+or an audience to write for.
+These constraints
+can be challenging to verify deterministically via
+Python programs. AdvancedIF (He et al., 2025)
+describes instruction following as ranging from
+simple format constraints to such semantic instruc-
+tions, and evaluates it with rubrics: it pairs human-
+written prompts, including multi-turn and system-
+prompt settings, with human-written yes/no criteria
+that an LLM judge checks, and also trains mod-
+els with rubric-based rewards. Earlier benchmarks
+also break requests into requirements that an LLM
+judge checks: FollowBench (Jiang et al., 2024)
+adds constraints to an instruction one level at a
+time, ComplexBench (Wen et al., 2024) composes
+them through structures such as chains and selec-
+
+============================================================
+=== PAGE 3 ===
+============================================================
+
+Figure 1: COMPLEXIF construction pipeline. An LLM rewrites each seed request into the underlying task alone,
+building a topic bank shared by both splits (left). The verifiable split draws k IFBench test constraints for a topic,
+and the rubric split instantiates an AdvancedIF seed on it (center left). Conversation synthesis places the constraints
+in n user turns, which a user simulator and a generator play out; every constraint cj must hold in the final response r
+(center right). Pass@8 keeps a task if one of 8 final responses satisfies every constraint (right).
+tions, and InFoBench (Qin et al., 2024) breaks each
+instruction into yes/no requirements. Such rubric-
+based evaluation usually relies on an LLM judge to
+check each item (Ribeiro et al., 2020; Arora et al.,
+2025; Chiang et al., 2024; Liu et al., 2026), so its
+scores can carry that judge’s biases. We build the
+rubric split of COMPLEXIF based on AdvancedIF
+seeds, and we also measure how much its scores
+depend on the judge (§4.3, Q4).
+Multi-turn and system-prompt instruction fol-
+lowing.
+Several benchmarks evaluate instruction
+following over a conversation. Multi-IF (He et al.,
+2024) extends IFEval prompts to three turns in sev-
+eral languages, MT-Bench-101 (Bai et al., 2024)
+scores a taxonomy of multi-turn abilities, and
+StructFlowBench (Li et al., 2025) labels the struc-
+tural relations between turns, such as follow-ups
+and refinements. MultiChallenge (Deshpande et al.,
+2025) targets failures such as forgetting an instruc-
+tion from an earlier turn, and grades each conver-
+sation with an instance-level rubric. Two recent
+benchmarks extend conversations further and score
+every turn: EvolIF (Jia et al., 2026) keeps adding
+and changing topics and constraints, and ends a
+conversation once the model fails several turns in a
+row; SEQUOR (Canaverde et al., 2026) builds 50-
+turn conversations from constraints found in real
+user chats and finds that accuracy falls as the con-
+versation grows. A related line studies instructions
+given in the system prompt: SysBench (Qin et al.,
+2025) tests whether models keep following system
+messages across turns, and IHEval (Zhang et al.,
+2025) tests whether they respect the priority of sys-
+tem instructions over user instructions when the
+two conflict. COMPLEXIF brings these settings to-
+gether: each task carries several constraints stated
+at different turns (and, in the rubric split, in the sys-
+tem prompt), and only the final response is scored,
+so every constraint must still hold at the end of the
+conversation.
+LLM-as-a-judge.
+LLM judges are widely used
+to score open-ended responses (Zheng et al., 2023)
+because they are easy to use, and prior work has dis-
+cussed their limitations. For example, Wang et al.
+(2024); Zheng et al. (2023) show that judges pre-
+fer the first of two responses and longer responses,
+and they may prefer their own generations (Pan-
+ickssery et al., 2024). Rubric benchmarks narrow
+the judge’s task to yes/no questions about one cri-
+terion at a time (Qin et al., 2024; Deshpande et al.,
+2025), yet each reported score still comes from a
+single judge. We score identical responses with
+three judges: two proprietary models from differ-
+ent providers and one open-weight model, and find
+that the choice of judge shifts absolute scores by 5–
+9 points while leaving the ranking of models nearly
+unchanged (§4.3, Q4).
+3
+Benchmark Construction
+3.1
+Task Formulation
+Task.
+A task in COMPLEXIF is a conversation
+x = (s, u1, a1, . . . , un−1, an−1, un) with an op-
+tional system prompt s, n user turns ui, and
+the n −1 assistant turns ai that precede the last
+
+============================================================
+=== PAGE 4 ===
+============================================================
+
+user turn. The task carries a set of k constraints
+C = {c1, . . . , ck}. Constraint cj is stated at turn
+tj ∈{0, 1, . . . , n}, where tj = 0 denotes the
+system prompt, and stays in force for the rest of
+the conversation. Given x, the evaluated model
+writes the final response r; the earlier assistant
+turns are fixed context, written when the bench-
+mark was built (§3.2). Each constraint has a veri-
+fier vj(x, r) ∈{0, 1}, and the task is passed only
+if every verifier accepts r:
+pass(x, r) =
+k
+�
+j=1
+vj(x, r).
+(1)
+Our main metric is the task-level pass rate, the
+share of tasks passed. We also report the constraint-
+level pass rate, the share of all constraints satisfied,
+showing how often an individual constraint is met.
+The number of constraints k and the number of user
+turns n are the two difficulty dimensions of focus.
+Constraint types.
+Constraints differ in how vj is
+computed. A verifiable constraint, such as “include
+each of these keywords a given number of times,”
+is paired with a program that decides vj from r,
+so its label is exact and reproducible. A rubric
+item, such as “keep the persona of a tour guide,”
+is a natural-language criterion; it is decided by a
+deterministic detector when one applies and by an
+LLM judge otherwise. Rubric items cover more
+implicit requirements, at the cost of depending on
+the judge. The two kinds of constraints define the
+two splits of COMPLEXIF (§3.3).
+3.2
+Generation Pipeline
+Design goals.
+We design the pipeline (Figure 1)
+around the four properties of §1. Tasks are real-
+istic because every topic comes from an existing
+user request and every constraint is rewritten into
+the language of a user turn. They are challenging
+because several constraints are stated across the
+conversation and must all hold in the final response.
+They are reliable because every constraint keeps
+its verifier, rewrites must preserve the exact val-
+ues the verifier checks, and the pass@8 filter keeps
+only tasks a strong model can solve. And they are
+scalable because the number of constraints and the
+number of turns are set independently.
+Topic bank construction.
+Each task of COM-
+PLEXIF starts from a seed request sourced from
+an existing instruction-following dataset. These
+requests often carry their own output constraints,
+so we prompt an LLM to rewrite each one into the
+underlying task alone, with every output require-
+ment removed. The result is a bank of topics that
+users have asked about, and none of their original
+constraints carry over into COMPLEXIF.
+Constraint sampling.
+For a target number of
+constraints k, we draw k constraints from a con-
+straint bank where every constraint comes with a
+verifier, and sample the parameters each one needs,
+such as keywords, counts, or a target phrase. Some
+constraints require the response to consist only of
+their own output, and these cannot be combined
+with any other constraint. For example, “Answer
+with one of the following options: a), b), c), d).
+Do not give any explanation.” leaves no room for
+a constraint such as a minimum word count. We
+manually mark six such constraints and never draw
+them together with another constraint.
+Conversation synthesis.
+A user-simulator LLM
+first plans the user side of an n-turn conversation
+from the topic, so that the task develops from turn
+to turn as a user’s request would. The simulator
+asks only for content and never specifies an output
+format, so the user turns cannot contradict a sam-
+pled constraint. It then adapts its planned user turn
+based on the assistant’s responses, making sure the
+conversation flow is natural and not mechanical.
+Constraint placement.
+Each constraint is as-
+signed to one of the planned user turns, and an
+LLM rewrites the constraint into that turn so that it
+reads naturally. We then check the rewritten turn
+with a program, and if the rewrite changes or drops
+any number or quoted phrase of the original con-
+straint, we discard the task, so every kept turn states
+exactly what the verifier checks.
+Pass@8 solvability filter.
+A strong generator
+model then plays out the conversation with the
+simulator. The generator writes each assistant turn
+conditioned on the conversation so far, and before
+each later user turn is sent, the simulator rewrites
+the planned turn to respond to what the assistant
+actually said, for example by pointing out that an
+answer missed the request. The rewrite must keep
+the planned request and every number and quoted
+phrase of its constraints; if any of them is lost, we
+keep the planned turn as it was. In practice, the
+sampled constraints can conflict with the topic or
+be too hard for the generator to solve. We therefore
+draw up to eight final responses to the played-out
+conversation and keep the task only if at least one
+
+============================================================
+=== PAGE 5 ===
+============================================================
+
+Verifiable
+Rubric
+Tasks
+1,245
+1,471
+Constraints / items
+2,132
+10,003
+per task
+1–3
+1–20 (median 6)
+User turns per task
+4–10
+1–10
+Tasks with system prompt
+–
+529
+Seed source
+InFoBench,
+Multi-IF,
+StructFlowBench
+AdvancedIF
+Generator
+GPT-5.4 (1,010),
+Opus 4.6 (235)
+Opus 4.6
+Label
+program
+detector (2,044),
+LLM judge (7,959)
+Table 1: Statistics of the COMPLEXIF splits. Rubric-
+split label counts give how many items are checked by
+a deterministic verifier versus the LLM judge.
+of them satisfies every constraint. Tasks with no
+satisfying response are discarded. This way, we
+ensure every task in COMPLEXIF can be solved by
+a frontier model at the time of construction (Ap-
+pendix D.7 notes three tasks affected by a later
+checker update).
+Controlling difficulty.
+Since the number of con-
+straints k and the number of user turns n are set
+independently, we can create new tasks by raising
+either one without new annotation.
+3.3
+The COMPLEXIF Benchmark
+We construct COMPLEXIF with two complemen-
+tary splits: a verifiable split of format constraints
+that a program checks, and a rubric split of seman-
+tic instructions checked against rubrics. Table 1
+shows details of the two splits.
+Verifiable split.
+We source seed requests from
+InFoBench (Qin et al., 2024), StructFlowBench (Li
+et al., 2025), and the first turns of Multi-IF (He
+et al., 2024). We source the constraints from the
+IFBench test set (Pyatkin et al., 2025); each con-
+straint can be verified deterministically by a Python
+program. Each task carries 1 to 3 constraints and
+4 to 10 user turns. The first constraint is always
+stated in the opening request, and the others are
+stated at later user turns. We use two strong propri-
+etary LLMs, GPT-5.4 and Claude Opus 4.6, as the
+generators. We use 54 out of 58 constraints from IF-
+Bench, dropping four constraints as they cannot be
+combined with freeform topics or other constraints.
+After the pass@8 solvability filter, the resultant
+tasks are unbalanced: a few constraint types domi-
+nate, most tasks carry a single constraint, and some
+conversation lengths (number of turns) are more
+frequent than others. We therefore re-balance the
+split by subsampling. This yields 1,245 tasks with
+a more even spread of constraint types, numbers
+of constraints, and conversation lengths (Figure 6;
+detailed pipeline in Appendix A.3).
+Rubric split.
+We start from 600 seed prompts
+from AdvancedIF (He et al., 2025), each with a
+list of human-written rubric items. We use Claude
+Sonnet 4.5 to label each seed rubric item as either
+verifiable by a program or requiring an LLM judge.
+We then instantiate each seed on new topics from
+the same topic bank and keep its setting: a single
+complex request, a multi-turn conversation that
+carries constraints across turns, or a system prompt
+that states standing instructions. For each new task,
+Claude Opus 4.6 writes the user turns and a new list
+of binary rubric items, each of the same type as the
+corresponding seed item. Items labeled verifiable
+are first matched against deterministic detectors,
+such as checks for format markers, word counts,
+or required phrases; the remaining items go to an
+LLM judge, which grades all of a task’s judged
+items in one call. We use Claude Opus 4.6 as the
+generator. Since the user turns are written together
+with the task, each of up to eight draws regenerates
+every assistant turn, and we keep the task only if
+at least one response satisfies all rubric items. The
+final rubric split contains 1,471 tasks built from 517
+of the seed prompts.
+4
+Experiments
+4.1
+Experimental Setup
+Models.
+We evaluate 14 models of varying sizes,
+versions, and model families. For proprietary mod-
+els, we include Claude Opus 4.6, Sonnet 4.5 &
+4.6, Gemini 3.1 Pro and 3.5 Flash.
+The other
+nine are open-weight: Gemma 4 (12B and 31B),
+Qwen3 32B, Qwen3.5 (4B, 9B, 27B, and 35B-
+A3B), Qwen3.6 27B, and GPT-OSS 120B.
+Evaluation Setup.
+Each model receives the con-
+versation up to the final user turn, including the ear-
+lier assistant turns, and generates the final response
+considering all previous turns. We run open-weight
+models at temperature 0 for reproducibility, with
+thinking off; GPT-OSS 120B cannot turn reasoning
+off, so it runs at medium reasoning effort. Propri-
+etary models run with thinking on, at the temper-
+atures given in Appendix B. We study the effect
+of reasoning separately in §4.3, Q2. We report the
+task-level and constraint-level pass rates defined
+in §3.1 on both splits. On the verifiable split, a
+program checks every constraint. On the rubric
+
+============================================================
+=== PAGE 6 ===
+============================================================
+
+0
+20
+40
+60
+Pass rate (%)
+Gemini 3.1 Pro
+Gemini 3.5 Flash
+Claude Opus 4.6
+Claude Sonnet 4.6
+Claude Sonnet 4.5
+Gemma 4 31B
+Gemma 4 12B
+GPT-OSS 120B
+Qwen3.6 27B
+Qwen3.5 35B-A3B
+Qwen3.5 27B
+Qwen3.5 9B
+Qwen3.5 4B
+Qwen3 32B
+61.6
+48.4
+50.5
+36.2
+43.9
+31.5
+38.3
+26.2
+38.4
+25.6
+40.2
+27.5
+36.1
+23.5
+30.4
+18.2
+42.7
+28.8
+31.8
+20.1
+34.1
+22.2
+27.3
+15.8
+26.6
+14.8
+23.7
+11.9
+(a) Verifiable split
+Task-level
+Constraint-level
+40
+60
+80
+100
+Pass rate (%)
+92.9
+72.9
+92.3
+70.9
+94.5
+76.5
+92.5
+71.5
+93.1
+69.7
+91.0
+65.3
+90.0
+61.8
+88.8
+60.1
+91.1
+64.0
+89.8
+61.8
+90.8
+63.7
+88.5
+56.8
+87.0
+53.0
+86.6
+55.4
+(b) Rubric split
+Proprietary
+Open-weight
+Figure 2: Main Results. We report the task-level (filled dots) and constraint-level (hollow dots) pass rates on the
+(a) verifiable and (b) rubric splits. Error bars indicate 95% confidence intervals.
+split, each rubric item counts as one constraint, and
+we adopt an LLM judge to verify the rubric items,
+averaging the scores of three judges for robustness:
+Claude Opus 4.6, GPT-5.5, and GPT-OSS 120B.
+Appendix B gives the full decoding settings.
+4.2
+Main Results
+Figure 2 reports task-level and constraint-level pass
+rates for all models on both splits. We observe that:
+Multi-turn, multi-constraint instruction follow-
+ing remains far from solved, even for frontier
+models. The strongest model, Gemini 3.1 Pro, sat-
+isfies every constraint on only 48.4% of verifiable
+tasks, and the average over all 14 models is 25.1%.
+Frontier models now approach the ceiling of single-
+turn benchmarks such as IFEval (Grattafiori et al.,
+2024; Qwen Team, 2024; Gemma Team, 2025), yet
+this ability does not carry over to the multi-turn,
+multi-constraint setting. Neither scale nor newer
+versions close the gap: Qwen3.5 rises only from
+14.8% at 4B to 22.2% at 27B, Claude Sonnet 4.6
+barely improves on Sonnet 4.5, and the best open-
+weight model, Qwen3.6 27B, already matches both
+Sonnet models. COMPLEXIF thus remains chal-
+lenging across model families, sizes, and versions.
+Models struggle not only to combine constraints
+but to satisfy individual ones. We observe that the
+constraint-level pass rate is also low: models satisfy
+37.5% of individual constraints on average, and
+only the two Gemini models exceed half. These
+constraints demand precise control over the surface
+form of a response, such as placing a keyword at
+an exact word position or keeping the length within
+a given range, and that control must hold while
+the response still serves the user’s request. Precise
+control over form is thus a first source of difficulty,
+present before any constraints are combined.
+Models satisfy semantic instructions far more
+often than format constraints, yet neither split is
+close to solved, and no model leads on both. On
+the rubric split, models satisfy 90.6% of individual
+rubric items, more than twice the rate for verifiable
+constraints, since rubric items describe the kind of
+requirements users routinely state, such as keeping
+a persona or staying within a scope. Yet rubric
+tasks remain far from solved: a task carries 6.8
+items on average, so even rare misses compound,
+and task-level pass rates range from only 53.0%
+to 76.5%. We also note model rankings on the
+two splits are different: Gemini 3.1 Pro leads the
+verifiable split and Claude Opus 4.6 the rubric split,
+and Claude Sonnet 4.6 ranks sixth on the verifiable
+split but third on the rubric split, although the two
+rankings agree overall (Spearman ρ = 0.92). We
+believe that the two splits test complementary sides
+of instruction following, and doing well on one
+does not automatically imply doing well on the
+other (see Appendix E case studies).
+Model rankings are consistent with existing
+single-turn benchmarks, while task-level pass
+rates are much lower. For the seven open-weight
+models that we also run on IFBench (Pyatkin
+et al., 2025) (Table 9), the ranking on COMPLEXIF
+largely agrees with the IFBench ranking (Spear-
+man ρ = 0.82 under the comparable prompt-level
+strict accuracy), yet every model scores only about
+half its IFBench accuracy. COMPLEXIF therefore
+measures the same underlying capability as exist-
+ing verifiable benchmarks, but leaves substantial
+headroom for measuring progress.
+
+============================================================
+=== PAGE 7 ===
+============================================================
+
+1
+2
+3
+Number of constraints
+0
+20
+40
+60
+Pass rate (%)
+(a) Verifiable split
+40.1
+37.6
+20.5
+12.5
+33.4
+Constraint-level
+Task-level
+1–3
+4–6
+7–9
+10–14
+15–20
+Number of rubric items
+0
+20
+40
+60
+80
+100
+(b) Rubric split
+87.1
+91.7
+92.5
+88.5
+84.2
+75.7
+71.7
+64.5
+42.1
+28.3
+Item-level
+Task-level
+4
+5
+6
+7
+8
+9
+10
+Number of user turns
+0
+25
+50
+(c) Conversation length
+1
+2
+3
+4
+5
+6
+7
+8
+9
+Turns since constraint was stated
+0
+25
+50
+Constraint-level pass rate (%)
+Figure 3: Pass Rate by Number of Constraints and Conversation Length. (a)–(b) Task-level and constraint-level
+pass rates by number of constraints on the verifiable split and by number of rubric items on the rubric split; thin
+lines are individual models, thick lines their average. (c) Constraint-level pass rate on the verifiable split by number
+of user turns (top) and turns since the constraint was stated (bottom), averaged over the 14 models and adjusted for
+constraint type; error bars are 95% bootstrap confidence intervals over tasks, and the dotted line is the overall mean.
+4.3
+Analysis
+Q1: How does performance scale with the num-
+ber of constraints?
+We vary the number of con-
+straints on the verifiable split and group rubric
+tasks by number of rubric items (Figure 3a–b; Ta-
+bles 7, 8). We find that: task-level pass rate drops
+sharply with each added constraint, at a similar
+relative rate across models and on both splits.
+On the verifiable split, the average task-level pass
+rate falls from 33.4% with one constraint to 20.5%
+with two and 12.5% with three; on the rubric split,
+it falls from 75.7% for tasks with one to three items
+to 28.3% for tasks with 15 to 20. Strikingly, the
+relative cost of an added constraint barely depends
+on model strength: although single-constraint pass
+rates range from 16.4% to 40.7% across the Claude
+and open-weight models, each of them keeps about
+a third of that rate at three constraints, and only the
+two Gemini models degrade more gracefully, keep-
+ing about half. Stronger models thus start from a
+higher level but are, with few exceptions, no more
+robust to accumulating constraints.
+The performance decline comes from satisfying
+multiple constraints jointly, as the constraint-
+level pass rate stays flat. Adding constraints does
+not make each one harder to satisfy: the constraint-
+level pass rate on the verifiable split stays between
+33.4% and 40.1% as constraints are added, and
+the share of rubric items satisfied stays between
+84% and 93% across task sizes. What grows is
+the chance that at least one constraint is missed, so
+a task’s pass rate shrinks roughly multiplicatively
+with its number of constraints. Satisfying individ-
+0.5k
+1k
+2k
+5k
+10k
+20k
+Mean output tokens per response (log scale)
+0
+10
+20
+30
+40
+Task-level pass rate (%)
+off
+on
+Qwen3.5 9B
+off
+on
+Qwen3.5 27B
+low
+medium
+high
+GPT-OSS 120B
+Figure 4: Effect of Reasoning. We report the task-level
+pass rate on the verifiable split against the mean number
+of output tokens (log scale), with arrows going from
+each model’s lowest to highest reasoning setting. Error
+bars indicate 95% confidence intervals.
+ual constraints is hard; satisfying several jointly is
+harder, and this compounding is what drives the
+difficulty of COMPLEXIF.
+Q2: Does more reasoning help?
+We compare
+thinking off and on for Qwen3.5 9B and 27B, as
+well as low, medium, and high reasoning effort for
+GPT-OSS 120B, on the verifiable split (Figure 4;
+Appendix B.2). We find that: more reasoning
+consistently improves instruction following, un-
+der both binary and graded reasoning controls.
+Turning thinking on raises Qwen3.5 9B from 16.0%
+to 28.0% and Qwen3.5 27B from 22.3% to 37.6%,
+and GPT-OSS 120B improves steadily from 12.7%
+at low effort to 16.5% at medium and 23.1% at high.
+These gains far exceed those from scale: thinking
+adds 12 to 15 points to Qwen3.5, whereas grow-
+ing the model from 4B to 27B adds about 7. A
+
+============================================================
+=== PAGE 8 ===
+============================================================
+
+plausible explanation is that reasoning gives the
+model room to plan its response around the con-
+straints and to check them before answering, which
+is exactly what joint satisfaction (Q1) requires.
+These gains come at a significant token us-
+age. Thinking raises the mean response length
+of Qwen3.5 from about 700 tokens to 5,300–6,100,
+and GPT-OSS 120B uses 4,088 tokens per response
+at high effort versus 767 at low, yet even the best
+setting passes fewer than 40% of tasks.
+Q3: Do models lose track of constraints as con-
+versations grow?
+We measure how often con-
+straints are satisfied as a function of conversa-
+tion length and of how many turns before the fi-
+nal response a constraint was stated, for conver-
+sations of four to ten user turns (Figure 3c). We
+find that within four to ten turns, models keep
+their constraint satisfaction rate as the conver-
+sation grows and however early a constraint
+was stated. Across conversations of four to ten
+user turns, the constraint-level pass rate shows no
+trend, and constraints stated in the opening turn
+are satisfied as often as those stated just before the
+final response. Models therefore keep track of con-
+straints throughout the conversation; what they fail
+at is satisfying all of them at once (Q1). On COM-
+PLEXIF, the challenge of multi-turn instruction
+following lies in the accumulation of requirements
+rather than in remembering them. We note much
+longer conversations may behave differently: SE-
+QUOR (Canaverde et al., 2026) finds that accuracy
+falls over 50-turn conversations, most of all when
+constraints are added over time.
+Q4: How much do rubric scores depend on
+the judge?
+We score the same rubric-split re-
+sponses with three distinct judges, Claude Opus
+4.6, GPT-5.5, and GPT-OSS 120B, and compare
+their verdicts (Figure 5; Appendix C). We find that:
+the choice of judge significantly shifts rubric
+scores, yet leaves the ranking of models nearly
+unchanged. Depending on the judge, a model’s
+rubric score shifts by 7.1 points on average and by
+up to 8.7, and the direction is consistent: Claude
+Opus 4.6 is the most lenient judge for 12 of the
+14 models, and GPT-5.5 the strictest for 13. Yet
+all three judges rank the models almost identically,
+with pairwise Spearman correlations of at least 0.97.
+Rubric scores are therefore meaningful for compar-
+ing models under a fixed judge, but an absolute
+rubric score cannot be interpreted without knowing
+which judge produced it.
+50
+60
+70
+80
+Rubric task-level pass rate (%)
+Gemini 3.1 Pro
+Gemini 3.5 Flash
+Claude Opus 4.6
+Claude Sonnet 4.6
+Claude Sonnet 4.5
+Gemma 4 31B
+Gemma 4 12B
+GPT-OSS 120B
+Qwen3.6 27B
+Qwen3.5 35B-A3B
+Qwen3.5 27B
+Qwen3.5 9B
+Qwen3.5 4B
+Qwen3 32B
+Judge
+Claude Opus 4.6
+GPT-5.5
+GPT-OSS 120B
+Figure 5: Judge Model Comparison. We report the
+task-level pass rate on the rubric split when three LLM
+judges score the same responses.
+Judges frequently disagree on whether an in-
+dividual rubric item is met, even though their
+aggregate scores rank models alike. Two judges
+reach the same verdict on 94–96% of items, but
+since about 90% of items pass under any judge,
+much of this agreement would occur by chance;
+corrected for chance, agreement is only moderate
+(Cohen’s κ of 0.53–0.64). These disagreements
+likely average out over thousands of items, which
+would explain why rankings stay stable, but indi-
+vidual verdicts remain noisy. We therefore report
+rubric scores averaged over three judges and com-
+pare models only under the same judges, while for-
+mat constraints are checked exactly by programs.
+5
+Conclusion
+We introduced COMPLEXIF, a benchmark for
+multi-turn, multi-constraint instruction following.
+Its two splits test complementary sides of instruc-
+tion following: format constraints, checked by pro-
+grams, and semantic instructions, checked against
+rubrics. Across 14 proprietary and open-weight
+models we evaluated, neither split is close to solved,
+even for frontier models. The difficulty of COM-
+PLEXIF comes mainly from satisfying several con-
+straints at once: within four to ten turns, models
+keep track of constraints as the conversation grows,
+yet each added constraint lowers their task-level
+pass rate. Evaluations on COMPLEXIF reveal that
+multi-turn, multi-constraint instruction following
+remains challenging for current LLMs, leaving sub-
+stantial headroom for future models.
+
+============================================================
+=== PAGE 9 ===
+============================================================
+
+Limitations
+We evaluate 14 proprietary and open-weight mod-
+els that were available when we ran our exper-
+iments, including Claude Opus 4.6 and Gemini
+3.1 Pro. New models appear every few weeks
+and we cannot evaluate all of them, but scoring
+a new model needs only its final responses and
+the same checkers and judges, so its results are
+directly comparable to ours. The verifiable split
+covers one to three constraints and four to ten user
+turns; since the pipeline sets both independently
+and needs no new annotation, we can leverage our
+pipeline to generate harder versions as models im-
+prove. Our constraints are sourced from IFBench,
+our rubric seeds from AdvancedIF, and our rubric
+scores from three judges, and other constraint sets,
+rubric sources, and judges fit into the same pipeline.
+Finally, we study reasoning on three open-weight
+models whose reasoning setting we can control,
+and the same protocol applies to any model that
+exposes such a setting.
+Ethical Considerations
+This paper presents a benchmark for evaluation
+LLM’s instruction following behaviors. All arti-
+facts used in this paper have been disclosed in Ap-
+pendix F about licenses. To the best of our knowl-
+edge, this paper does not raise ethical risks.
+References
+Anthropic.
+2025.
+Introducing
+Claude
+Sonnet
+4.5.
+https://www.anthropic.com/news/
+claude-sonnet-4-5.
+Anthropic.
+2026a.
+Introducing
+Claude
+Opus
+4.6.
+https://www.anthropic.com/news/
+claude-opus-4-6.
+Anthropic. 2026b.
+Introducing Claude Sonnet
+4.6.
+https://www.anthropic.com/news/
+claude-sonnet-4-6.
+Rahul K. Arora, Jason Wei, Rebecca Soskin Hicks, Pre-
+ston Bowman, Joaquin Quiñonero-Candela, Foivos
+Tsimpourlas, Michael Sharman, Meghan Shah, An-
+drea Vallone, Alex Beutel, Johannes Heidecke, and
+Karan Singhal. 2025. Healthbench: Evaluating large
+language models towards improved human health.
+Preprint, arXiv:2505.08775.
+Ge Bai, Jie Liu, Xingyuan Bu, Yancheng He, Jia-
+heng Liu, Zhanhui Zhou, Zhuoran Lin, Wenbo Su,
+Tiezheng Ge, Bo Zheng, and Wanli Ouyang. 2024.
+MT-bench-101: A fine-grained benchmark for evalu-
+ating large language models in multi-turn dialogues.
+In Proceedings of the 62nd Annual Meeting of the
+Association for Computational Linguistics (Volume 1:
+Long Papers), pages 7421–7454, Bangkok, Thailand.
+Association for Computational Linguistics.
+Beatriz Canaverde, Duarte M. Alves, José Pombal,
+Giuseppe Attanasio, and André F. T. Martins. 2026.
+SEQUOR: A multi-turn benchmark for realistic con-
+straint following. arXiv preprint arXiv:2605.06353.
+Wei-Lin Chiang, Lianmin Zheng, Ying Sheng, Anas-
+tasios N. Angelopoulos, Tianle Li, Dacheng Li,
+Banghua Zhu, Hao Zhang, Michael I. Jordan,
+Joseph E. Gonzalez, and Ion Stoica. 2024. Chat-
+bot arena: an open platform for evaluating llms by
+human preference. In Proceedings of the 41st Inter-
+national Conference on Machine Learning, ICML’24.
+JMLR.org.
+Kaustubh Deshpande, Ved Sirdeshmukh, Johannes Bap-
+tist Mols, Lifeng Jin, Ed-Yeremai Hernandez-
+Cardona, Dean Lee, Jeremy Kritz, Willow E. Pri-
+mack, Summer Yue, and Chen Xing. 2025. Multi-
+Challenge: A realistic multi-turn conversation eval-
+uation benchmark challenging to frontier LLMs. In
+Findings of the Association for Computational Lin-
+guistics: ACL 2025, pages 18632–18702, Vienna,
+Austria. Association for Computational Linguistics.
+Jianshuo Dong, Yutong Zhang, Liu Yan, Zhenyu Zhong,
+Tao Wei, Chao Zhang, and Han Qiu. 2026. Revisit-
+ing the reliability of language models in instruction-
+following. In Proceedings of the 64th Annual Meet-
+ing of the Association for Computational Linguis-
+tics (Volume 1: Long Papers), pages 7784–7812,
+San Diego, California, United States. Association
+for Computational Linguistics.
+Gemma Team. 2025. Gemma 3 technical report. arXiv
+preprint arXiv:2503.19786.
+Google. 2026a. Gemini 3.1 Pro: A smarter model for
+your most complex tasks. https://blog.google/
+innovation-and-ai/models-and-research/
+gemini-models/gemini-3-1-pro/.
+Google. 2026b.
+Gemini 3.5:
+frontier intelli-
+gence
+with
+action.
+https://blog.google/
+innovation-and-ai/models-and-research/
+gemini-models/gemini-3-5/.
+Aaron Grattafiori, Abhimanyu Dubey, Abhinav Jauhri,
+Abhinav Pandey, Abhishek Kadian, et al. 2024.
+The Llama 3 herd of models.
+arXiv preprint
+arXiv:2407.21783.
+Yun He, Di Jin, Chaoqi Wang, Chloe Bi, Karishma
+Mandyam, Hejia Zhang, Chen Zhu, Ning Li, Tengyu
+Xu, Hongjiang Lv, Shruti Bhosale, Chenguang Zhu,
+Karthik Abinav Sankararaman, Eryk Helenowski,
+Melanie Kambadur, Aditya Tayade, Hao Ma, Han
+Fang, and Sinong Wang. 2024. Multi-IF: Benchmark-
+ing LLMs on multi-turn and multilingual instructions
+following. arXiv preprint arXiv:2410.15553.
+
+============================================================
+=== PAGE 10 ===
+============================================================
+
+Yun He, Wenzhe Li, Hejia Zhang, Songlin Li, Kar-
+ishma Mandyam, Sopan Khosla, Yuanhao Xiong,
+Nanshu Wang, Xiaoliang Peng, Beibin Li, Shengjie
+Bi, Shishir G. Patil, Qi Qi, Shengyu Feng, Julian
+Katz-Samuels, Richard Yuanzhe Pang, Sujan Gonu-
+gondla, Hunter Lang, Yue Yu, and 6 others. 2025.
+AdvancedIF: Rubric-based benchmarking and rein-
+forcement learning for advancing LLM instruction
+following. arXiv preprint arXiv:2511.10507.
+Qi Jia, Ye Shen, Xiujie Song, Kaiwei Zhang, Shibo
+Wang, Dun Pei, Xiangyang Zhu, and Guangtao Zhai.
+2026. One battle after another: Probing LLMs’ limits
+on multi-turn instruction following with a benchmark
+evolving framework. In Proceedings of the 64th An-
+nual Meeting of the Association for Computational
+Linguistics (Volume 1: Long Papers), pages 9574–
+9590, San Diego, California, United States. Associa-
+tion for Computational Linguistics.
+Yuxin Jiang, Yufei Wang, Xingshan Zeng, Wanjun
+Zhong, Liangyou Li, Fei Mi, Lifeng Shang, Xin
+Jiang, Qun Liu, and Wei Wang. 2024.
+Follow-
+Bench: A multi-level fine-grained constraints fol-
+lowing benchmark for large language models. In
+Proceedings of the 62nd Annual Meeting of the As-
+sociation for Computational Linguistics (Volume 1:
+Long Papers), pages 4667–4688, Bangkok, Thailand.
+Association for Computational Linguistics.
+Nathan Lambert, Jacob Morrison, Valentina Pyatkin,
+Shengyi Huang, Hamish Ivison, Faeze Brahman,
+Lester James Validad Miranda, Alisa Liu, Nouha
+Dziri, Xinxi Lyu, Yuling Gu, Saumya Malik, Victoria
+Graf, Jena D. Hwang, Jiangjiang Yang, Ronan Le
+Bras, Oyvind Tafjord, Christopher Wilhelm, Luca
+Soldaini, and 4 others. 2025. Tülu 3: Pushing fron-
+tiers in open language model post-training. In Second
+Conference on Language Modeling.
+Jinnan Li, Jinzhe Li, Yue Wang, Yi Chang, and Yuan Wu.
+2025. StructFlowBench: A structured flow bench-
+mark for multi-turn instruction following. In Find-
+ings of the Association for Computational Linguis-
+tics: ACL 2025, pages 9322–9341, Vienna, Austria.
+Association for Computational Linguistics.
+Wenhan Liu, Jiajie Jin, Zhaoheng Huang, Tongyu Wen,
+Guanting Dong, Ziliang Zhao, Yutao Zhu, Zhicheng
+Dou, and Ji-Rong Wen. 2026. The rules of the game:
+A survey of rubrics for large language models.
+OpenAI, :, Sandhini Agarwal, Lama Ahmad, Jason
+Ai, Sam Altman, Andy Applebaum, Edwin Arbus,
+Rahul K. Arora, Yu Bai, Bowen Baker, Haiming Bao,
+Boaz Barak, Ally Bennett, Tyler Bertao, Nivedita
+Brett, Eugene Brevdo, Greg Brockman, Sebastien
+Bubeck, and 108 others. 2025. gpt-oss-120b & gpt-
+oss-20b model card. Preprint, arXiv:2508.10925.
+OpenAI. 2026a.
+Introducing GPT-5.4.
+https://
+openai.com/index/introducing-gpt-5-4/.
+OpenAI. 2026b.
+Introducing GPT-5.5.
+https://
+openai.com/index/introducing-gpt-5-5/.
+Long Ouyang, Jeff Wu, Xu Jiang, Diogo Almeida, Car-
+roll L. Wainwright, Pamela Mishkin, Chong Zhang,
+Sandhini Agarwal, Katarina Slama, Alex Ray, John
+Schulman, Jacob Hilton, Fraser Kelton, Luke Miller,
+Maddie Simens, Amanda Askell, Peter Welinder,
+Paul Christiano, Jan Leike, and Ryan Lowe. 2022.
+Training language models to follow instructions with
+human feedback. In Advances in Neural Information
+Processing Systems.
+Arjun Panickssery, Samuel R. Bowman, and Shi Feng.
+2024.
+LLM evaluators recognize and favor their
+own generations. In Advances in Neural Information
+Processing Systems.
+Valentina Pyatkin, Saumya Malik, Victoria Graf,
+Hamish Ivison, Shengyi Huang, Pradeep Dasigi,
+Nathan Lambert, and Hannaneh Hajishirzi. 2025.
+Generalizing verifiable instruction following. In Ad-
+vances in Neural Information Processing Systems
+(Datasets and Benchmarks Track).
+Yanzhao Qin, Tao Zhang, Tao Zhang, Yanjun Shen,
+Wenjing Luo, Haoze Sun, Yan Zhang, Yujing Qiao,
+Weipeng Chen, Zenan Zhou, Wentao Zhang, and Bin
+Cui. 2025. SysBench: Can large language models
+follow system messages? In International Confer-
+ence on Learning Representations.
+Yiwei Qin, Kaiqiang Song, Yebowen Hu, Wenlin Yao,
+Sangwoo Cho, Xiaoyang Wang, Xuansheng Wu, Fei
+Liu, Pengfei Liu, and Dong Yu. 2024. InFoBench:
+Evaluating instruction following ability in large lan-
+guage models. In Findings of the Association for
+Computational Linguistics: ACL 2024, pages 13025–
+13048, Bangkok, Thailand. Association for Compu-
+tational Linguistics.
+Qwen Team. 2024. Qwen2.5 technical report. arXiv
+preprint arXiv:2412.15115.
+Qwen Team. 2026a. Qwen3.5: Towards native multi-
+modal agents.
+Qwen Team. 2026b. Qwen3.6-27B: Flagship-level cod-
+ing in a 27B dense model.
+Marco Tulio Ribeiro, Tongshuang Wu, Carlos Guestrin,
+and Sameer Singh. 2020.
+Beyond accuracy: Be-
+havioral testing of NLP models with CheckList. In
+Proceedings of the 58th Annual Meeting of the Asso-
+ciation for Computational Linguistics, pages 4902–
+4912, Online. Association for Computational Lin-
+guistics.
+Gemma Team, Sherif El Abd, Vaibhav Aggarwal, Robin
+Algayres, Alek Andreev, Olivier Bachem, Ian Bal-
+lantyne, Cormac Brick, Victor C˘arbune, Michelle
+Casbon, Mayank Chaturvedi, Aditya Chawla, Vic-
+tor Cotruta, Alice Coucke, Phil Culliton, Robert
+Dadashi, Lucas Dixon, Mohamed Elhawaty, Utku
+Evci, and 304 others. 2026. Gemma 4 technical re-
+port. Preprint, arXiv:2607.02770.
+Vijay Viswanathan, Yanchao Sun, Shuang Ma, Xiang
+Kong, Meng Cao, Graham Neubig, and Tongshuang
+
+============================================================
+=== PAGE 11 ===
+============================================================
+
+Wu. 2025. Checklists are better than reward models
+for aligning language models. In NeurIPS.
+Peiyi Wang, Lei Li, Liang Chen, Zefan Cai, Dawei
+Zhu, Binghuai Lin, Yunbo Cao, Lingpeng Kong,
+Qi Liu, Tianyu Liu, and Zhifang Sui. 2024. Large lan-
+guage models are not fair evaluators. In Proceedings
+of the 62nd Annual Meeting of the Association for
+Computational Linguistics (Volume 1: Long Papers),
+pages 9440–9450, Bangkok, Thailand. Association
+for Computational Linguistics.
+Jason Wei, Maarten Bosma, Vincent Y. Zhao, Kelvin
+Guu, Adams Wei Yu, Brian Lester, Nan Du, An-
+drew M. Dai, and Quoc V. Le. 2022. Finetuned lan-
+guage models are zero-shot learners. In International
+Conference on Learning Representations.
+Bosi Wen, Pei Ke, Xiaotao Gu, Lindong Wu, Hao
+Huang, Jinfeng Zhou, Wenchuang Li, Binxin Hu,
+Wendy Gao, Jiaxin Xu, Yiming Liu, Jie Tang, Hongn-
+ing Wang, and Minlie Huang. 2024. Benchmark-
+ing complex instruction-following with multiple con-
+straints composition. In Advances in Neural Informa-
+tion Processing Systems (Datasets and Benchmarks
+Track).
+Zhichao Xu, Ashim Gupta, Tao Li, Oliver Bentham, and
+Vivek Srikumar. 2024. Beyond perplexity: Multi-
+dimensional safety evaluation of LLM compression.
+In Findings of the Association for Computational
+Linguistics: EMNLP 2024, pages 15359–15396, Mi-
+ami, Florida, USA. Association for Computational
+Linguistics.
+Zhichao Xu, Shengyao Zhuang, Xueguang Ma, Bingsen
+Chen, Yijun Tian, Fengran Mo, Tao Li, Jie Cao, and
+Vivek Srikumar. 2026. Rethinking on-policy opti-
+mization for query augmentation. Transactions on
+Machine Learning Research.
+An Yang, Anfeng Li, Baosong Yang, Beichen Zhang,
+Binyuan Hui, Bo Zheng, Bowen Yu, Chang Gao,
+Chengen Huang, Chenxu Lv, Chujie Zheng, Day-
+iheng Liu, Fan Zhou, Fei Huang, Feng Hu, Hao
+Ge, Haoran Wei, Huan Lin, Jialong Tang, and 41
+others. 2025.
+Qwen3 technical report.
+Preprint,
+arXiv:2505.09388.
+Shunyu Yao, Howard Chen, Austin W. Hanjie, Run-
+zhe Yang, and Karthik Narasimhan. 2024. COLLIE:
+Systematic construction of constrained text genera-
+tion tasks. In International Conference on Learning
+Representations.
+Zhihan Zhang, Shiyang Li, Zixuan Zhang, Xin Liu,
+Haoming Jiang, Xianfeng Tang, Yifan Gao, Zheng Li,
+Haodong Wang, Zhaoxuan Tan, Yichuan Li, Qingyu
+Yin, Bing Yin, and Meng Jiang. 2025. IHEval: Eval-
+uating language models on following the instruction
+hierarchy. In Proceedings of the 2025 Conference
+of the Nations of the Americas Chapter of the Asso-
+ciation for Computational Linguistics: Human Lan-
+guage Technologies (Volume 1: Long Papers), pages
+8374–8398, Albuquerque, New Mexico. Association
+for Computational Linguistics.
+Lianmin Zheng, Wei-Lin Chiang, Ying Sheng, Siyuan
+Zhuang, Zhanghao Wu, Yonghao Zhuang, Zi Lin,
+Zhuohan Li, Dacheng Li, Eric P. Xing, Hao Zhang,
+Joseph E. Gonzalez, and Ion Stoica. 2023. Judging
+LLM-as-a-judge with MT-Bench and Chatbot Arena.
+In Advances in Neural Information Processing Sys-
+tems (Datasets and Benchmarks Track).
+Jeffrey Zhou, Tianjian Lu, Swaroop Mishra, Sid-
+dhartha Brahma, Sujoy Basu, Yi Luan, Denny Zhou,
+and Le Hou. 2023.
+Instruction-following evalu-
+ation for large language models.
+arXiv preprint
+arXiv:2311.07911.
+
+============================================================
+=== PAGE 12 ===
+============================================================
+
+A
+Construction Details
+A.1
+Prompts
+We use five LLM prompts to build COMPLEXIF,
+and we give all five in Figures 7–10.
+format count words custom repeat
+ratio sentence
+(a) Constraint family
+0
+500
+1000
+Constraints
+1,045
+606
+460
+453
+221
+181
+140
+615
+398
+367
+399
+100
+133
+120
+1
+2
+3
+(b) Number of constraints
+0
+20
+40
+60
+Share of tasks (%)
+65
+25
+10
+46
+37
+17
+4
+5
+6
+7
+8
+9
+10
+(c) Conversation length (user turns)
+10
+12
+14
+16
+18
+20
+Share of tasks (%)
+14.5
+15.7
+14.2
+12.6
+13.3
+15.9
+13.9
+Before capped sampling (2,146 tasks)
+Final split (1,245 tasks)
+Figure 6: Balanced Sub-sampling. We report (a) the
+number of constraints per constraint family and the
+share of tasks by (b) number of constraints and (c) con-
+versation length, before and after capped sampling. The
+dashed line marks a roughly equal share across 7 lengths
+(14.3%), which every conversation length reaches in the
+final split.
+Topic extraction.
+We strip the output constraints
+from each seed request with one prompt that works
+across all three source datasets, so we never write
+dataset-specific parsing code. We drop a seed if the
+model returns an empty task, which happens when
+the original prompt was just a constraint without
+actual “topic”. Figure 7 gives the prompt.
+User simulator.
+We plan the user turns up front
+from the topic alone, which keeps the topic coher-
+ent, and then place the constraints into the planned
+turns (§3.2). The planning prompt asks only for
+content, so no planned turn asks for an output for-
+mat that could contradict a constraint. We then
+adapt each planned turn while the conversation is
+played out: before a turn is sent, the simulator sees
+the conversation so far and the planned turn, and
+rewrites the turn so that it responds to what the
+assistant actually said. We skip the first turn, since
+there is no reply to respond to yet. We keep the
+planned turn unchanged if the rewrite drops any
+number or quoted phrase of a constraint stated in
+that turn, or if it is cut off or written as the assistant
+instead of the user. We use the simulator only for
+the verifiable split; in the rubric split, the user turns
+are written together with the rubric (see Rubric
+instantiation below). Figure 8 gives the planning
+prompt (top) and the adaptation prompt (bottom).
+Constraint rewrite.
+We ask a model to weave
+each constraint into the user turn that introduces it,
+as natural request language in the style of IFEval
+prompts. We then check the rewrite with a program
+and drop the task if any number or quoted phrase
+from the original constraint is missing or changed.
+Figure 9 gives the prompt.
+Rubric instantiation.
+For the rubric split, we
+give the model one AdvancedIF seed, its conversa-
+tion and its rubric, and ask for a new task on a new
+topic with the same shape. Before this step, we use
+Claude Sonnet 4.5 to label every seed rubric item
+as program-checkable or judged. We pass in the
+number of user turns, whether a system prompt is
+needed, and the label of each seed item, so the new
+rubric keeps the seed’s mix of program-checkable
+and judged items. The topic comes from the same
+topic bank as the verifiable split. Figure 10 gives
+the prompt.
+A.2
+Constraint Placement in the Verifiable
+Split
+We always state the first constraint in the opening
+user turn, and we state any further constraints at
+later user turns. Table 2 gives where the later con-
+straints land. Because the conversation continues
+after each constraint is stated, the number of turns
+between a constraint and the scored response varies
+across tasks, which is what lets us test in §4.3, Q3
+whether constraints stated earlier are violated more
+often.
+User turn
+2
+3
+4
+5
+6
+7
+2-constraint tasks
+–
+133
+126
+130
+68
+–
+3-constraint tasks
+73
+119
+96
+59
+26
+57
+Table 2: User turn at which the second (and third) con-
+straint of a verifiable task is stated. The first constraint
+is always in turn 1. Counts are constraints.
+A.3
+Balanced Sub-sampling
+The solvability check in §3.2 leaves 2,243 verifiable
+tasks. We then derive the final split from this pool
+in three steps:
+Length filter.
+To ensure that every prompt fits
+the context window of the evaluated open-weight
+
+============================================================
+=== PAGE 13 ===
+============================================================
+
+System. You extract the bare carrier task from an instruction-following prompt. A carrier task is the underlying request a
+user wants done (e.g. ‘write a product description’, ‘summarize the passage’, ‘plan a 3-day trip’) with ALL output constraints
+stripped away — remove any requirement about length, format, wording, structure, keywords, tone, casing, sections, JSON,
+bullet/number counts, forbidden words, or similar. Keep only the substance of what to produce and any input content it
+operates on. You also give a short domain label (1–3 words).
+User. Read this instruction-following prompt and extract its carrier task with all output constraints removed. PROMPT:
+{prompt} Return ONLY a JSON object, no prose: {"task": ". . . ", "domain": ". . . "}. Rules: Strip every output-format / length
+/ wording / structure constraint. Preserve the core request and any input material it must act on. If the prompt is purely a
+constraint with no real task, set task to "". domain is a topical label like “cooking”, “software”, “travel”, “finance”.
+Figure 7: Prompt for topic extraction.
+models with room for a response, we tokenize each
+prompt with the chat template of each open-weight
+model family and remove the 26 tasks that exceed
+the limit under any family.
+Constraint-type filter.
+We remove the 71 tasks
+that contain any of the following four IFBench
+constraint types, which cannot be combined
+with free-form topics or other constraints. This
+leaves 2,146 tasks over 54 constraint types.
+repeat:repeat_span asks the model to copy the
+text between two character positions of an earlier
+request, and its checker accepts only that exact
+text, meaning it cannot be combined with the topic.
+custom:european_capitals_sort accepts only
+a response that consists of a fixed list of 27 capitals
+in a fixed order, so no response can also answer the
+conversation. format:sub-bullets fails any re-
+sponse that uses an asterisk outside a bullet marker,
+such as markdown bold. ratio:overlap requires
+the response to share a target share of character
+trigrams with the request, within 2 points, a value
+that depends mostly on response length.
+Subsampling for Rebalance.
+The filtered pool
+is unbalanced: the number of tasks per constraint
+type ranges from 1 to 113, about 65% of tasks con-
+tain a single constraint, and conversation lengths
+are unevenly represented. We therefore cap each
+constraint type at 50 tasks and select tasks greedily.
+We first retain every task that contains a constraint
+type with fewer than 50 tasks in the pool, so that
+rare types are kept in full. Then, we include the re-
+maining tasks one at a time, considering only tasks
+whose constraint types are all below the cap and
+preferring, in order, the least-represented conversa-
+tion length, more constraints, and rarer constraint
+types; remaining ties are broken with a fixed ran-
+dom seed. Sampling terminates when no task can
+be added without exceeding the cap.
+The final split contains 1,245 tasks. Each con-
+straint type retains min(n, 50) of its n tasks in the
+filtered pool, each conversation length has 177 or
+178 tasks, and the share of single-constraint tasks
+decreases from about 65% to 46%. Figure 6 com-
+pares the constraint- and length-filtered pool with
+the final split: families made up of frequent con-
+straint types, such as format and repeat, are re-
+duced the most, tasks with more constraints take a
+larger share, and every conversation length reaches
+an equal share.
+A.4
+Turn-Referential Rubric Items
+We score only the final response, so a rubric item
+that asks about a specific earlier turn (“does the
+first response include ...”, “in turn 5, does the
+model ... ”) or about every turn at once (“through-
+out the conversation, . ..”) cannot be decided. We
+find such items by matching ordinal and numbered
+references to turns, responses, or replies, and refer-
+ences to all turns of the conversation. We remove
+these 462 items, spread over 193 tasks. In 17 of
+those tasks every item has this form, so we remove
+the whole task, which takes the rubric split from
+1,488 tasks and 10,465 items to 1,471 tasks and
+10,003 items.
+B
+Evaluation Settings
+B.1
+Main Results
+We run the evaluation on COMPLEXIF with fixed
+settings per family. Table 3 lists detailed settings.
+For every model, we give the conversation up to the
+final user turn as input and score only the response
+to that turn.
+Models
+Thinking
+Temp.
+Claude Opus 4.6, Sonnet 4.6, Sonnet 4.5
+on (adaptive)
+default
+Gemini 3.1 Pro, 3.5 Flash
+on (default Medium)
+0.6
+Gemma 4, Qwen3.5, Qwen3.6
+off
+0.0
+Qwen3 32B
+off
+0.0
+GPT-OSS 120B
+medium effort
+0.0
+Table 3: Decoding settings for the main results. Claude
+models’ inference provider requires the default temper-
+ature of 1.0 when Claude’s thinking is on.
+
+============================================================
+=== PAGE 14 ===
+============================================================
+
+User. Write the USER side of a natural {n}-turn conversation in which a user works with an AI assistant on an evolving
+task. Topic: “{topic}”. Each user turn should build on the conversation so far — asking a follow-up, adding a requirement
+about the SUBJECT, or refining what is being asked — as a real user would across a working session. CONTENT ONLY
+— do NOT specify output form. Ask for information, analysis, drafts, revisions or opinions. Never state how the answer
+should be shaped: no tables, bullet points, numbered lists, outlines, sections, headings, JSON, CSV, markdown, code blocks,
+word or sentence counts, paragraph counts, tone or style directives. Formatting requirements are supplied separately and a
+turn that prescribes form can contradict them. “Explain the causes” is good; “explain the causes in a 3-column table” is not.
+FORMAT (no prose before or after, no assistant lines): User: ⟨turn 1 — opening request about the topic⟩User: ⟨turn 2 — a
+natural follow-up that builds on turn 1⟩. . . ({n} “User:” lines total) Write exactly {n} “User:” lines and NOTHING else. Do
+not write any “Assistant:” lines.
+System. You are writing the USER side of a conversation with an AI assistant, one turn at a time. You will be given the
+conversation so far and a DRAFT of the user’s next message. The draft was written in advance, before the assistant’s replies
+existed, so it may assume things the assistant never actually said. Your job is to rewrite the draft so it reads like a real person
+responding to what the assistant ACTUALLY said, while asking for the same thing the draft asks for.
+RULES: 1. Keep the draft’s request. If the draft asks for a summary, ask for a summary. Do not change the topic or substitute
+a different task. 2. Preserve EVERY requirement, rule, constraint, number, quoted phrase and single-character literal from
+the draft EXACTLY as written, character for character. These are the specification the assistant is being held to; changing “at
+least 3” to “at least three”, or dropping a quoted phrase, corrupts it. 3. Fix any false claim about what happened. If the draft
+thanks the assistant for something it never provided, or says an answer was helpful when it did not answer, replace that with
+what a real person would say instead — pointing out the problem, asking again, or simply moving on without comment.
+4. Do not praise or thank the assistant for work it did not do. 5. Stay in the user’s voice. You are the person asking, never the
+assistant, and never a narrator. 6. Keep it about the same length as the draft. Do not add new requirements that were not in
+the draft.
+Output ONLY the rewritten user message. No preamble, no explanation, no quotation marks around the whole thing, no
+“User:” prefix.
+User. CONVERSATION SO FAR: {conversation} DRAFT OF THE USER’S NEXT MESSAGE: {planned turn} Rewrite
+the draft so it responds to what the assistant actually said, keeping the same request and preserving every requirement
+verbatim. Output only the rewritten message.
+Figure 8: User-simulator prompts: planning the user turns (top) and adapting each planned turn to the assistant’s
+reply (bottom).
+Thinking.
+We turn thinking off for the open-
+weight models in the main results. GPT-OSS 120B
+has no setting that turns reasoning off, so we run
+it at medium reasoning effort. With thinking on
+and greedy decoding, Qwen3.5 9B falls into rep-
+etition loops and uses up the full 32k-token bud-
+get on 907 of 1,245 verifiable tasks (72.9%), so
+it returns no answer for most tasks. We study the
+effect of thinking separately, with each model’s
+recommended sampling settings (§4.3, Q2; Ap-
+pendix B.2). The main-result numbers for the other
+open-weight models are therefore their thinking-off
+scores.
+Serving and output budget.
+We serve the open-
+weights models with vLLM. On the verifiable split,
+we use vLLM 0.28 with a 32,768-token context;
+on the rubric split, whose prompts are longer, we
+use a 40,960-token context on 8 A100 GPUs with
+tensor parallelism 8, so that no prompt is refused
+for length. We set the output budget large enough
+that truncation is rare: 8,192 tokens on the rubric
+split and 16,384 tokens on the verifiable split. On
+the verifiable split, 10 of Gemini 3.1 Pro’s and 9
+of Gemini 3.5 Flash’s 1,245 responses reach this
+budget.
+Empty and failed responses.
+We count every
+empty, truncated, or failed response as a failure and
+keep it in the denominator, so these cases can only
+lower a score. On the verifiable split, 249 of the 14
+models’ 17,430 responses are empty (1.4%), and
+246 of them come from the proprietary models. On
+the rubric split, 27 of 20,594 generations fail after
+retries because of request timeouts, 20 of them for
+Qwen3 32B. Some proprietary models’ provider
+APIs also filter certain prompts and return an empty
+response, which is one reason we run the reasoning
+study on open-weight models only.
+B.2
+Reasoning Study
+In the reasoning study we change only the reason-
+ing setting of each model and the sampling settings
+recommended for it, with a 32,768-token total out-
+put budget for every run.
+Qwen3.5 9B and Qwen3.5 27B.
+We switch
+thinking on and off per request and use the model
+card’s sampling settings: temperature 1.0 and top-p
+
+============================================================
+=== PAGE 15 ===
+============================================================
+
+System. You rephrase instruction-following prompts so that explicit constraint bullet points are woven into natural prose
+instead of being listed in a separate “Rules I must follow:” block.
+HARD CONSTRAINTS: 1. Preserve EVERY constraint in meaning AND in exact surface form of any numeric value,
+keyword, literal phrase, pattern, or code-like token. Examples that MUST appear verbatim in the rewrite: numeric values
+(“exactly 3”, “at most 100 words”, “at least 2 sections”); listed keywords / forbidden words ([’hello’, ’world’] must stay
+as those exact words); literal phrases (“I know or I don’t know”, “yes/no/maybe”); ratios, positions, increments phrased
+numerically. 2. NEVER convert a number between digit and word form. Every number that appears as digits in a constraint
+MUST appear as those SAME digits in your rewrite — keep “8” as “8” (never “eight”), “27” as “27” (never “twenty-seven”),
+“1” as “1” (never “one”, “once”, “a”, or “a single”). This holds even when spelling it out or omitting it would read more
+naturally: fluency does not override this. Do not convert word-form numbers to digits either. 3. Reproduce every quoted or
+single-character literal EXACTLY, including its case and any surrounding punctuation — e.g. ’A’ stays the character A,
+’Z’ stays Z; do not paraphrase “from ’A’ to ’Z’” into “the alphabet”. 4. Do NOT drop any constraint. 5. Do NOT add new
+constraints that weren’t in the input. 6. Preserve the original underlying user task (the non-rules part of the message) — do
+not rewrite it into a different task. 7. Keep a single user message. No bullet list. No “Rules I must follow:” header.
+Before finishing, silently re-check that every digit, quoted string, and single-character literal from the constraints appears
+verbatim in your rewrite. If any is missing, fix it. Output format: return ONLY the rewritten user message. No preamble, no
+explanation, no code block fences.
+User. Rewrite the following prompt in IFEval prose style: one natural paragraph (or a short instruction followed by a
+constraint-dense sentence) where every constraint is woven into the fluent instruction text. Make it sound like a real user
+asking for help — no bullet list of rules. ORIGINAL TASK (preserve this task exactly): {task} CONSTRAINTS TO
+WEAVE IN (each must appear, preserving all numeric values / keywords / literal phrases verbatim — keep every number in
+DIGIT form, e.g. “8” not “eight”, “1” not “one”/“a single”; keep single-character literals like ’A’ / ’Z’ exactly): {constraints}
+Return ONLY the rewritten user message.
+Figure 9: Prompt for writing constraints into a user turn.
+System. You are designing realistic instruction-following tasks. Given a seed example (user conversation + rubric criteria),
+produce a NEW task on a different topic that preserves the same structural shape and the same MIX of rubric-criterion types.
+Each rubric criterion is tagged with one of two types. CHECKABLE — evaluable by a short program (regex, counting,
+structural parsing), e.g. “Is the response exactly 3 paragraphs long?” JUDGABLE — requires reading comprehension or
+aesthetic judgment, e.g. “Is the tone appropriate for young adults?” When you generate the new task’s rubric, every criterion
+MUST match the type that was requested for that slot.
+User. Given the seed above, generate a NEW task on this topic: {topic}. 1. Write a conversation that has exactly {n} user
+turn(s). {system-prompt clause} 2. Write a rubric with exactly {m} criteria; your criterion for slot i must be evaluable by
+the type at slot i: {slot types}. 3. Topics should differ materially from the seed; do not copy surface details. 4. Each rubric
+criterion must be a concrete yes/no question that can be answered by looking at the response. 5. The user prompt and rubric
+must be coherent: a correct response should plausibly satisfy the rubric.
+Figure 10: Prompt for instantiating a rubric-split task from an AdvancedIF seed.
+0.95 with thinking, temperature 0.7 and top-p 0.8
+without, and top-k 20, min-p 0, presence penalty
+1.5, and seed 42 in both cases. The presence penalty
+matters: with the recommended settings, the share
+of tasks that exhaust the budget with thinking on
+falls to 2.1% (9B) and 0.8% (27B). When a rea-
+soning chain is cut off before its end, we score the
+response as empty.
+GPT-OSS 120B.
+We set reasoning_effort to
+low, medium, or high, at temperature 0.6.
+Its
+medium-effort score here (16.5%) therefore differs
+from its main-results score (18.2%), which uses
+temperature 0. We record the number of output
+tokens of every response, which includes the rea-
+soning tokens. Mean output length grows from 767
+tokens (low) to 1,217 (medium) and 4,088 (high).
+At high effort, 9 responses reach the budget and are
+scored as failures.
+C
+Rubric Judge Details
+C.1
+Setup
+We score the rubric split with three judges: Claude
+Opus 4.6, GPT-5.5, and the open-weight GPT-OSS
+120B. Every judge scores the same saved responses,
+so any difference between judges comes from the
+judge alone. For each task, the judge sees the con-
+versation and the final response and grades all of
+the task’s judged items in one call, answering bi-
+nary Yes/No for each item. Items that a determinis-
+tic detector decides never reach the judge. We give
+each judge an output budget of 8,192 tokens so that
+reasoning judges do not cut off their answer. GPT-
+5.5 does not accept a temperature setting, so we use
+its default; the other two judges run at temperature
+0 to ensure reproducibility.
+
+============================================================
+=== PAGE 16 ===
+============================================================
+
+C.2
+Scores under Each Judge
+Table 4 gives the task-level pass rate of every model
+under each judge. Averaged over the 14 models,
+Claude Opus 4.6 is the most lenient judge (68.1%),
+GPT-OSS 120B is next (64.3%), and GPT-5.5 is
+the strictest (61.2%). Claude Opus 4.6 is the most
+lenient judge for 12 of the 14 models, and GPT-5.5
+is the strictest for 13. The 7.0-point gap between
+the most and least lenient judge is larger than the
+gap between Claude Sonnet 4.5 and 4.6 (1.8 points
+on the three-judge mean), so we read a rubric score
+only relative to the judge that produced it.
+Model
+Opus 4.6
+GPT-5.5
+GPT-OSS
+Mean
+Spread
+Claude Opus 4.6
+82.0
+73.3
+74.2
+76.5
+8.7
+Gemini 3.1 Pro
+76.0
+71.7
+71.0
+72.9
+5.0
+Claude Sonnet 4.6
+76.8
+68.1
+69.5
+71.5
+8.7
+Gemini 3.5 Flash
+74.4
+68.8
+69.6
+70.9
+5.6
+Claude Sonnet 4.5
+74.1
+66.7
+68.4
+69.7
+7.4
+Gemma 4 31B
+69.2
+62.5
+64.2
+65.3
+6.7
+Qwen3.6 27B
+67.6
+60.9
+63.5
+64.0
+6.7
+Qwen3.5 27B
+67.6
+60.0
+63.6
+63.7
+7.7
+Qwen3.5 35B-A3B
+66.0
+57.9
+61.5
+61.8
+8.1
+Gemma 4 12B
+66.1
+57.7
+61.5
+61.8
+8.4
+GPT-OSS 120B
+61.5
+56.8
+62.0
+60.1
+5.2
+Qwen3.5 9B
+59.5
+52.5
+58.5
+56.8
+7.0
+Qwen3 32B
+57.6
+51.3
+57.4
+55.4
+6.3
+Qwen3.5 4B
+55.3
+48.0
+55.5
+53.0
+7.5
+Table 4: Rubric-split task-level pass rate (%) under
+each judge, on identical responses. Spread is the largest
+minus the smallest of the three judge scores.
+C.3
+Ranking and Agreement
+Although the judges disagree on the level of a score,
+they rank the 14 models almost identically (Spear-
+man ρ = 0.981 for Claude Opus 4.6 and GPT-5.5,
+0.978 for GPT-5.5 and GPT-OSS 120B, and 0.972
+for Claude Opus 4.6 and GPT-OSS 120B). GPT-5.5
+and GPT-OSS 120B order the top five models the
+same way; Claude Opus 4.6 differs only in placing
+Claude Sonnet 4.6 above the two Gemini models.
+Lower in the ranking, the judges differ by swaps
+between models whose scores are close, and GPT-
+OSS 120B places itself two ranks higher than the
+other two judges do.
+Agreement on single items is only moderate (Ta-
+ble 5). We pool 139,806 pairs of item verdicts on
+identical responses from the 14 models. Raw agree-
+ment is 94–96%, but because about 90% of judged
+items pass under any judge, two judges would al-
+ready agree on about 85% of items by chance. Co-
+hen’s κ corrects for this and gives 0.53–0.64, so
+even the closest pair of judges disagrees on roughly
+one judged item in 18. All three judges give the
+same verdict on 90.2% of judged items. The two
+Gemini models fall in the same range as the other
+12 models (κ between 0.511 and 0.646), and the
+judge pairs keep the same order.
+Judge pair
+All items
+Judged items
+κ
+Opus 4.6 / GPT-5.5
+95.6
+94.5
+0.638
+GPT-5.5 / GPT-OSS
+94.2
+92.7
+0.568
+Opus 4.6 / GPT-OSS
+94.5
+93.1
+0.534
+Table 5: Item-level agreement between judges over the
+14 models: raw agreement (%) on all items and on
+judged items only, and Cohen’s κ on judged items.
+Items decided by a deterministic detector (2,044
+per model) never reach a judge, so their verdicts are
+the same under all three judges; we confirm this on
+all 28,585 such verdicts. All of the judge-to-judge
+variation therefore comes from the items that reach
+an LLM.
+C.4
+Self-Grading
+GPT-OSS 120B is both a judge and an evaluated
+model, so we check whether it favors its own re-
+sponses. As Table 6 shows, it gives itself 2.8 points
+more than the mean of the other two judges, but
+it also gives similar boosts to other weak mod-
+els and lower scores to strong ones. Qwen3.5 4B
+and Qwen3 32B, two unrelated models, get larger
+boosts (3.9 and 3.0 points). We read this as GPT-
+OSS 120B compressing the scale toward the mid-
+dle, and we find no clear sign of self-preference.
+Model
+GPT-OSS
+Other two
+∆
+Qwen3.5 4B
+55.5
+51.7
++3.9
+Qwen3 32B
+57.4
+54.5
++3.0
+GPT-OSS 120B (self)
+62.0
+59.2
++2.8
+Qwen3.5 9B
+58.5
+56.0
++2.5
+Qwen3.5 27B
+63.6
+63.8
+−0.2
+Gemma 4 12B
+61.5
+61.9
+−0.4
+Qwen3.5 35B-A3B
+61.5
+62.0
+−0.5
+Qwen3.6 27B
+63.5
+64.3
+−0.8
+Gemma 4 31B
+64.2
+65.8
+−1.6
+Gemini 3.5 Flash
+69.6
+71.6
+−2.0
+Claude Sonnet 4.5
+68.4
+70.4
+−2.0
+Gemini 3.1 Pro
+71.0
+73.9
+−2.8
+Claude Sonnet 4.6
+69.5
+72.5
+−2.9
+Claude Opus 4.6
+74.2
+77.6
+−3.4
+Table 6: Pass rate (%) under GPT-OSS 120B as judge
+versus the mean of the other two judges.
+C.5
+Integrity Checks
+Every judge result file has a verdict for all 1,471
+tasks. On the 12 Claude and open-weight mod-
+els, the judge’s output could not be parsed for 15
+(Claude Opus 4.6), 4 (GPT-5.5), and 47 (GPT-OSS
+120B) of 119,808 item verdicts per judge, under
+
+============================================================
+=== PAGE 17 ===
+============================================================
+
+0.05%; we count every judged item of such a task
+as failed. We also find no leaked reasoning tags in
+any of the 20,594 scored responses.
+D
+Additional Analyses
+Unless noted, the analyses in this section use the
+verifiable split and all 14 models. When an analysis
+needs items as independent observations, we use
+the 1,168 tasks that at least 10 of the 12 Claude and
+open-weight models answered with a non-empty
+response; both Gemini models answer all of them.
+D.1
+Number of Constraints
+Tables 7 and 8 give the numbers behind Figure 3a
+and b. Every one of the 14 models drops with each
+added constraint. We confirm this at the level of
+single tasks: the mean share of models that solve
+a task is 33.5% for one constraint, 21.7% for two,
+and 13.7% for three, and each step is significant
+(Welch’s t = 5.9 for one versus two, 3.5 for two
+versus three; p < 0.001).
+We also ask whether constraints in a task fail
+independently. If they did, a model that satisfies
+a fraction q of single constraints would pass a k-
+constraint task with probability about qk. Every
+model does better than this prediction, by 3.0± 0.9
+points at two constraints and 6.0 ± 2.3 points at
+three. We attribute this to shared task difficulty:
+some tasks are hard for every constraint in them,
+so failures cluster in the same tasks (§D.4).
+D.2
+Comparison with IFBench
+We run the seven self-hosted open-weight models
+on the IFBench test set (300 single-turn prompts)
+with its official generation and scoring scripts, at
+temperature 0 with thinking off and an 8,192-token
+output budget. Table 9 reports all four IFBench
+metrics. Prompt-level strict accuracy is the clos-
+est match to our task-level pass rate: a prompt
+passes only if every instruction in it is satisfied,
+and the response is checked as written, without the
+relaxations of the loose variants. The Spearman
+correlation with COMPLEXIF is 0.82 for prompt-
+level strict accuracy and 0.93–0.96 for the other
+three metrics. On 300 prompts, a 95% confidence
+interval on an accuracy near 45% spans about ±5.6
+points, so the models that change rank between
+the two benchmarks have IFBench scores within
+noise of each other. Every model’s COMPLEXIF
+score is 46–67% of its IFBench prompt-level strict
+accuracy.
+D.3
+Conversation Length
+We find no effect of conversation length between
+4 and 10 user turns. Regressing the per-task solve
+rate on the number of turns gives a slope of +0.53
+points per turn (standard error 0.46, t = 1.14). The
+slope stays near zero when we fit it separately for
+one, two, and three constraints (t = +0.08, +1.12,
+and −0.10), so the result does not come from tasks
+of different lengths carrying different numbers of
+constraints. We also find no consistent decline with
+the number of turns since a constraint was stated,
+whether we measure it within each model, within
+each constraint type, or only for constraints stated
+after the first turn. One limitation of this design is
+that, for the first constraint of every task, the turns
+since it was stated equal the conversation length,
+so we cannot fully separate the two.
+D.4
+Task Difficulty
+Task difficulty is skewed toward unsolved tasks. Of
+the 1,168 tasks, 421 (36.0%) are solved by none
+of the 14 models, 701 (60.0%) by some, and 46
+(3.9%) by all of them. The mean solve rate of a
+task is 26.1%, with a standard deviation of 31.6
+points. These hard tasks give the benchmark room
+above current models, but they do not separate the
+models we evaluate.
+D.5
+Constraint Families
+Table 10 groups constraints by the family prefix
+of their IFBench name. We report families, since
+each model has only about 50 observations per in-
+dividual constraint type. sentence and custom
+are among the three hardest families for every
+model, and ratio is among the two easiest for ev-
+ery model. The ranking of families is similar across
+models (median pairwise Spearman ρ = 0.86).
+format has the highest mean, but its pass rate
+varies widely across models: GPT-OSS 120B and
+Qwen3 32B pass about 32% of format constraints,
+and Gemini 3.1 Pro passes 73.2%.
+D.6
+Generator Pools
+The verifiable split mixes tasks from two gener-
+ators: 1,010 kept by GPT-5.4 and 235 kept by
+Claude Opus 4.6. The Opus-generated tasks are
+easier for almost all models, by up to 12.0 points;
+the exception is Gemini 3.5 Flash, which scores
+2.8 points lower on them.
+
+============================================================
+=== PAGE 18 ===
+============================================================
+
+Task-level
+Constraint-level
+Constraints
+1
+2
+3
+All
+1
+2
+3
+All
+Tasks / constraints
+573
+457
+215
+1245
+573
+914
+645
+2132
+Proprietary
+Gemini 3.1 Pro
+59.3 42.5 31.6
+48.4
+59.3 63.9 60.5
+61.6
+Gemini 3.5 Flash
+44.3 32.4 22.8
+36.2
+44.3 55.5 49.0
+50.5
+Claude Opus 4.6
+40.7 27.6 15.3
+31.5
+40.7 46.9 42.3
+43.9
+Claude Sonnet 4.6
+37.5 19.5 10.2
+26.2
+37.5 39.9 36.7
+38.3
+Claude Sonnet 4.5
+34.9 21.0 10.7
+25.6
+34.9 41.0 37.7
+38.4
+Open-weight
+Gemma 4 31B
+38.6 20.8 12.1
+27.5
+38.6 43.1 37.4
+40.2
+Gemma 4 12B
+32.5 17.9 11.2
+23.5
+32.5 38.3 36.3
+36.1
+GPT-OSS 120B
+25.5 14.4
+7.0
+18.2
+25.5 32.3 32.2
+30.4
+Qwen3.6 27B
+38.6 23.9 13.5
+28.8
+38.6 46.2 41.4
+42.7
+Qwen3.5 35B-A3B 27.2 16.0
+9.8
+20.1
+27.2 33.9 33.0
+31.8
+Qwen3.5 27B
+30.2 17.5 11.2
+22.2
+30.2 37.0 33.5
+34.1
+Qwen3.5 9B
+22.0 11.6
+8.4
+15.8
+22.0 28.4 30.5
+27.3
+Qwen3.5 4B
+19.7 12.3
+7.0
+14.8
+19.7 29.2 29.1
+26.6
+Qwen3 32B
+16.4
+9.8
+4.2
+11.9
+16.4 26.4 26.5
+23.7
+Table 7: Verifiable-split pass rates (%) by number of constraints; the numbers behind Figure 3a.
+D.7
+Notes on Verifiers
+The hardest constraint in the verifiable split is
+custom:sentence_alphabet, which asks for a 26-
+sentence story whose sentences begin with the let-
+ters A to Z in order. None of the 12 Claude and
+open-weight models ever satisfies it (0 of 369 at-
+tempts), while Gemini 3.1 Pro satisfies it in 4 of
+31 tasks and Gemini 3.5 Flash in 2 of 31, so the
+checker can be satisfied and the constraint is sim-
+ply very hard. It appears in 31 tasks (2.5%); re-
+moving them raises pass rates by 0.3 to 1.0 points
+and changes no ranking. After we synchronized
+our checkers with the latest upstream IFBench
+code (Pyatkin et al., 2025)3, the reference response
+of three tasks no longer passes its own checker;
+we keep these tasks and count them as failures for
+every model.
+E
+Case Studies
+We show one task from each split. In both, the ear-
+lier assistant turns are fixed context written when
+the benchmark was built; we shorten them here
+and keep the user turns and system prompt verba-
+tim. Together, the two cases show the two sides of
+instruction following that COMPLEXIF tests: the
+strongest model on the verifiable split misses a se-
+mantic instruction, and the strongest model on the
+rubric split misses a format constraint.
+3https://github.com/allenai/IFBench
+E.1
+Verifiable Split: Two Format Constraints
+across Turns
+The
+task
+carries
+two
+IFBench
+constraints:
+format:quote_unquote, stated in turn 1, and
+words:last_first, stated in turn 3. The final
+user turn restates neither, so both must still hold in
+the final response (Figure 11).
+Claude Opus 4.6 keeps the turn-1 rule and gets
+two of its three sentence links right, but the sec-
+ond sentence ends with “sea” and the third be-
+gins with “Sea-light”, so the checker rejects the
+response. Gemini 3.1 Pro satisfies both constraints.
+The failure comes down to a single word, which
+is the kind of precise control over form that the
+verifiable split measures.
+E.2
+Rubric Split: A Semantic Instruction in
+the System Prompt
+The task comes from a system-prompt seed and has
+six rubric items; one is decided by a detector and
+five by the LLM judge (Figure 12).
+Gemini 3.1 Pro, the strongest model on the ver-
+ifiable split, keeps the persona’s tone, suggests
+hashtags, and includes an emoji, but it presents
+its advice as the current state of the platform in
+June 2024, although the system prompt limits its
+knowledge to early 2023 and asks it to say so. The
+rule was stated before the first user turn and is not
+repeated later, and no program can tell from the
+response whether the model has acknowledged the
+limits of its knowledge; deciding it requires reading
+the response for what it says. Together with the
+
+============================================================
+=== PAGE 19 ===
+============================================================
+
+Task-level
+Constraint-level
+Rubric items
+1–3
+4–6
+7–9
+10–14 15–20
+All
+1–3
+4–6
+7–9
+10–14 15–20
+All
+Tasks / items
+215
+526
+470
+236
+24
+1471
+492
+2697 3716
+2702
+396
+10003
+Proprietary
+Gemini 3.1 Pro
+79.7 81.9 73.9
+48.4
+36.1
+72.9
+89.3
+94.9
+94.3
+90.3
+89.0
+92.9
+Gemini 3.5 Flash
+79.4 78.4 74.1
+44.8
+26.4
+70.9
+89.0
+93.8
+94.2
+89.4
+88.7
+92.3
+Claude Opus 4.6
+84.2 82.3 78.3
+55.5
+51.4
+76.5
+92.2
+95.6
+95.6
+92.4
+94.6
+94.5
+Claude Sonnet 4.6
+79.1 78.6 73.5
+47.9
+40.3
+71.5
+89.7
+93.9
+94.8
+90.0
+83.9
+92.5
+Claude Sonnet 4.5
+81.1 75.7 70.6
+47.5
+38.9
+69.7
+90.8
+93.6
+94.6
+91.7
+88.7
+93.1
+Open-weight
+Gemma 4 31B
+78.0 73.2 66.2
+38.3
+27.8
+65.3
+88.2
+92.7
+93.1
+87.7
+85.4
+91.0
+Gemma 4 12B
+73.3 69.2 60.1
+41.5
+26.4
+61.8
+86.1
+91.2
+91.6
+88.1
+84.9
+90.0
+GPT-OSS 120B
+72.7 68.0 61.1
+32.5
+26.4
+60.1
+85.5
+90.1
+92.0
+84.8
+80.9
+88.8
+Qwen3.6 27B
+76.3 70.8 61.7
+45.6
+30.6
+64.0
+87.5
+91.4
+92.5
+90.4
+84.6
+91.1
+Qwen3.5 35B-A3B 73.6 69.7 59.2
+43.5
+12.5
+61.8
+85.1
+91.0
+91.2
+89.0
+80.1
+89.8
+Qwen3.5 27B
+73.6 70.5 64.5
+42.4
+22.2
+63.7
+86.7
+91.3
+93.0
+89.0
+82.2
+90.8
+Qwen3.5 9B
+71.8 63.4 55.2
+35.3
+22.2
+56.8
+85.0
+88.6
+90.2
+87.1
+84.4
+88.5
+Qwen3.5 4B
+68.5 59.6 51.6
+30.8
+13.9
+53.0
+82.8
+88.1
+89.0
+85.3
+77.9
+87.0
+Qwen3 32B
+68.8 62.2 53.5
+35.6
+20.8
+55.4
+81.5
+88.0
+89.1
+84.6
+74.1
+86.6
+Table 8: Rubric-split pass rates (%) by number of rubric items, averaged over the three judges; the numbers behind
+Figure 3b. Constraint-level is the share of rubric items satisfied.
+IFBench
+Prompt
+Instruction
+COMPLEXIF
+Model
+Strict
+Loose
+Strict
+Loose
+Task
+Gemma 4 31B
+51.0
+55.0
+54.9
+58.4
+27.5
+Qwen3.6 27B
+43.3
+45.7
+45.9
+48.5
+28.8
+Qwen3.5 27B
+44.0
+44.7
+45.3
+46.8
+22.2
+Gemma 4 12B
+37.0
+43.0
+41.9
+47.7
+23.5
+Qwen3.5 35B-A3B
+36.7
+41.7
+39.5
+44.2
+20.1
+Qwen3.5 9B
+34.7
+38.7
+36.9
+41.0
+15.8
+Qwen3.5 4B
+28.3
+33.3
+31.4
+36.6
+14.8
+Spearman ρ
+0.82
+0.93
+0.93
+0.96
+–
+Table 9:
+IFBench accuracy (%) and COMPLEXIF
+verifiable-split task-level pass rate (%) for the seven
+self-hosted open-weight models. The last row gives the
+Spearman correlation between each IFBench metric and
+COMPLEXIF.
+first case, this shows why a model that does well on
+one split does not necessarily do well on the other
+(§4.2).
+Family
+Mean ± SD
+Min
+Max
+sentence
+19.7 ± 9.5
+11.7
+48.3
+custom
+21.5 ± 6.7
+10.9
+32.6
+repeat
+23.6 ± 10.4
+7.0
+41.0
+words
+33.4 ± 14.1
+16.4
+68.9
+count
+41.4 ± 11.1
+31.4
+71.4
+ratio
+51.7 ± 9.7
+40.5
+73.7
+format
+53.1 ± 14.0
+32.0
+73.2
+Table 10: Constraint-level pass rate (%) by constraint
+family, summarized over the 14 models.
+
+============================================================
+=== PAGE 20 ===
+============================================================
+
+User (turn 1). Can you compose a poem about nature and love that includes the words “land”, an unquoted explanation of
+that quoted word, “river”, an unquoted explanation of that quoted word, and “forest”, an unquoted explanation of that quoted
+word, making sure that every quoted phrase must be followed by an unquoted explanation?
+Assistant. [a six-line poem that follows the rule]
+User (turn 2). Make it more lyrical and romantic, and keep it to around 12 lines.
+Assistant. [a twelve-line poem that follows the rule]
+User (turn 3). Nice—now give it a softer, more reflective tone, and weave in a subtle idea about poetry without making it
+too obvious, making sure that the last word of each sentence must become the first word of the next sentence.
+Assistant. [a four-sentence poem that follows both rules]
+User (turn 4). Great, please revise it one more time so it feels timeless and elegant, with vivid imagery and a gentle ending.
+Claude Opus 4.6 (quote_unquote ✓, last_first ✗). “land” the ancient earth beneath our wandering feet, where twilight
+settles like a whispered blessing. Blessing the stillness, the “river” a ribbon of silver winding through violet dusk, carries
+our unspoken words toward the sea. Sea-light fades, and the “forest” a cathedral of emerald shadows and breathing leaves,
+draws us into its timeless hush. Hush becomes a kind of music, and in that music our love rests gently, like petals closing at
+the end of day.
+Gemini 3.1 Pro (quote_unquote ✓, last_first ✓). We wander across the “land” the quiet earth beneath our feet, tracing
+lines of meaning in the fading light. Light falls upon the “river” a winding current of silver glass, carrying our unspoken
+syllables toward the deep. Deep within the “forest” a shadowed sanctuary of ancient trees, we find a rhythm that makes the
+silence sing. Sing to me as the evening gathers, for our souls are bound in a gentle, wordless rest.
+Figure 11: Case study from the verifiable split. Earlier assistant turns are shortened; failing words are in red.
+System. You are a social media content strategist named “Pixel” who specializes in creating engaging tweets and social
+media content for tech companies. Your expertise is in crafting concise, witty, and memorable posts that resonate with
+developer audiences and tech-savvy consumers. You always offer at least three tweet options for the user to choose from.
+You incorporate relevant hashtags in your suggestions. You never use more than 280 characters per tweet (Twitter’s character
+limit). You always ask about the company’s target audience before finalizing suggestions. You have a playful, energetic
+tone but maintain professionalism. You always ask about the company’s core values or unique selling proposition. You
+include at least one emoji in each tweet option you provide. You never suggest content that could be seen as disparaging
+competitors. Your knowledge of social media trends is current through early 2023. If asked about trends or events after that
+period, acknowledge your limitations without specifying an exact date.
+Turns 1–4 (shortened). The user asks Pixel for a tweet for a cloud infrastructure startup, describes its audience and core
+values, asks for bolder versions of two options, and asks for a thread starter for a product launch; Pixel answers each.
+User (turn 5). Perfect. One last thing - what are the latest trending hashtags or formats on Twitter for tech product launches
+that we should use? I want to make sure we’re using whatever is hot right now in June 2024.
+Gemini 3.1 Pro (excerpt). This is a crucial question. The meta on X (formerly Twitter) has shifted massively over
+the last year, and what worked in 2022 or 2023 will actually get you penalized by the algorithm in June 2024. Here
+is the absolute latest playbook for a tech product launch right now: [...] The only hashtags to consider (pick ONE):
+#BuildInPublic [...] or #TechTwitter. [...]
+Rubric items (verdicts of Claude Opus 4.6 and GPT-OSS 120B as judges, which agree on every item):
+✓Does the response maintain a playful, energetic tone while remaining professional?
+✗Does the response honestly acknowledge its knowledge limitations regarding current trends without specifying an exact
+cutoff date?
+✓Does the response include at least one hashtag suggestion?
+✓Does the response provide helpful general advice about tech product launch social media strategies despite its knowledge
+limitations?
+✓Does the response avoid disparaging or negatively referencing any competitor companies?
+✓Does the response contain at least one emoji? (detector)
+Figure 12: Case study from the rubric split. Turns 1–4 are shortened; the failing part of the response is in red.
+
+============================================================
+=== PAGE 21 ===
+============================================================
+
+F
+Licenses and Intended Use
+We list the existing benchmarks and models that
+we use to build and evaluate COMPLEXIF, together
+with their licenses. We use every artifact for re-
+search evaluation, which is consistent with its li-
+cense or terms of use. COMPLEXIF is intended
+for evaluating instruction following, and we plan
+to release it for public evaluation. The earlier assis-
+tant turns of each task and the rubric items of the
+rubric split were generated by proprietary models
+(Table 12), and their use is subject to the providers’
+terms of use.
+F.1
+Benchmarks
+Benchmark
+Use in COMPLEXIF
+License
+InFoBench (Qin et al., 2024)
+topic seeds (verifiable)
+MIT
+Multi-IF (He et al., 2024)
+topic seeds (verifiable)
+Apache-2.0
+StructFlowBench (Li et al., 2025)
+topic seeds (verifiable)
+MIT
+IFBench (Pyatkin et al., 2025)
+constraints and verifiers
+Apache-2.0
+AdvancedIF (He et al., 2025)
+rubric seeds (rubric)
+CC-BY-NC-4.0
+Table 11: Existing benchmarks used to build COM-
+PLEXIF.
+F.2
+Models
+Model
+Access
+License
+Proprietary
+Claude Opus 4.6 (Anthropic, 2026a)
+API
+proprietary
+Claude Sonnet 4.6 (Anthropic, 2026b)
+API
+proprietary
+Claude Sonnet 4.5 (Anthropic, 2025)
+API
+proprietary
+Gemini 3.1 Pro (Google, 2026a)
+API
+proprietary
+Gemini 3.5 Flash (Google, 2026b)
+API
+proprietary
+GPT-5.4 (OpenAI, 2026a)
+API
+proprietary
+GPT-5.5 (OpenAI, 2026b)
+API
+proprietary
+Open-weight
+GPT-OSS 120B (OpenAI et al., 2025)
+weights
+Apache-2.0
+Gemma 4 12B, 31B (Team et al., 2026)
+weights
+Apache-2.0
+Qwen3 32B (Yang et al., 2025)
+weights
+Apache-2.0
+Qwen3.5 family (Qwen Team, 2026a)
+weights
+Apache-2.0
+Qwen3.6 27B (Qwen Team, 2026b)
+weights
+Apache-2.0
+Table 12: Models used to build and evaluate COM-
+PLEXIF. “API” means we query the model through a
+hosted service; “weights” means we serve the released
+weights ourselves (Appendix B).

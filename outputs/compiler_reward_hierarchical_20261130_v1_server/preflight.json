@@ -1,0 +1,62 @@
+{
+  "status": "PASS",
+  "archive_sha256": "6e1175d4c3894126f188899532537f1bbd0dbfee3ac37cb6a23de5b43522271a",
+  "source_files": 150,
+  "fixed_sft_steps": 128,
+  "panel_hashes_verified": true,
+  "config": {
+    "experiment": "compiler-functional-first-hierarchical-reward-qwen3-0.6b-fixed128-sft-20261130",
+    "model": "models/Qwen3-0.6B",
+    "adapter": "outputs/compiler_reward_separation_20261129_early128_v1/initial_adapter",
+    "data": "data/processed_v5",
+    "seed": 42,
+    "panel_seed": 20261129,
+    "train_groups": 32,
+    "eval_groups_per_split": 24,
+    "eval_splits": [
+      "dev",
+      "test_tpl_ho",
+      "test_tool_ho"
+    ],
+    "arms": [
+      "separate_plain",
+      "hierarchical_plain",
+      "separate_whiten",
+      "hierarchical_whiten"
+    ],
+    "prompts_per_batch": 8,
+    "samples_per_prompt": 4,
+    "num_iterations": 2,
+    "learning_rate": 1e-05,
+    "weight_decay": 0.01,
+    "beta": 0.04,
+    "clip_epsilon": 0.2,
+    "advantage_epsilon": 0.0001,
+    "initial_ratio_tolerance": 0.05,
+    "max_seq_len": 2048,
+    "memory_max_seq_len": 2048,
+    "max_new_tokens": 384,
+    "train_seconds_cap": 3600,
+    "eval_seconds_cap": 1800,
+    "active_seconds_cap": 18000,
+    "reward_mode": "compiler_function_semantics",
+    "gpu_uuid": "GPU-9dde696c-de61-b1f2-eaf9-63b669eba739",
+    "sampling_contract": "Explicit generate keyword overrides temperature=1, top_p=1, top_k=0 and use_model_defaults=False; effective configuration recorded and checked",
+    "reference_panel": "reference_panel",
+    "reference_panel_sha256": {
+      "dev.jsonl": "b1d557bf28f3a707ab0d96009717e1626861b33c2ee19227e9634d02c9ae0c4a",
+      "test_tool_ho.jsonl": "0953a582446207b9a28bee8b0c52564f0a35bd489f1c9f4aae36a8a4be5154f5",
+      "test_tpl_ho.jsonl": "75de44cbe3b83e659bb5a62978020a3a2058592bbffa369f8e0af270d95060d6",
+      "train.jsonl": "7f4a9ddd66f0251873f3ca6316b09983a90412e02b8299a048e082facc8a3f59"
+    },
+    "initial_source_sha256": {
+      "initial_adapter/adapter_config.json": "25fd9c2d6051ab955c3fc672feea3b8cea35919bd114116532801781ffea50ea",
+      "initial_adapter/adapter_model.safetensors": "16502670393581e09a274c5cb98ba02e7242b81b0c3a19b475a78c3a92adbc47",
+      "initial_metrics.json": "04a4a0d456b77ce198ed05e1e12bd8d4980539852e9d23791e6c6414b836f4ab"
+    },
+    "initialization_kind": "fresh_fixed128_sft",
+    "initialization_selection": "Fixed 128 steps before probe; no evaluation-set selection.",
+    "hypothesis": "A functional-first hierarchy removes harmful constraint updates when functional outcomes differ, while retaining constraint learning among functionally tied rollouts.",
+    "pre_registered_gate": "Hierarchical must have nonnegative paired core F1 delta versus separate in both normalization arms, with bootstrap CI not wholly below zero, and no functional regression beyond 2 completed cases or more than 1 added none false alarm."
+  }
+}

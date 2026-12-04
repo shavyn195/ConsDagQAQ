@@ -48,14 +48,17 @@ def prepare(cfg):
     from transformers import AutoTokenizer
     from run_e1 import render_chat
     assert not (OUT/'registration.json').exists(), 'Preserve frozen registration'
-    meta = json.loads((OUT/'initial_metrics.json').read_text())
+    metadata_path = ROOT/'initialization_metadata.json'
+    metadata = json.loads(metadata_path.read_text())
+    assert metadata['initialization_kind'] == 'fresh_fixed128_sft'
+    assert metadata['training_metadata']['optimizer_steps'] == 128
     for name,digest in cfg['initial_source_sha256'].items():
         assert sha(OUT/name) == digest, name
     sources = {}
     panels = {}
     for i,split in enumerate(['train']+cfg['eval_splits']):
         path = ROOT/cfg['data']/(split+'.jsonl')
-        assert sha(path) == meta['data_sha256'][split]
+        assert sha(path) == metadata['data_sha256'][split], split
         sources[str(path.relative_to(ROOT))] = sha(path)
         panels[split] = sample_groups(read_rows(path), cfg['train_groups'] if i==0 else cfg['eval_groups_per_split'], cfg['panel_seed']+i)
     train_ids = {r['group_id'] for r in panels['train']}
@@ -70,12 +73,16 @@ def prepare(cfg):
         assert sha(reference) == cfg['reference_panel_sha256'][split+'.jsonl']
         assert read_rows(reference) == rows, 'Panel differs from fixed v3 task selection'
         (panel_dir/(split+'.jsonl')).write_bytes(reference.read_bytes())
-    paths = list((ROOT/'src').glob('*.py'))+[CONFIG,ROOT/'reports/compiler_reward_separation_protocol_20261129_early128_v1.md']
+    paths = list((ROOT/'src').glob('*.py'))+[CONFIG,metadata_path,
+        ROOT/'reports/compiler_reward_hierarchical_protocol_20261130_early128_v1.md']
     paths += [Path(__file__).parent/n for n in ['compiler_reward_components.py','compiler_reward_objective.py',
-        'compiler_reward_train_v3.py','compiler_reward_runner_early128_v1.py','audit_compiler_reward.py',
-        'audit_compiler_reward_early128_v1.py','audit_compiler_sampling_v3.py','compiler_policy_loader.py','compiler_sampling_contract.py','require_common_runtime.py',
-        'planner_grpo_core.py','reward_separation_objective.py','common.py']]
-    paths += [ROOT/'tests/test_compiler_reward_separation.py',ROOT/'configs/common_runtime_20261129.json']
+        'compiler_reward_train_v3.py','compiler_reward_runner_early128_v1.py',
+        'compiler_reward_hierarchical_orchestrator.py','server_compiler_hierarchical_early128_v1_wrapper.py',
+        'audit_compiler_reward.py','audit_compiler_reward_hierarchical_early128_v1.py',
+        'audit_compiler_sampling_v3.py','compiler_policy_loader.py','compiler_sampling_contract.py',
+        'require_common_runtime.py','planner_grpo_core.py','reward_separation_objective.py','common.py']]
+    paths += [ROOT/'tests/test_compiler_reward_separation.py',
+        ROOT/'tests/test_compiler_reward_hierarchical_audit.py',ROOT/'configs/common_runtime_20261129.json']
     hashes = {str(p.relative_to(ROOT)):sha(p) for p in paths}
     with zipfile.ZipFile(OUT/'registered_sources.zip','x',zipfile.ZIP_DEFLATED) as z:
         for p in paths: z.write(p,str(p.relative_to(ROOT)))
@@ -85,7 +92,7 @@ def prepare(cfg):
         archive_sha256=sha(OUT/'registered_sources.zip'),data_sha256=sources,model_sha256=model_hashes,
         adapter_sha256=adapter_hashes,panel_sha256={p.name:sha(p) for p in panel_dir.iterdir()},
         rows={s:len(v) for s,v in panels.items()},max_prompt_tokens=max(lengths),compiler_updated=True,
-        reference_training_metadata_sha256=sha(OUT/'initial_metrics.json'),
+        initialization_metadata_sha256=sha(metadata_path),
         environment=dict(python=sys.version,executable=sys.executable,
             packages={d.metadata['Name']:d.version for d in importlib.metadata.distributions()}))
     write(OUT/'registration.json',record)
@@ -96,6 +103,7 @@ def verify():
     r=json.loads((OUT/'registration.json').read_text())
     for kind in ['source_sha256','data_sha256','model_sha256','adapter_sha256']:
         for name,digest in r[kind].items(): assert sha(ROOT/name)==digest,name
+    assert sha(ROOT/'initialization_metadata.json') == r['initialization_metadata_sha256']
     for name,digest in r['panel_sha256'].items(): assert sha(OUT/'panel'/name)==digest,name
     assert sha(OUT/'registered_sources.zip')==r['archive_sha256']
     return r

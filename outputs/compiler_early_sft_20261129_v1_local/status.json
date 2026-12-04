@@ -1,19 +1,104 @@
 {
   "pipeline_state.json": {
-    "utc": "2026-11-29T10:29:05.112696+00:00",
+    "utc": "2026-11-29T10:51:37.441185+00:00",
     "pid": 372450,
-    "status": "waiting_for_gpu"
+    "status": "failed",
+    "error": "AssertionError(('probe', 1))"
   },
-  "gpu_lock_receipt.json": null,
-  "results/sft/metadata.json": null,
+  "gpu_lock_receipt.json": {
+    "acquired_utc": "2026-11-29T10:48:48.201661+00:00",
+    "gpu": {
+      "index": "0",
+      "name": "NVIDIA GeForce RTX 4080 SUPER",
+      "uuid": "GPU-9dde696c-de61-b1f2-eaf9-63b669eba739",
+      "memory_used_mib": 1,
+      "memory_total_mib": 32760,
+      "memory_mib": "32760",
+      "driver": "595.71.05",
+      "compute_processes": [],
+      "training_processes": []
+    },
+    "path": "/tmp/consdag-v6-gpu-7d1b8b8a1116e71ddfcdf0b5.lock",
+    "released_utc": "2026-11-29T10:51:37.440651+00:00"
+  },
+  "results/sft/metadata.json": {
+    "status": "complete",
+    "initialization_kind": "fresh_fixed_step_sft",
+    "seed": 42,
+    "config": {
+      "experiment": "compiler-qwen3-0.6b-v5-fixed128-sft-and-reward-signal-20261129-v1",
+      "model": "models/Qwen3-0.6B",
+      "data": "data/processed_v5/train.jsonl",
+      "train_sha256": "5334504af4397fe0acc087c87c04eb0789200b4a314be415792c28a142e3d413",
+      "model_sha256": "f47f71177f32bcd101b7573ec9171e6a57f4f4d31148d38e382306f42996874b",
+      "tokenizer_sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4",
+      "panel_sha256": "7f4a9ddd66f0251873f3ca6316b09983a90412e02b8299a048e082facc8a3f59",
+      "seed": 42,
+      "epochs": 1,
+      "optimizer_steps": 128,
+      "learning_rate": 0.0002,
+      "lora_rank": 16,
+      "lora_alpha": 32,
+      "gradient_accumulation_steps": 4,
+      "max_seq_len": 1280,
+      "expected_train_rows": 12000,
+      "expected_order_prefix_sha256": "0e71d98d1bee33faba5c7f5725ca5d7e6c9e25c9ea051d662ddc87c20b036a49",
+      "sft_seconds_cap": 1200,
+      "probe_seconds_cap": 5400,
+      "wait_seconds_cap": 18000,
+      "gpu_uuid": "GPU-9dde696c-de61-b1f2-eaf9-63b669eba739",
+      "scope": "Fresh fixed-step SFT initialization in common runtime; not a historical checkpoint; no evaluation-set selection."
+    },
+    "optimizer_steps": 128,
+    "actual_training_examples": 512,
+    "data_sha256": {
+      "train": "5334504af4397fe0acc087c87c04eb0789200b4a314be415792c28a142e3d413"
+    },
+    "runtime": {
+      "status": "PASS",
+      "python": "3.10.19",
+      "packages": {
+        "torch": "2.5.1",
+        "transformers": "4.57.1",
+        "peft": "0.17.1",
+        "tokenizers": "0.22.1",
+        "accelerate": "1.13.0",
+        "numpy": "2.2.6",
+        "safetensors": "0.7.0",
+        "huggingface_hub": "0.36.2",
+        "sympy": "1.13.1",
+        "packaging": "25.0"
+      },
+      "cuda": "12.4",
+      "cudnn": 90100,
+      "platform": "Linux-5.15.0-78-generic-x86_64-with-glibc2.35",
+      "executable": "/root/autodl-tmp/consdag-envs/py310-torch251-cu124-v1/bin/python"
+    },
+    "source_train_lora_sha256": "c0b51ff280fda630c96084552eb6da15f7821c5d788bb0724c57ee52e77ea1b0",
+    "adapter_sha256": {
+      "README.md": "d644355eaca7541f13d23e1d360dc450b639c006b81c6e8f6d338e7cd763694a",
+      "adapter_model.safetensors": "16502670393581e09a274c5cb98ba02e7242b81b0c3a19b475a78c3a92adbc47",
+      "adapter_config.json": "25fd9c2d6051ab955c3fc672feea3b8cea35919bd114116532801781ffea50ea",
+      "chat_template.jinja": "a55ee1b1660128b7098723e0abcd92caa0788061051c62d51cbe87d9cf1974d8",
+      "tokenizer_config.json": "443bfa629eb16387a12edbf92a76f6a6f10b2af3b53d87ba1550adfcf45f7fa0",
+      "special_tokens_map.json": "76862e765266b85aa9459767e33cbaf13970f327a0e88d1c65846c2ddd3a1ecd",
+      "added_tokens.json": "c0284b582e14987fbd3d5a2cb2bd139084371ed9acbae488829a1c900833c680",
+      "vocab.json": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910",
+      "merges.txt": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5",
+      "tokenizer.json": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
+    },
+    "seconds": 162.6489137597382,
+    "peak_cuda_bytes": 5748849664,
+    "utc": "2026-11-29T10:51:32.509077+00:00"
+  },
   "results/sft/failure.json": null,
   "results/probe/summary.json": null,
   "results/probe/completion.json": null,
   "results/probe/failure.json": null,
-  "sft.log": null,
-  "probe.log": null,
-  "pipeline.log": "",
-  "results/sft/steps.jsonl_count": 0,
+  "sft.log": "`torch_dtype` is deprecated! Use `dtype` instead!\n{\"train_examples\": 12000, \"planned_optimizer_steps\": 3000, \"target_optimizer_steps\": 128}\n{\"optimizer_step\": 1, \"loss\": 0.6716511249542236, \"elapsed_s\": 28.4}\n{\"optimizer_step\": 100, \"loss\": 0.0009554470889270306, \"elapsed_s\": 108.4}\n{\"status\": \"complete\", \"optimizer_steps\": 128, \"seconds\": 162.6489137597382, \"peak_cuda_bytes\": 5748849664}\n",
+  "probe.log": "Traceback (most recent call last):\n  File \"/root/autodl-tmp/consdag-compiler-early-sft128-20261129-v1/scripts/research_followup/compiler_early_signal_probe.py\", line 247, in <module>\n    main()\n  File \"/root/autodl-tmp/consdag-compiler-early-sft128-20261129-v1/scripts/research_followup/compiler_early_signal_probe.py\", line 150, in main\n    archive.write(path, path.relative_to(ROOT))\n  File \"/root/autodl-tmp/consdag-envs/py310-torch251-cu124-v1/lib/python3.10/pathlib.py\", line 818, in relative_to\n    raise ValueError(\"{!r} is not in the subpath of {!r}\"\nValueError: 'configs/common_runtime_20261129.json' is not in the subpath of '/root/autodl-tmp/consdag-compiler-early-sft128-20261129-v1' OR one path is relative and the other is absolute.\n",
+  "pipeline.log": "Traceback (most recent call last):\n  File \"/root/autodl-tmp/consdag-compiler-early-sft128-20261129-v1/scripts/research_followup/compiler_early_pipeline.py\", line 92, in <module>\n    try:main()\n  File \"/root/autodl-tmp/consdag-compiler-early-sft128-20261129-v1/scripts/research_followup/compiler_early_pipeline.py\", line 71, in main\n    stage('probe',[sys.executable,'-u','scripts/research_followup/compiler_early_signal_probe.py',\n  File \"/root/autodl-tmp/consdag-compiler-early-sft128-20261129-v1/scripts/research_followup/compiler_early_pipeline.py\", line 30, in stage\n    assert result.returncode==0,(name,result.returncode)\nAssertionError: ('probe', 1)\n",
+  "results/sft/steps.jsonl_count": 128,
   "results/probe/groups.jsonl_count": 0,
-  "gpu": "2026/11/29 18:34:47.955, 27 %, 3504 MiB\n"
+  "gpu": "2026/11/29 19:15:37.612, 0 %, 1 MiB\n"
 }

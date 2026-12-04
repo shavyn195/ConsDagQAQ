@@ -1,0 +1,2730 @@
+=== PAGE 1 ===
+Decision Models Are General-Purpose Process Reward Models
+Jiajun Fan1, Qinglong Zheng1, Ziwen Wang1,2, Bangji Yang1, Neil He1,3, Ruihan Guo1,
+Chaoran Cheng1, Ge Liu1
+1
+UIUC
+2
+NYU
+3
+Yale
+Abstract
+Reinforcement learning (RL) from verifiable outcomes gives a language agent one reward per
+episode: every step is credited alike, and nothing about the task is learned when all rollouts fail.
+The last mile, step-level credit, usually requires step labels, a learned critic, costly LLM judges
+or hand-written rules. We introduce DM-PRM, which turns a general-purpose decision model –
+one answering yes/no questions with probabilities – into a general-purpose process reward model
+(PRM), zero-shot: no step labels, no fine-tuning, no critic. DM-PRM asks one question per step
+and adds the standardised answers to the advantage. It plugs into any policy-gradient method;
+one model, with one question text per environment, serves household tasks, web shopping and
+multiple RL methods. With Qwen2.5-1.5B it lifts GRPO by over twenty points on ALFWorld
+and over ten on WebShop, overtakes GiGPO on ALFWorld and learns in far fewer iterations; it
+also improves GiGPO and GraphGPO on both benchmarks and reaches the highest success of our
+comparison, ahead of critic-based PPO and of state-of-the-art GiGPO, HGPO and GraphGPO.
+Its scores locate useful steps in failed rollouts, and trained agents drop idle actions and explore
+instead of circling. DM-PRM shows that step credit need not be learned: it can be asked for.
+Date: November 23, 2026
+1 Introduction
+“. . . each ultimate success (or failure) is associated with a vast number
+of internal decisions. If the run is successful, how can we assign credit
+for the success among the multitude of decisions?”
+— Marvin Minsky, 1961
+Reinforcement learning (RL) from verifiable outcomes is now a standard way to post-train language
+agents, and credit assignment, the last mile from the outcome of an episode to its individual steps,
+has long been its weak point. The verifier speaks once per rollout: a fifty-step episode receives one
+number, and nothing says which steps earned it. GRPO [1] credits every step alike and has to learn
+from differences between many rollouts; when all rollouts of a task fail (9 of 16 task groups in the
+first ALFWorld iteration, 14 of 16 on WebShop), the group carries no signal about the task.
+Existing remedies have a price. PPO [2] fits a critic alongside the policy, a second network with its
+own compute and instability. GiGPO [3], HGPO [4] and GraphGPO [5] add step-level terms from
+groups or graphs of recurring states; these terms are silent where no state recurs and still come from
+the outcomes. Process reward models (PRMs) score steps directly, but trained PRMs need step
+1
+arXiv:2611.27068v1  [cs.AI]  20 Nov 2026
+
+
+=== PAGE 2 ===
+Rollouts of one task
+A general decision model scores every step
+Step credit added to the advantage
+outcome reward only at the end
+Decision model
+zero-shot PRM
+Did this step make
+progress toward the task?
+0.9
+0.1
+0.8
+0.2
+0.9
+credit = (p - group mean) / group std
+A = ARL + w × credit
+LLM
+policy
+update
+plugs into any RL method
+GRPO
+GiGPO
+GraphGPO
+...
+next iteration
+Figure 1 DM-PRM. The rollouts of a task receive an outcome only at the end. A general-purpose decision
+model, used as a process reward model without step labels, returns for every step the probability that it made
+progress. The scores are standardised against comparable steps of the same task and added, as a step credit,
+to the advantage of the RL method in use; training is otherwise unchanged (pseudocode: App. B).
+labels in the target domain [6, 7] and transfer poorly beyond their training distribution [8, 9]; LLM
+judges are slow and costly and return text that has to be parsed; and hand-written rules encode the
+form of a good step, not whether it serves the task.
+Every decision, in any task, gets its own credit:
+the last mile of agentic RL is now closed by decision models.
+We find that step credit need not be learned: it can be asked for. A general-purpose decision
+model [10] answers a batch of yes/no questions about a state in one call and returns a probability
+for each. Used zero-shot as a PRM, it needs one question text per environment and no step labels,
+no fine-tuning and no critic. The same model yields step credit for fifty-step household episodes
+and for shopping episodes, with three RL methods, at a small cost; we call this recipe DM-PRM
+(decision-model PRM; Fig. 1). Agents trained with it learn in far fewer iterations than those trained
+with GRPO and reach the goal in fewer steps. Our contributions:
+• A zero-shot decision model as a general-purpose PRM. Nothing is trained besides the
+policy: no value model, no PRM fitted to step labels. One decision model, with one question
+text per environment, scores household and shopping episodes (Sec. 2).
+• DM-PRM: plug-in step credit for any policy-gradient method. The scores are
+standardised within the rollouts of a task and added to the advantage after the method’s
+own normalisation, so DM-PRM plugs into any policy-gradient method that computes an
+advantage; we add it to GRPO, GiGPO and GraphGPO. A check made before any update
+shows what each step should be compared with (Sec. 2).
+• Large gains, beyond critic-based and group-based methods. On ALFWorld DM-PRM
+lifts GRPO by more than twenty points and past GiGPO; on WebShop it lifts GRPO by
+more than ten points and learns faster. It also improves GiGPO and GraphGPO on both
+benchmarks, and the best rows of Tab. 1 are DM-PRM rows, ahead of critic-based PPO and
+of GiGPO, HGPO [4] and GraphGPO (Sec. 3.2).
+• Better agent behaviour. Trained agents explore instead of circling and reach the goal in
+fewer steps than GRPO’s, whereas a rule in place of the decision model is gamed by actions
+that do nothing for the task (Secs. 3.4 and 3.5).
+2
+
+
+=== PAGE 3 ===
+2 Method
+Setting.
+For a task x, the policy πθ samples a group of G rollouts. Rollout i consists of steps
+si,1, . . . , si,Ki; for an agent, a step is one turn (a model output and the observation that follows it).
+A verifier returns an outcome Ri, and the RL method in use turns the outcomes of the group into
+an advantage ARL
+i,k for the tokens of each step. GRPO gives every step of rollout i the same value,
+ARL
+i,k = Ri −meanj Rj
+stdj Rj
+,
+(1)
+which carries no signal about the task when all outcomes of the group are equal;1 GiGPO [3] and
+GraphGPO [5] add a step-level term computed from the outcomes of rollouts that pass through the
+same state.
+The decision model as a zero-shot PRM.
+We use Jev 1.13 [10], a general-purpose decision model
+served through an API, as provided: we do not know its training data, do not tune it, and give it
+no step labels. A request carries a state – the task, the first observation, and the rollout’s log as
+“action →observation” lines – and one question per step: considering the task and everything earlier
+in the log, did this step make progress toward completing the task? The reply is one probability
+pi,k ∈[0, 1] per step, with no free text to parse; scoring a fifty-step episode takes a few seconds.
+Each environment has one question text, fixed before the runs of Tab. 1 (App. C.2); the ALFWorld
+text states what counts (a useful new move) and what does not (no effect, a repeat, a return to a
+searched place without a reason, an object the task does not need). The last line of the log tells the
+decision model whether the episode succeeded, an outcome that is known during training anyway;
+the scores are therefore not independent of the outcome, and what they add is its attribution to
+steps.
+Step credit.
+The advantage of the tokens of step k becomes Ai,k = ARL
+i,k +w ci,k, with the step credit
+ci,k =
+pi,k −µx
+max(σx, σmin),
+(2)
+where µx and σx are the mean and standard deviation of the scores of all steps of the G rollouts of
+task x, and σmin = 0.1 keeps the credits of a group with near-identical scores from being inflated.
+The credit is added after the method’s own normalisation, so both terms are of unit scale, and it is
+defined in every group, including those in which all rollouts failed (scored episodes: App. E.1). A
+weight w = 0 recovers the underlying method. Nothing in Eq. 2 refers to how ARL was computed,
+so the credit can be added to the advantage of any policy-gradient method; we add it to GRPO’s,
+GiGPO’s and GraphGPO’s. Like these methods, DM-PRM is critic-free: where an actor–critic
+method fits a value model to obtain a step-level signal, DM-PRM queries a fixed model.
+What a step is compared with: a check before any update.
+Eq. 2 compares a step with all steps
+of the group, so a kind of action whose instances score above the group mean is pushed up as a
+whole, in every state. In ALFWorld this push is desirable: going somewhere new scores above
+looking around. It is harmful when the actions that complete a task are the ones an untrained agent
+performs badly. In WebShop the agent succeeds only by opening a product, selecting its options and
+1In the trainer we use, a 0.1 penalty for an output that is not a valid action enters the reward of its step, so such a
+group still separates valid from invalid outputs.
+3
+
+
+=== PAGE 4 ===
+buying it; the untrained agent selects wrong options and buys wrong products, so selecting options
+and buying score low while searching or going back scores far above the group mean, and the credit
+of Eq. 2 teaches the agent to browse and to buy less. The two cases can be told apart on the first
+iteration, before any update, from the mean score of each kind of action (Tab. 3 in the appendix): in
+ALFWorld every kind that completes a task is above the mean of all steps; in WebShop selecting an
+option and buying are below it, and searching and returning to the search page are the two highest.
+In the second case we remove the push and compare like with like,
+ci,k = pi,k −µx,κ(i,k)
+max(σx, σmin),
+(3)
+where µx,κ is the mean score of the steps of kind κ in the group. The kind of a step is the pair
+(type of the page it is taken from, type of action): a search; on a results page, opening a product,
+turning the page or going back; on a product page, selecting an option, opening a sub-page, buying,
+or leaving by either button; and the corresponding kinds on a product’s sub-pages. A step that
+had no effect – a click on something that is not there, or a repeated click – counts as a step of the
+most frequent kind of its page (option clicks on a product page), whatever its action, so that it is
+compared with the real steps of that kind. In every group the credits of a kind sum to zero, so no
+kind of action is favoured as a whole: the credit only ranks the instances of a kind, such as this
+product against the other products opened for the task, or a requested option against another value
+or against a click that did nothing. The choice among kinds is left to the outcome term.
+What the credit optimises.
+With µx of Eq. 2 as the baseline, the added term is a policy gradient
+with the step scores as rewards and a discount of zero, scaled by w/ max(σx, σmin): each action is
+credited for its own step only. It is an auxiliary objective, not a potential-based shaping term [11],
+and can change what the policy converges to. In agent episodes it stays aligned with the task: the
+question asks about progress, so a step that repeats an earlier one or does nothing scores low. Under
+Eq. 3 the baseline depends on the kind of action, and the term only ranks actions within a kind.
+The credit is part of every update: a run that cannot reach the decision model waits and then stops
+(App. C.3).
+3 Experiments
+3.1 Experimental Setup
+Benchmarks.
+ALFWorld [13], built on TextWorld [14], is a text version of ALFRED’s household
+tasks [15]: six task types in rooms whose contents the agent must discover by acting, tested in
+rooms seen and unseen in training. WebShop [16] simulates a shopping site: an instruction names a
+product, attributes, option values and a price limit, and the agent searches, opens products, selects
+options and buys. The reward is the binary outcome of the episode (WebShop also reports a task
+score).
+Training.
+We follow the verl-agent setup of Feng et al. [3], built on verl [17] and vLLM [18], and
+keep its prompts, parser and settings (App. C.1). The policy, Qwen2.5-1.5B-Instruct [19], is trained
+for 150 iterations of 16 tasks × 8 rollouts.
+Methods.
+We add DM-PRM to GRPO, GiGPO and GraphGPO (DM-PRMGRPO, DM-PRMGiGPO
+and DM-PRMGraphGPO). All three use the same decision model and question text per environment,
+4
+
+
+=== PAGE 5 ===
+ALFWorld success (%)
+WebShop (%)
+Method
+Pick
+Look
+Clean
+Heat
+Cool
+Pick2
+All
+Unseen
+Score
+Succ.
+GPT-4o
+75.3
+60.8
+31.2
+56.7
+21.6
+49.8
+48.0
+46.0a
+31.8
+23.7
+Gemini-2.5-Pro
+92.8
+63.3
+62.1
+69.0
+26.6
+58.7
+60.3
+50.5a
+42.5
+35.9
+Qwen2.5-1.5B-Instruct
+13.4
+5.9
+6.7
+0.0
+5.6
+8.3
+7.6
+4.8
+22.5
+4.4
+PPO
+64.8
+40.5
+57.1
+60.6
+46.4
+47.4
+54.4
+–
+73.8
+51.5
+RLOO
+88.3
+52.8
+71.0
+62.8
+66.4
+56.9
+69.7
+68.7a
+73.9
+52.1
+GRPO
+78.6
+38.2
+74.7
+74.7
+61.4
+49.4
+66.3
+63.7
+77.5
+59.1
+GiGPO
+90.5
+57.8
+92.0
+94.7
+86.1
+81.1
+86.3
+86.6
+81.5
+66.1
+HGPO
+–
+–
+–
+–
+–
+–
+92.8
+90.2
+85.6
+71.5
+GraphGPO
+83.0
+70.6
+98.7
+100.0
+88.8
+86.7
+88.6
+88.3
+84.4
+73.8
+DM-PRMGRPO (ours)
+97.6
+91.2
+95.1
+94.0
+89.1
+66.7
+90.0
+92.9
+84.6
+72.2
+gain over GRPO
++19.0
++52.9
++20.4
++19.3
++27.7
++17.2
++23.7
++29.2
++7.1
++13.1
+DM-PRMGiGPO (ours)
+99.4
+92.2
+92.0
+92.7
+95.1
+67.8
+91.3
+93.5
+85.7
+69.6
+gain over GiGPO
++8.9
++34.3
+0.0
+−2.0
++9.0
+−13.3
++4.9
++6.9
++4.2
++3.5
+DM-PRMGraphGPO (ours)
+100.0
+85.3
+96.0
+97.3
+94.0
+82.8
+94.0
+93.6
+86.3
+75.9
+gain over GraphGPO
++17.0
++14.7
+−2.7
+−2.7
++5.2
+−3.9
++5.5
++5.2
++1.9
++2.1
+Table 1 ALFWorld (Pick–All: seen rooms) and WebShop: prompted closed-source models (top) and Qwen2.5-
+1.5B-Instruct, untrained (third row) and after RL post-training (final checkpoints, pass@1, means over runs).
+Black: our runs, on the same evaluation episodes (standard deviations: Tab. 6); shaded: DM-PRM. Grey:
+from the cited papers (GPT-4o, Gemini-2.5-Pro, PPO, RLOO [12]: Feng et al. [3]; HGPO (two history steps),
+a: He et al. [4]; –: not reported there). Gain: over the method it is added to, before rounding. Bold: best;
+underlined: second.
+with the pooled baseline of Eq. 2 and w = 1 on ALFWorld, and the per-kind baseline of Eq. 3 and
+w = 0.3 on WebShop. For fairness we reproduce each base method with its released code and add
+DM-PRM inside it: the verl-agent codebase of Feng et al. [3] for GRPO and GiGPO, the release of
+Cheng et al. [5] for GraphGPO (App. C.1). GiGPO denotes its variant that divides the step-level
+term by its standard deviation (w/ std; on WebShop the release default is w/o std: App. C.1).
+Evaluation.
+All final checkpoints are evaluated on the same episodes, one attempt each (pass@1):
+420 ALFWorld episodes in seen rooms, 420 in unseen rooms, and 500 WebShop episodes. On
+ALFWorld, each of GRPO, GiGPO and DM-PRMGRPO is trained three times, on three sequences
+of training games shared by the methods, and we report means. On WebShop we use the standard
+split and add a split whose test goals are never used in training. Further discussion, runs per method,
+standard deviations and paired comparisons are in Apps. A, C and D.
+3.2 Main Results
+ALFWorld: large and consistent gains over GRPO.
+After 150 iterations, the credit lifts the success
+of GRPO by more than twenty points on seen rooms and by nearly thirty on unseen rooms (Fig. 2,
+Tab. 1). The gain is positive on every one of the six task types, on seen and on unseen rooms (Fig. 3b,
+c), and in each of the three runs. DM-PRMGRPO also overtakes GiGPO, whose step-level term
+needs rollouts that pass through identical states: paired on the same episodes, it is ahead on seen
+rooms and clearly ahead on unseen rooms, where it leads on all six task types (Fig. 3c, App. D.1).
+On seen rooms, the gain over both GRPO and GiGPO is largest in examining an object under a
+lamp (Look).
+5
+
+
+=== PAGE 6 ===
+40
+50
+60
+70
+80
+90
+100
+success (%)
+baselines
+DM-PRM (ours)
+a
+ALFWorld, seen rooms
+66.3
+86.3 88.6 90.0 91.3 94.0
++23.7 over GRPO
+40
+50
+60
+70
+80
+90
+100
+baselines
+DM-PRM (ours)
+b
+ALFWorld, unseen rooms
+63.7
+86.6 88.3
+92.9 93.5 93.6
++29.2 over GRPO
+40
+50
+60
+70
+80
+90
+baselines
+DM-PRM (ours)
+c
+WebShop, success
+59.1
+66.1
+73.8
+72.2
+69.6
+75.9
++13.1 over GRPO
+GRPO
+GiGPO
+GraphGPO
+DM-PRM (GRPO)
+DM-PRM (GiGPO)
+DM-PRM (GraphGPO)
+Figure 2 Added to GRPO, DM-PRM lifts success by 23.7, 29.2 and 13.1 points (brackets). Shaded: DM-
+PRM on the named method. Our own runs on the same evaluation episodes; means over runs (the rows of
+Tab. 1). (a, b) ALFWorld. (c) WebShop.
+0
+50
+100
+150
+iteration
+0
+25
+50
+75
+100
+validation success (%)
+80%
+it. 70
+it. 120
+a
+training
+Pick
+Look Clean Heat Cool Pick2
+0
+25
+50
+75
+100
+success (%)
+b
+final checkpoint, seen rooms
+Pick
+Look Clean Heat Cool Pick2
+c
+final checkpoint, unseen rooms
+DM-PRM (GRPO)
+DM-PRM (GiGPO)
+GRPO
+GiGPO
+Figure 3 ALFWorld. (a) DM-PRMGRPO reaches 80% validation success at iteration 70, GiGPO at 120,
+GRPO not within 150 (the trainer’s validation, 128 episodes every 10 iterations; means over runs, band:
+one standard deviation). (b, c) Final checkpoints by task type on the 420 + 420 evaluation episodes: DM-
+PRMGRPO is above GRPO on every type (colours as in a; standard deviations for b: Tab. 6).
+ALFWorld: faster learning from the start.
+In each of the three runs, the validation curve of
+DM-PRMGRPO is above those of GRPO and GiGPO from iteration 10 through 110 (Fig. 3a and
+Fig. 10). Its mean reaches 80% in little more than half the iterations that GiGPO needs and stays
+there, whereas GRPO does not reach it within 150 iterations. The reason is visible in the first
+iteration: in most task groups no rollout succeeds, so the outcome tells GRPO nothing about the
+task, while the credit still separates the useful steps of these rollouts from the rest.
+A plug-in for any policy-gradient method.
+DM-PRM is not tied to GRPO: it runs unchanged on
+methods that already have a step-level term (gain rows of Tab. 1). It improves the GiGPO and
+the GraphGPO it is added to on both benchmarks: every gain in the All, Unseen, Score and Succ.
+columns of Tab. 1 is positive. DM-PRMGraphGPO has the highest seen-room success of the table
+and the best WebShop row. The gain is largest on GRPO, which has no step-level signal of its own.
+The terms of GiGPO and GraphGPO come from rollouts that share a state, whereas ours comes
+from a judgement of the step itself and exists even when no rollout succeeds.
+6
+
+
+=== PAGE 7 ===
+25
+50
+75
+100
+125
+150
+iteration
+0
+20
+40
+60
+80
+success (%)
+a
+over training
+GRPO
+DM-PRM (GRPO)
++31.6
++13.1
+fashion
+(396)
+garden
+(68)
+other
+(36)
+b
+by product category
+GRPO
+DM-PRM (GRPO)
+58.5
+73.4
+55.9
+63.7
+72.2 75.0
++14.9
++7.8
++2.8
+up to two
+(377)
+three
+(123)
+c
+by options to select
+64.9
+74.3
+41.5
+65.9
++9.4
++24.4
+Figure 4 WebShop, DM-PRMGRPO against GRPO on the 500 evaluation episodes (means over runs). (a)
+Checkpoints at iterations 25 to 150: DM-PRM is ahead at every one. (b, c) Final checkpoints by product
+category (other: beauty, electronics, grocery) and by the number of options a goal asks for (episodes in
+brackets).
+One decision model for both benchmarks.
+Used zero-shot, without labels or training, the same
+decision model scores household and shopping episodes; between the two only the question text,
+the log format, the weight and the baseline of the credit differ (Sec. 2). Together with the plug-in
+results, this makes our process rewards general-purpose: one decision model serves both benchmarks
+and three RL methods unchanged, and only the per-environment settings above change.
+WebShop: a large gain over GRPO and faster learning.
+DM-PRMGRPO ends above GiGPO and
+more than ten points above the GRPO it is added to. It learns faster and stays ahead of GRPO at
+every checkpoint, on held-out test goals as well (App. D.2); in Fig. 4a, halfway through training it is
+already above the success that GRPO reaches at the end. The gain is largest in fashion, the biggest
+category, and where the goal demands the most: with three options to select it is more than twenty
+points (Fig. 4b, c). With GiGPO and GraphGPO the credit leads early as well (App. D.2).
+Beyond critic-based and group-based methods.
+In Tab. 1 (grey cells: the papers’ numbers, App. D.1),
+GPT-4o and Gemini-2.5-Pro, prompted without training, and PPO, which fits a critic to obtain
+a step-level signal, are far below every DM-PRM row. Added to GRPO, which has no step-level
+term, DM-PRM is above GiGPO on ALFWorld and on WebShop. In the All, Unseen, Score and
+Succ. columns the best row is a DM-PRM row, and on unseen rooms all three DM-PRM rows are
+above the best baseline. GiGPO, HGPO [4] and GraphGPO build their step-level terms from states
+that recur across rollouts; DM-PRM needs no such structure, only a question.
+3.3 Case Study
+Credit when every rollout fails.
+Why does the credit help from the first iterations? Fig. 5a shows
+a rollout from a group in which all eight rollouts fail, so the outcome tells their steps apart only
+by whether they are valid actions. The decision model separates them: reaching and opening the
+fridge and the microwave and taking the potato score high; the attempts that did nothing score near
+zero. This holds over all such groups of iteration 1: steps that go somewhere new, open or handle an
+object are a fifth of the steps but nearly all of the top tenth ranked by credit (App. E.1). The credit
+thus gives a signal about the task exactly where the outcome gives none.
+7
+
+
+=== PAGE 8 ===
+0
+0.5
+1
+P(step made progress)
+ 1  go to fridge 1
++2.91
+ 2  open fridge 1
++1.16
+ 3  open fridge 1  – no effect
+−0.81
+ 4  go to fridge 1  – no effect
+−0.81
+ 5  go to fridge 2  – no effect
+−0.81
+ 6  go to microwave 1
++0.89
+ 7  go to fridge 1
+−0.60
+ 8  go to fridge 1  – no effect
+−0.81
+ 9  go to microwave 1
++0.30
+10  open microwave 1
++3.02
+11  go to microwave 1  – no effect
+−0.71
+12  take potato 1 from microwave 1
++2.54
+credit
+GRPO
+failed
+GiGPO
+failed
+DM-PRM
+solved in 9 steps
+1
+10
+20
+30
+40
+50
+GRPO
+failed
+GiGPO
+failed
+DM-PRM
+solved in 9 steps
+step
+a
+untrained policy, task "put a cool potato in microwave":
+all 8 rollouts fail, the step scores still differ
+b
+final policies, unseen room, task "put a hot cup in cabinet"
+c
+final policies, seen room, task "look at cd under the desklamp"
+go to a new place
+go to a place again
+open / close
+take
+heat / cool / clean / lamp
+put
+look / examine
+no effect / invalid
+Figure 5 Case study. (a) All eight rollouts of this task fail, yet the decision model tells their steps apart:
+its probability that a step made progress (bars; teal: positive credit) and the resulting credit (numbers) on
+the first 12 of 50 steps of one rollout of the untrained policy. (b, c) Final policies of one run per method on
+the same evaluation episodes, one tile per step: DM-PRMGRPO solves both tasks in nine steps; GRPO and
+GiGPO use up the 50 steps.
+The trained agent searches; the baselines circle.
+In Fig. 5b the task is to put a hot cup in a cabinet,
+in a room never seen in training. The policy trained with the credit opens the microwave, looks into
+places it has not yet searched until it finds a cup, heats it and puts it away: nine steps. GiGPO’s
+policy visits six places and then moves among the same six for the rest of the fifty steps; GRPO’s
+finds a cup late and carries it around without heating it. In Fig. 5c all three policies pick up the
+CD at once. Ours then walks on through the room until it finds the lamp and turns it on, GRPO’s
+examines the CD where it stands, and GiGPO’s keeps walking between the same four places until
+the episode ends.
+3.4 Qualitative Analysis
+The agents explore instead of circling.
+The pattern of the case study holds across the evaluation
+episodes. About three times as many evaluation episodes are solved only by our policy as only by
+GiGPO’s (App. E.2). The final policies of GRPO and GiGPO return to places they have already
+visited far more often than they go to new ones; with the credit this is reversed (Fig. 6a), and against
+GRPO the goal is reached in fewer steps, not only more often.
+A large gain at a small cost.
+Because episodes end sooner, an ALFWorld run with the credit uses
+over a third fewer environment steps than the GRPO run on the same games and finishes in less
+wall-clock time than GRPO and GiGPO, although it waits for the decision model at every iteration
+(Fig. 6b). No value model is trained and no additional GPU is used; scoring takes under 2% of the
+training time, and its API calls cost under $20 per run (Tab. 5 in the appendix), an amount that
+scales with the size of the run, not with the size of the policy.
+On WebShop the agents buy the right product.
+Sorting the evaluation episodes of the final checkpoints
+by how they end (Tab. 7 in the appendix) shows where the gain over GRPO comes from: with the
+8
+
+
+=== PAGE 9 ===
+new
+place
+visited
+place
+no
+effect
+0
+20
+40
+60
+share of steps (%)
+14
+24
+37
+43 48
+24
+17
+2
+3
+a
+where the steps go
+env.
+steps
+wall-clock
+time
+0
+50
+100
+% of the GRPO run
+85
+64
+92 88
+b
+steps and time
+GRPO
+GiGPO
+DM-PRM (GRPO)
+Figure 6 (a) With DM-PRM the final ALFWorld policies go to new places while those of GRPO and GiGPO
+return to visited ones (share of steps on the evaluation episodes). (b) A training run then takes fewer steps
+and less time than the GRPO run on the same games, scoring included. Bars: means over three runs; dots:
+single runs.
+credit, about half as many episodes end with a product other than the goal’s, and fewer with the
+goal’s product but wrong options. GiGPO buys another product far more often than our policy.
+Added to GraphGPO, the credit lowers this share as well. On GRPO and GraphGPO alike, the
+credit corrects the choice of product: the step that decides a WebShop episode and that the outcome
+alone cannot single out among its many steps.
+The scores judge the step, not the episode.
+The decision model is told how the episode ended, so its
+scores could merely echo the outcome. On ALFWorld they do not: the kind of step explains several
+times more of the variance of the scores than the outcome does, almost all of the variance of the
+credit lies within episodes, and an action without effect scores the same in won and lost episodes
+(App. D.3).
+Far cheaper than an LLM judge.
+A large language model prompted as a judge could also score every
+step. On samples of four error-location benchmarks (ProcessBench [8], MR-Ben [20], BIG-Bench
+Mistake [21], Who&When [22]), a frontier LLM judge costs tens to hundreds of times more than
+the decision model (Tab. 9 in the appendix), is far slower and returns text that has to be parsed, a
+heavy cost for a loop that scores every step of every rollout.
+3.5 Ablation Study
+Components.
+Would any step credit do? It works only if it comes from the decision model (Tab. 2,
+Fig. 7a): with a rule as its source, the run ends near the untrained policy. The decision model’s
+credit alone lifts GRPO far above GiGPO, and the two signals combine: DM-PRMGiGPO is the
+best row on seen and unseen rooms.
+A rule in place of the decision model.
+As a control, we replace the decision model’s score by a rule:
+0 if the step had no effect, repeated an earlier step with the same result or was not a valid action,
+and 1 otherwise. Within eight updates, the rule credit removes actions without effect faster than the
+decision model’s does, but the share of look / inventory / examine rises: these actions have an
+effect and so satisfy the rule, yet do nothing for the task (Fig. 7b). The decision model scores such
+steps near zero, and they almost disappear. Under the rule, validation success first rises and then
+falls: the rule is gamed, the decision model is not.
+9
+
+
+=== PAGE 10 ===
+Configuration
+step
+credit
+decision
+model
+state
+groups
+Val.
+Seen Unseen
+GRPO
+×
+×
+×
+32.0
+37.1
+26.4
+GiGPO
+×
+×
+✓
+40.6
+44.3
+36.7
+GRPO + rule credit
+✓
+×
+×
+11.7
+11.4
+5.2
+DM-PRMGRPO
+✓
+✓
+×
+71.1
+72.1
+82.9
+weight w=0.3
+✓
+✓
+×
+78.1
+77.1
+83.6
+reworded question
+✓
+✓
+×
+71.9
+72.9
+77.1
+DM-PRMGiGPO
+✓
+✓
+✓
+82.8 80.7
+87.1
+Table 2 Ablation on ALFWorld (iteration 60, same training games; success, %; one run per row). Components:
+a step credit, the decision model as its source (third row: a rule), the state groups of GiGPO. Val.: validation
+during training; Seen, Unseen: the 420 + 420 evaluation episodes. Bold: best; underlined: second.
+0
+20
+40
+60
+iteration
+0
+25
+50
+75
+100
+validation success (%)
+a
+components
+1
+4
+8
+12
+iteration
+0
+20
+40
+share of steps (%)
+rule credit
+DM-PRM
+b
+idle actions
+GRPO
+GiGPO
+GRPO + rule credit
+DM-PRM (GRPO)
+DM-PRM (GiGPO)
+Figure 7 Ablation over training (runs of Tab. 2). (a) The decision model’s credit lifts validation success from
+the first iterations, on GRPO and on GiGPO; a rule credit helps at iteration 10 and then falls below GRPO.
+(b) Under the rule, idle actions (look, inventory, examine) become more frequent; with DM-PRMGRPO they
+almost vanish (23% of steps to 3%).
+Weight and question.
+On ALFWorld, a weight of 0.3 learns more slowly in the first 20 iterations
+and is ahead at iteration 60; on WebShop the weight matters more (App. D.2). A reworded question
+that also credits returning to a known place changes little on seen rooms and is lower on unseen
+ones; we keep the first wording.
+The baseline of the credit.
+The scores alone are not a credit: the baseline they are compared with
+decides what is reinforced. On ALFWorld the pooled baseline of Eq. 2 works because the actions
+that complete a task score above the average step. On WebShop it misleads: an untrained agent
+buys wrong products, so purchases score low and searching scores high, and with one baseline for all
+steps the agent learns to browse and to buy less (App. D.2). Comparing each step only with the
+steps of its own kind (Eq. 3) removes this push and gives the WebShop results above.
+4 Related Work
+Process reward models.
+PRMs, introduced to verify or rerank reasoning chains, were trained on
+human step labels [6] or on labels from rollouts [7]. ProcessBench [8] finds trained PRMs below
+prompted LLMs outside their training distribution [see also 9]. PRMs have since been trained for
+agents, on annotated web trajectories (Web-Shepherd [23]) or from the promise and progress of each
+10
+
+
+=== PAGE 11 ===
+step (AgentPRM [24]), to verify or guide an agent’s actions. We use step scores during RL training
+of agents, as a step credit added to the advantage, and obtain them zero-shot from a general-purpose
+decision model that we do not train and that returns probabilities, not text.
+Credit assignment in RL post-training of agents.
+GRPO [1] and its successors [25] credit a response
+by its outcome relative to its group; PPO [2] with GAE [26] needs a learned critic. For multi-turn
+agents, GiGPO [3] adds a step-level advantage from groups of identical states, and a growing family
+refines the grouping or replaces it with a graph over the visited states [4, 5, 27–29]. All of these
+derive the step signal from the outcomes of the group; our step credit comes from a judgement of the
+step itself and can be added to any of them. Several of these, and further concurrent work [30–33],
+are preprints; we compare with the peer-reviewed methods. Other work adds signals that are not
+outcomes, such as predicting the next observation [34, 35]. T3 [36] and AREW [37] truncate rollouts
+or reweight advantages with task-specific progress signals in active-reasoning tasks; a general-purpose
+decision model is a candidate source of such signals.
+5 Conclusion
+We introduce DM-PRM, which uses a decision model, zero-shot, as a general-purpose process reward
+model: it asks one yes/no question per step and adds the standardised answers to the advantage
+of any policy-gradient method, with no step labels, no value model and no text to parse. It lifts
+GRPO by a wide margin on ALFWorld and on WebShop and overtakes GiGPO on ALFWorld; it
+also improves GiGPO and GraphGPO on both benchmarks and reaches the highest success of our
+comparison, ahead of critic-based PPO and of the state-of-the-art GiGPO, HGPO and GraphGPO.
+One decision model serves two environments and three RL methods unchanged: no credit model has
+to be learned for a task. The step credit is defined even when every rollout of a task fails and the
+outcome is silent, and learning is faster: on WebShop, DM-PRMGRPO reaches the final success of
+GRPO in half the iterations. On ALFWorld, trained agents explore instead of circling and reach the
+goal in fewer steps than GRPO’s, which shortens training; on WebShop, they buy the right product
+more often. A rule in place of the decision model is gamed, and the baseline of the credit has to
+fit the environment. The recipe is general-purpose in this sense: a new environment needs only a
+question text with a log format, a weight and, if needed, a baseline per kind of action, and a new
+RL method needs only its own advantage. For language agents, step credit need not be learned: it
+can be asked for.
+DM-PRM calls an external decision model during training, which makes a run depend on access
+to that service and adds an API cost and a delay to every iteration. Both are small in our setting:
+scoring the 128 rollouts of an iteration takes about ten seconds and costs about $0.12 (App. C.4),
+though they grow with the number and length of the rollouts. The decision model is closed and
+used as provided, and our experiments cover two agent benchmarks with one policy model of 1.5B
+parameters; a new environment needs its own question text and may need a baseline per kind (Eq. 3;
+Apps. C.2 and D.2).
+11
+
+
+=== PAGE 12 ===
+References
+[1] Zhihong Shao, Peiyi Wang, Qihao Zhu, Runxin Xu, Junxiao Song, Xiao Bi, Haowei Zhang, Mingchuan
+Zhang, Y. K. Li, Y. Wu, and Daya Guo. DeepSeekMath: Pushing the Limits of Mathematical Reasoning
+in Open Language Models. CoRR, abs/2402.03300, 2024.
+[2] John Schulman, Filip Wolski, Prafulla Dhariwal, Alec Radford, and Oleg Klimov. Proximal Policy
+Optimization Algorithms. CoRR, abs/1707.06347, 2017.
+[3] Lang Feng, Zhenghai Xue, Tingcong Liu, and Bo An. Group-in-Group Policy Optimization for LLM Agent
+Training. In Danielle Belgrave, Cheng Zhang, Laura N. Montoya, Hsuan-Tien Lin, Razvan Pascanu, Piotr
+Koniusz, Marzyeh Ghassemi, Nancy Chen, Iván Vladimir Meza Ruíz, and Arturo Loaiza-Bonilla, editors,
+Advances in Neural Information Processing Systems 38: Annual Conference on Neural Information
+Processing Systems 2025, NeurIPS 2025, San Diego, CA, USA, December 2-7, 2025 / Mexico City,
+Mexico, November 30 - December 5, 2025, 2025.
+[4] Shuo He, Lang Feng, Qi Wei, Xin Cheng, Lei Feng, and Bo An. Hierarchy-of-Groups Policy Opti-
+mization for Long-Horizon Agentic Tasks. In Carl Vondrick, Bharath Hariharan, Colin Raffel, Lerrel
+Pinto, Diyi Yang, and Aleksandra Faust, editors, The Fourteenth International Conference on Learning
+Representations, ICLR 2026, Rio de Janeiro, Brazil, April 23-27, 2026. proceedings.iclr.cc, 2026.
+[5] Xin Cheng, Shuo He, Lang Feng, Haiyang Xu, Ming Yan, Lei Feng, and Bo An. Beyond Trajectory-
+Level Attribution: Graph-Based Credit Assignment for Agentic Reinforcement Learning. In Forty-third
+International Conference on Machine Learning, 2026.
+[6] Hunter Lightman, Vineet Kosaraju, Yuri Burda, Harrison Edwards, Bowen Baker, Teddy Lee, Jan Leike,
+John Schulman, Ilya Sutskever, and Karl Cobbe. Let’s Verify Step by Step. In The Twelfth International
+Conference on Learning Representations, ICLR 2024, Vienna, Austria, May 7-11, 2024. OpenReview.net,
+2024.
+[7] Peiyi Wang, Lei Li, Zhihong Shao, Runxin Xu, Damai Dai, Yifei Li, Deli Chen, Yu Wu, and Zhifang Sui.
+Math-Shepherd: Verify and Reinforce LLMs Step-by-step without Human Annotations. In Lun-Wei Ku,
+Andre Martins, and Vivek Srikumar, editors, Proceedings of the 62nd Annual Meeting of the Association
+for Computational Linguistics (Volume 1: Long Papers), ACL 2024, Bangkok, Thailand, August 11-16,
+2024, pages 9426–9439. Association for Computational Linguistics, 2024.
+[8] Chujie Zheng, Zhenru Zhang, Beichen Zhang, Runji Lin, Keming Lu, Bowen Yu, Dayiheng Liu, Jingren
+Zhou, and Junyang Lin. ProcessBench: Identifying Process Errors in Mathematical Reasoning. In
+Wanxiang Che, Joyce Nabende, Ekaterina Shutova, and Mohammad Taher Pilehvar, editors, Proceedings
+of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers),
+ACL 2025, Vienna, Austria, July 27 - August 1, 2025, pages 1009–1024. Association for Computational
+Linguistics, 2025.
+[9] Zhenru Zhang, Chujie Zheng, Yangzhen Wu, Beichen Zhang, Runji Lin, Bowen Yu, Dayiheng Liu, Jingren
+Zhou, and Junyang Lin. The Lessons of Developing Process Reward Models in Mathematical Reasoning.
+In Wanxiang Che, Joyce Nabende, Ekaterina Shutova, and Mohammad Taher Pilehvar, editors, Findings
+of the Association for Computational Linguistics, ACL 2025, Vienna, Austria, July 27 - August 1, 2025,
+volume ACL 2025 of Findings of ACL, pages 10495–10516. Association for Computational Linguistics,
+2025.
+[10] TypeSafe AI. Jev 1.13. Model documentation, https://docs.typesafe.ai/models, 2026. Served
+through OpenRouter as typesafe/jev-1.13, https://openrouter.ai/typesafe/jev-1.13. Accessed
+October 2026.
+[11] Andrew Y. Ng, Daishi Harada, and Stuart Russell. Policy Invariance Under Reward Transformations:
+Theory and Application to Reward Shaping. In Ivan Bratko and Saso Dzeroski, editors, Proceedings of
+the Sixteenth International Conference on Machine Learning (ICML 1999), Bled, Slovenia, June 27 - 30,
+1999, pages 278–287. Morgan Kaufmann, 1999.
+12
+
+
+=== PAGE 13 ===
+[12] Arash Ahmadian, Chris Cremer, Matthias Gallé, Marzieh Fadaee, Julia Kreutzer, Olivier Pietquin, Ahmet
+Üstün, and Sara Hooker. Back to Basics: Revisiting REINFORCE-Style Optimization for Learning from
+Human Feedback in LLMs. In Lun-Wei Ku, Andre Martins, and Vivek Srikumar, editors, Proceedings of
+the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers),
+ACL 2024, Bangkok, Thailand, August 11-16, 2024, pages 12248–12267. Association for Computational
+Linguistics, 2024.
+[13] Mohit Shridhar, Xingdi Yuan, Marc-Alexandre Côté, Yonatan Bisk, Adam Trischler, and Matthew J.
+Hausknecht. ALFWorld: Aligning Text and Embodied Environments for Interactive Learning. In 9th
+International Conference on Learning Representations, ICLR 2021, Virtual Event, Austria, May 3-7,
+2021. OpenReview.net, 2021.
+[14] Marc-Alexandre Côté, Ákos Kádár, Xingdi Yuan, Ben Kybartas, Tavian Barnes, Emery Fine, James
+Moore, Matthew J. Hausknecht, Layla El Asri, Mahmoud Adada, Wendy Tay, and Adam Trischler.
+TextWorld: A Learning Environment for Text-Based Games. In Tristan Cazenave, Abdallah Saffidine,
+and Nathan R. Sturtevant, editors, Computer Games - 7th Workshop, CGW 2018, Held in Conjunction
+with the 27th International Conference on Artificial Intelligence, IJCAI 2018, Stockholm, Sweden, July
+13, 2018, Revised Selected Papers, volume 1017 of Communications in Computer and Information Science,
+pages 41–75. Springer, 2018.
+[15] Mohit Shridhar, Jesse Thomason, Daniel Gordon, Yonatan Bisk, Winson Han, Roozbeh Mottaghi,
+Luke Zettlemoyer, and Dieter Fox. ALFRED: A Benchmark for Interpreting Grounded Instructions for
+Everyday Tasks. In 2020 IEEE/CVF Conference on Computer Vision and Pattern Recognition, CVPR
+2020, Seattle, WA, USA, June 13-19, 2020, pages 10737–10746. Computer Vision Foundation / IEEE,
+2020.
+[16] Shunyu Yao, Howard Chen, John Yang, and Karthik Narasimhan. WebShop: Towards Scalable Real-
+World Web Interaction with Grounded Language Agents. In Sanmi Koyejo, S. Mohamed, A. Agarwal,
+Danielle Belgrave, K. Cho, and A. Oh, editors, Advances in Neural Information Processing Systems 35:
+Annual Conference on Neural Information Processing Systems 2022, NeurIPS 2022, New Orleans, LA,
+USA, November 28 - December 9, 2022, 2022.
+[17] Guangming Sheng, Chi Zhang, Zilingfeng Ye, Xibin Wu, Wang Zhang, Ru Zhang, Yanghua Peng, Haibin
+Lin, and Chuan Wu. HybridFlow: A Flexible and Efficient RLHF Framework. In Proceedings of the
+Twentieth European Conference on Computer Systems, EuroSys 2025, Rotterdam, The Netherlands, 30
+March 2025 - 3 April 2025, pages 1279–1297. ACM, 2025.
+[18] Woosuk Kwon, Zhuohan Li, Siyuan Zhuang, Ying Sheng, Lianmin Zheng, Cody Hao Yu, Joseph Gonzalez,
+Hao Zhang, and Ion Stoica. Efficient Memory Management for Large Language Model Serving with
+PagedAttention. In Jason Flinn, Margo I. Seltzer, Peter Druschel, Antoine Kaufmann, and Jonathan
+Mace, editors, Proceedings of the 29th Symposium on Operating Systems Principles, SOSP 2023, Koblenz,
+Germany, October 23-26, 2023, pages 611–626. ACM, 2023.
+[19] An Yang, Baosong Yang, Beichen Zhang, Binyuan Hui, Bo Zheng, Bowen Yu, Chengyuan Li, Dayiheng
+Liu, Fei Huang, Haoran Wei, Huan Lin, Jian Yang, Jianhong Tu, Jianwei Zhang, Jianxin Yang, Jiaxi Yang,
+Jingren Zhou, Junyang Lin, Kai Dang, Keming Lu, Keqin Bao, Kexin Yang, Le Yu, Mei Li, Mingfeng
+Xue, Pei Zhang, Qin Zhu, Rui Men, Runji Lin, Tianhao Li, Tianyi Tang, Tingyu Xia, Xingzhang Ren,
+Xuancheng Ren, Yang Fan, Yang Su, Yichang Zhang, Yu Wan, Yuqiong Liu, Zeyu Cui, Zhenru Zhang,
+and Zihan Qiu. Qwen2.5 Technical Report. CoRR, abs/2412.15115, 2024.
+[20] Zhongshen Zeng, Yinhong Liu, Yingjia Wan, Jingyao Li, Pengguang Chen, Jianbo Dai, Yuxuan Yao,
+Rongwu Xu, Zehan Qi, Wanru Zhao, Linling Shen, Jianqiao Lu, Haochen Tan, Yukang Chen, Hao
+Zhang, Zhan Shi, Bailin Wang, Zhijiang Guo, and Jiaya Jia. MR-Ben: A Meta-Reasoning Benchmark for
+Evaluating System-2 Thinking in LLMs. In Amir Globersons, Lester Mackey, Danielle Belgrave, Angela
+Fan, Ulrich Paquet, Jakub M. Tomczak, and Cheng Zhang, editors, Advances in Neural Information
+Processing Systems 37: Annual Conference on Neural Information Processing Systems 2024, NeurIPS
+2024, Vancouver, BC, Canada, December 10 - 15, 2024, 2024.
+13
+
+
+=== PAGE 14 ===
+[21] Gladys Tyen, Hassan Mansoor, Victor Carbune, Peter Chen, and Tony Mak. LLMs cannot find reasoning
+errors, but can correct them given the error location. In Lun-Wei Ku, Andre Martins, and Vivek
+Srikumar, editors, Findings of the Association for Computational Linguistics, ACL 2024, Bangkok,
+Thailand and virtual meeting, August 11-16, 2024, volume ACL 2024 of Findings of ACL, pages 13894–
+13908. Association for Computational Linguistics, 2024.
+[22] Shaokun Zhang, Ming Yin, Jieyu Zhang, Jiale Liu, Zhiguang Han, Jingyang Zhang, Beibin Li, Chi Wang,
+Huazheng Wang, Yiran Chen, and Qingyun Wu. Which Agent Causes Task Failures and When? On
+Automated Failure Attribution of LLM Multi-Agent Systems. In Aarti Singh, Maryam Fazel, Daniel
+Hsu, Simon Lacoste-Julien, Felix Berkenkamp, Tegan Maharaj, Kiri Wagstaff, and Jerry Zhu, editors,
+Forty-second International Conference on Machine Learning, ICML 2025, Vancouver, BC, Canada, July
+13-19, 2025, volume 267 of Proceedings of Machine Learning Research. PMLR / OpenReview.net, 2025.
+[23] Hyungjoo Chae, Sunghwan Kim, Junhee Cho, Seungone Kim, Seungjun Moon, Gyeom Hwangbo, Dongha
+Lim, Minjin Kim, Yeonjun Hwang, Minju Gwak, Dongwook Choi, Minseok Kang, Gwanhoon Im,
+ByeongUng Cho, Hyojun Kim, Jun Hee Han, Taeyoon Kwon, Minju Kim, Beong-woo Kwak, Dongjin
+Kang, and Jinyoung Yeo. Web-Shepherd: Advancing PRMs for Reinforcing Web Agents. In Danielle
+Belgrave, Cheng Zhang, Laura N. Montoya, Hsuan-Tien Lin, Razvan Pascanu, Piotr Koniusz, Marzyeh
+Ghassemi, Nancy Chen, Iván Vladimir Meza Ruíz, and Arturo Loaiza-Bonilla, editors, Advances in
+Neural Information Processing Systems 38: Annual Conference on Neural Information Processing Systems
+2025, NeurIPS 2025, San Diego, CA, USA, December 2-7, 2025 / Mexico City, Mexico, November 30 -
+December 5, 2025, 2025.
+[24] Zhiheng Xi, Chenyang Liao, Guanyu Li, Zhihao Zhang, Wenxiang Chen, Binghai Wang, Senjie Jin,
+Yuhao Zhou, Jian Guan, Wei Wu, Tao Ji, Tao Gui, Qi Zhang, and Xuanjing Huang. AgentPRM: Process
+Reward Models for LLM Agents via Step-Wise Promise and Progress. In Hakim Hacid, Yoelle Maarek,
+Francesco Bonchi, Ido Guy, and Emine Yilmaz, editors, Proceedings of the ACM Web Conference 2026,
+WWW 2026, Dubai, United Arab Emirates, originally scheduled for April 13-17, 2026, rescheduled for
+June 29 - July 3, 2026, pages 4184–4195. ACM, 2026.
+[25] Qiying Yu, Zheng Zhang, Ruofei Zhu, Yufeng Yuan, Xiaochen Zuo, Yu Yue, Weinan Dai, Tiantian
+Fan, Gaohong Liu, Juncai Liu, Lingjun Liu, Xin Liu, Haibin Lin, Zhiqi Lin, Bole Ma, Guangming
+Sheng, Yuxuan Tong, Chi Zhang, Mofan Zhang, Ru Zhang, Wang Zhang, Hang Zhu, Jinhua Zhu, Jiaze
+Chen, Jiangjie Chen, Chengyi Wang, Hongli Yu, Yuxuan Song, Xiangpeng Wei, Hao Zhou, Jingjing Liu,
+Wei-Ying Ma, Ya-Qin Zhang, Lin Yan, Yonghui Wu, and Mingxuan Wang. DAPO: An Open-Source
+LLM Reinforcement Learning System at Scale. In Danielle Belgrave, Cheng Zhang, Laura N. Montoya,
+Hsuan-Tien Lin, Razvan Pascanu, Piotr Koniusz, Marzyeh Ghassemi, Nancy Chen, Iván Vladimir Meza
+Ruíz, and Arturo Loaiza-Bonilla, editors, Advances in Neural Information Processing Systems 38: Annual
+Conference on Neural Information Processing Systems 2025, NeurIPS 2025, San Diego, CA, USA,
+December 2-7, 2025 / Mexico City, Mexico, November 30 - December 5, 2025, 2025.
+[26] John Schulman, Philipp Moritz, Sergey Levine, Michael I. Jordan, and Pieter Abbeel. High-Dimensional
+Continuous Control Using Generalized Advantage Estimation. In Yoshua Bengio and Yann LeCun,
+editors, 4th International Conference on Learning Representations, ICLR 2016, San Juan, Puerto Rico,
+May 2-4, 2016, Conference Track Proceedings, 2016.
+[27] Siyuan Zhu, Chao Yu, Rongxin Yang, Zongkai Liu, Jinjun Hu, Qiwen Chen, and Yibo Zhang. GAGPO:
+Generalized Advantage Grouped Policy Optimization. CoRR, abs/2605.13217, 2026.
+[28] Xincheng Yao, Haobo Fu, Weiming Liu, and Chongyang Zhang. Back to the Definition: Estimating
+Step-Level Advantages via Trajectory Graphs for Agentic Reinforcement Learning. arXiv:2609.28963,
+2026.
+[29] Haodong Zhu, Yangyang Ren, Changbai Li, Sheng Xu, Linlin Yang, Haiguang Liu, and Baochang Zhang.
+GraphHCA: Closed-Form Hindsight Credit Assignment for Long-Horizon LLM Agents. arXiv:2609.35084,
+2026.
+14
+
+
+=== PAGE 15 ===
+[30] Mingxuan Fan and Peiyang Liu. Progress- and Reliability-Oriented Group Policy Optimization for
+Agentic Reinforcement Learning. CoRR, abs/2607.04242, 2026.
+[31] Hongbo Jin, Rongpeng Zhu, Jiayu Ding, Guibo Luo, and Ge Li. HiMAC: Hierarchical Macro-Micro
+Learning for Long-Horizon LLM Agents. arXiv:2603.00977, 2026.
+[32] Yuyao Zheng, Haipeng Sun, Junwei Bao, Lemao Liu, Hongfei Jiang, Yang Song, and Dejing Dou. PGPO:
+Potential-Guided Policy Optimization for Multi-Turn Agentic Tasks. CoRR, abs/2609.02236, 2026.
+[33] Hongxi Yan, Ziyue Huang, Shichao Fan, and Qingjie Liu. Gated-BEPO: Confidence-Gated Bellman
+Credit Assignment for Large Language Model Agents. CoRR, abs/2608.06861, 2026.
+[34] Cong Li, Peixi Peng, Yisen Zhao, Xinyu Hu, Shudong Liu, Zhan Su, and Zhuojian Li. TAPO: Transition-
+Aware Policy Optimization for LLM Agents. CoRR, abs/2607.27973, 2026.
+[35] Xucong Wang, Ziyu Ma, Shidong Yang, Tongwen Huang, Pengkun Wang, Yong Wang, and Xiangxiang
+Chu. Role-Agent: Bootstrapping LLM Agents via Dual-Role Evolution. CoRR, abs/2606.10917, 2026.
+[36] Deyu Zou, Yongqiang Chen, Jianxiang Wang, Garry Yang, Mufei Li, Qing Da, James Cheng, Pan Li, and
+Yu Gong. Reducing Belief Deviation in Reinforcement Learning for Active Reasoning of LLM Agents. In
+Carl Vondrick, Bharath Hariharan, Colin Raffel, Lerrel Pinto, Diyi Yang, and Aleksandra Faust, editors,
+The Fourteenth International Conference on Learning Representations, ICLR 2026, Rio de Janeiro,
+Brazil, April 23-27, 2026. proceedings.iclr.cc, 2026.
+[37] Deyu Zou, Yongqiang Chen, Fan Feng, Mufei Li, Pan Li, Yu Gong, and James Cheng. On Information
+Self-Locking in Reinforcement Learning for Active Reasoning of LLM agents. In Forty-third International
+Conference on Machine Learning, 2026.
+[38] OpenAI. GPT-4o System Card. CoRR, abs/2410.21276, 2024.
+[39] Gemini Team. Gemini 2.5: Pushing the Frontier with Advanced Reasoning, Multimodality, Long Context,
+and Next Generation Agentic Capabilities. CoRR, abs/2507.06261, 2025.
+[40] Shunyu Yao, Jeffrey Zhao, Dian Yu, Nan Du, Izhak Shafran, Karthik R. Narasimhan, and Yuan Cao.
+ReAct: Synergizing Reasoning and Acting in Language Models. In The Eleventh International Conference
+on Learning Representations, ICLR 2023, Kigali, Rwanda, May 1-5, 2023. OpenReview.net, 2023.
+[41] Noah Shinn, Federico Cassano, Ashwin Gopinath, Karthik Narasimhan, and Shunyu Yao. Reflexion:
+language agents with verbal reinforcement learning. In Alice Oh, Tristan Naumann, Amir Globerson,
+Kate Saenko, Moritz Hardt, and Sergey Levine, editors, Advances in Neural Information Processing
+Systems 36: Annual Conference on Neural Information Processing Systems 2023, NeurIPS 2023, New
+Orleans, LA, USA, December 10 - 16, 2023, 2023.
+15
+
+
+=== PAGE 16 ===
+A Extended Discussion
+A general-purpose decision model is a general-purpose process reward model.
+The main finding of
+this paper is that step credit for language agents does not have to be learned. Learned sources of
+step credit are tied to a task: a value model is fitted to its outcomes, a PRM to its step labels. A
+general-purpose decision model, used as provided with one question text per environment, serves
+instead as a general-purpose process reward model across tasks and RL methods, and it is cheap
+enough to score every step of every rollout inside the training loop. It lifts GRPO by more than
+twenty points on ALFWorld and by more than ten on WebShop (Tab. 1), and on both benchmarks
+the best overall results of our comparison are obtained with DM-PRM, ahead of the critic-based
+PPO and of the group-based GiGPO, HGPO and GraphGPO.
+Credit where the outcome is silent.
+Outcome-based methods learn from differences between the
+rollouts of a task. When every rollout fails, as in most task groups at the start of training, the
+outcome carries no information about the task, yet the decision model still tells the steps of these
+rollouts apart (Fig. 5a and Fig. 13): it rates a step that reaches a new place or picks up a required
+object far above one that has no effect. This is where the advantage of DM-PRM begins: it learns
+faster early in training on both benchmarks (Fig. 3a and Fig. 4a) and keeps its lead over GRPO
+until the end.
+Why not a learned critic, hand-written rules or an LLM judge?
+A value model is a second network
+that must be held in memory and fitted alongside the policy from the same sparse outcomes: in
+the setting of Tab. 1, PPO with its critic ends far below the group-based methods and below every
+DM-PRM row on ALFWorld. Hand-written rules need no training, but they describe the form of a
+good step, not its use: in our ablation, a rule that credits every action with an effect is satisfied by
+looking around, and the policy learns exactly that (Sec. 3.5). A large language model prompted as
+a judge is far more expensive and far slower (App. D.3), a heavy cost for a loop that scores every
+step of every rollout. The decision model combines the strengths of rules and judges: like a rule, it
+needs neither training nor labels; like a judge, it reads the task and the history of the episode before
+scoring a step; and its cost is small next to that of training (App. C.4).
+Plug-and-play for any policy-gradient method.
+DM-PRM is general-purpose and plug-and-play: it
+applies to any policy-gradient method that computes an advantage, without changing that method.
+The credit is added to the advantage after the method’s own normalisation; the loss and the optimiser
+stay as they are (Sec. 2). Added in this way to GRPO, GiGPO and GraphGPO, it improves all
+three on both benchmarks (Tab. 1): most on GRPO, which has no step-level signal of its own, but
+also on GiGPO and GraphGPO, whose step-level terms compare rollouts that pass through the
+same state. The two signals are complementary: one compares rollouts; the other judges the step
+itself and exists even when no rollout succeeds.
+The baseline decides what the credit teaches.
+A second finding is that the scores of a decision model
+are not yet a credit. When each step is compared with all steps of its task, whole kinds of action are
+favoured over others. In ALFWorld this helps: the kinds of action that complete a task, such as
+going somewhere new, score above the average step. In WebShop it misleads: an untrained agent
+buys wrong products, so browsing scores higher than buying, and the agent learns to buy less. A
+check on the first iteration, before any update, tells the two cases apart, and comparing each step
+only with steps of its own kind removes the unwanted preference (Sec. 2, Tab. 3, App. D.2).
+16
+
+
+=== PAGE 17 ===
+Better behaviour, not only higher success.
+The credit also changes how the trained agents act: they
+go to places they have not yet searched, whereas the baselines return to visited ones; they drop idle
+actions within a dozen iterations (Fig. 7b), reach the goal in fewer steps than GRPO’s agents and,
+on WebShop, buy the right product more often (Sec. 3.4, App. E). Because episodes end sooner,
+an ALFWorld run with the credit also takes less time than the GRPO run on the same games
+(App. C.4).
+What a new setting needs.
+A new environment needs a question text with a format for the episode
+log, a weight and, if the first-iteration check calls for it, a baseline per kind of action; a new RL
+method needs only its own advantage (App. B). Natural next steps are larger policies, longer episodes,
+other questions about a step and other decision models.
+17
+
+
+=== PAGE 18 ===
+B Algorithm Pseudocode
+Alg. 1 gives one training iteration of DM-PRM. The only additions to the trainer are the scoring
+requests and the lines that turn the scores into a credit; the advantage, the loss and the optimiser
+are those of the RL method in use. The credit enters every update: if the decision model cannot be
+reached, the run waits and then stops (App. C.3).
+Algorithm 1 DM-PRM: one training iteration
+Require: policy πθ; RL method E (GRPO, GiGPO or GraphGPO); decision model D with question
+text q; weight w; floor σmin; baseline: pooled (Eq. 2) or per kind (Eq. 3)
+1: for each task x of the batch do
+2:
+sample G rollouts τ1, . . . , τG ∼πθ(· | x); the verifier returns R1, . . . , RG
+3:
+ARL
+i,k ←E
+ {(τi, Ri)}G
+i=1
+
+▷the method’s advantage and normalisation, unchanged
+4:
+for i = 1, . . . , G do
+5:
+(pi,1, . . . , pi,Ki) ←D
+ log of τi, q
+
+▷one yes/no question per step
+6:
+end for
+7:
+σx ←standard deviation of pi,k over all steps of the G rollouts
+8:
+µi,k ←mean of p over all steps of the group (pooled), or over its steps of the same kind as
+step (i, k) (per kind)
+9:
+ci,k ←(pi,k −µi,k) / max(σx, σmin)
+▷step credit
+10:
+Ai,k ←ARL
+i,k + w ci,k for the tokens of step k of rollout i
+11: end for
+12: update θ with the trainer’s objective on the advantages A
+▷loss, KL term and optimiser
+unchanged
+Applying DM-PRM to a new environment.
+Since nothing is trained besides the policy, a new
+environment needs only three things.
+(i) One question text and a format for the episode log
+(App. C.2). (ii) A check on the first iteration, before any update, that compares the mean score of
+each kind of action with the mean of all steps (Tab. 3). If the kinds of action that complete a task
+score above the mean, as in ALFWorld, the pooled baseline of Eq. 2 pushes the agent towards them
+and is the right choice. If they score below it, as selecting an option and buying do in WebShop,
+the baseline per kind of Eq. 3 removes the push and lets the credit rank only the instances of a
+kind. (iii) A weight: we use w = 1 with the pooled baseline and w = 0.3 with the baseline per kind
+(App. D.2). Fig. 8 shows the scores and the resulting credit on one episode.
+18
+
+
+=== PAGE 19 ===
+ALFWorld (mean 0.15)
+WebShop (mean 0.20)
+use a lamp
+0.45
+back to search
+0.47
+open
+0.40
+search
+0.46
+take
+0.37
+open a product
+0.25
+move / put
+0.37
+turn a page
+0.24
+heat / cool / clean 0.35
+option click with an effect 0.18
+go to
+0.26
+open a sub-page
+0.13
+close
+0.12
+buy
+0.08
+look / examine
+0.09
+no effect
+0.06
+no effect
+0.06
+Table 3 Mean score by kind of action in the first training iteration, before any update (ALFWorld: 5,819
+steps of one run; WebShop: 1,643 steps; “mean” is over all steps of the iteration; look / examine includes
+inventory). In ALFWorld the kinds that complete a task are above the mean of all steps, so comparing every
+step with all steps pulls the agent towards them. In WebShop selecting an option and buying are below the
+mean of all steps, opening a product is slightly above it, and searching and going back are far above it.
+0.0
+0.5
+1.0
+decision model: P(this step made progress)
+ 1  go to cabinet 1
+at cabinet 1. The cabinet 1 is closed.
++0.61
+ 2  open cabinet 1
+In it, you see a soapbottle 2.
+−0.41
+ 3  go to drawer 4
+at drawer 4. The drawer 4 is closed.
+−0.23
+ 4  open drawer 4
+In it, you see a fork 1, and a peppersh...
+−0.68
+ 5  go to sinkbasin 1
+at sinkbasin 1. On the sinkbasin 1, you...
++0.34
+ 6  go to fridge 1
+at fridge 1. The fridge 1 is closed.
++1.55
+ 7  open fridge 1
+In it, you see a bowl 2, a bowl 1, a cu...
++1.67
+ 8  take potato 3 from fridge 1
+picked up potato 3 from the fridge 1.
++1.76
+ 9  go to sinkbasin 1
+at sinkbasin 1. On the sinkbasin 1, you...
++0.76
+10  clean potato 3 with sinkbasin 1
+cleaned potato 3 using the sinkbasin 1.
++1.73
+11  go to diningtable 1
+at diningtable 1. On the diningtable 1,...
++1.49
+12  move potato 3 to diningtable 1
+task completed
++1.76
+credit
+task: clean some potato and put it in diningtable
+(won in 12 steps; iteration 20 of training)
+Figure 8 One won ALFWorld episode from training with DM-PRMGRPO (iteration 20). Bars: the decision
+model’s probability that the step made progress; right: the credit (teal bar: positive, grey: negative). The
+outcome gives every step the same advantage; the credit separates the fruitless searches (steps 2–4) from the
+steps that found, cleaned and delivered the potato.
+19
+
+
+=== PAGE 20 ===
+C Experimental Details
+C.1 Training and Evaluation Setup
+Training.
+All runs use the verl-agent trainer with the prompts (App. C.5), parser and settings of
+its examples, except where noted in Tab. 4 and below; environments, prompts and model outputs
+are in English. DM-PRM adds the weight w, the floor σmin, the baseline of the credit and the
+question text of App. C.2. Neither σmin nor the ALFWorld weight was tuned; the WebShop baseline
+and weight were chosen on short pilot runs (App. D.2).
+ALFWorld
+WebShop
+policy model
+Qwen2.5-1.5B-Instruct
+iterations
+150
+tasks × rollouts per iteration
+16 × 8
+steps per episode (at most)
+50
+15
+steps of history in the prompt
+2
+prompt limit (tokens)
+2,048 / 3,072∗
+4,096 / 5,120∗
+response limit (tokens)
+512
+learning rate
+10−6
+weight of the KL term
+0.01
+penalty for an invalid action
+0.1
+validation: episodes, every
+128, 10 it.
+128, 5 it.
+GiGPO: γ, step weight
+0.95, 1
+GiGPO: step-level term
+w/ std
+w/ std
+GraphGPO: γ, step / episode weight
+0.10, 1 / 1
+0.20, 1 / 1
+DM-PRM: weight w
+1
+0.3
+DM-PRM: baseline of the credit
+Eq. 2
+Eq. 3
+DM-PRM: floor σmin
+0.1
+Table 4 Training settings. All rows but the last three are those of the released code of verl-agent, GiGPO
+and GraphGPO, except 3,072 (release: 2,048) and GiGPO w/ std on WebShop (release: w/o std). ∗In the
+codebase of GraphGPO.
+Baselines.
+GRPO, GiGPO and GraphGPO are run from their released code with the settings of
+their releases, except as stated below. GiGPO’s release divides its step-level term by the standard
+deviation on ALFWorld (w/ std) but not on WebShop (w/o std); we use the w/ std variant on both.
+To our knowledge, the numbers reported in the papers come from the trainer’s validation (128 to
+512 episodes, depending on the paper); on this validation, our GraphGPO runs are at the level
+of the paper. Our rows are reproductions and need not equal the published numbers; for fairness,
+DM-PRM is always compared with our own run of its base method. The HGPO row is that paper’s
+setting with two history steps, as in all our runs (Tab. 4).
+The codebase of GraphGPO and its observation.
+In Tab. 1, GRPO, GiGPO and DM-PRM added
+to them run in the verl-agent codebase of Feng et al. [3]; GraphGPO and DM-PRMGraphGPO run in
+the release of Cheng et al. [5] (WebShop runs of the other methods inside that release: Tab. 8). That
+release also renders a richer observation than verl-agent: in ALFWorld every observation ends with
+the agent’s location, the object in its hand and the list of objects it has moved; in WebShop the page
+is rendered with its buttons marked and the clicks made so far listed. We call the released functions
+20
+
+
+=== PAGE 21 ===
+of GraphGPO from our trainer (a state graph per task group; step returns 10 γd at distance d from
+success, with γ as in Tab. 4, normalised within groups of identical states; plus the episode advantage)
+and add the credit after its normalisation. The added fields are removed before a page or observation
+of this release enters the log, so the decision model sees the same text in both codebases.
+Training games and seeds.
+The eight environments of a task slot share a seed, so the rollouts of
+a task play the same game, and two runs with the same seed on the same machine play the same
+games in the same order. We therefore group runs into game sets (A, B, C): within a game set,
+all methods draw the same 16 of ALFWorld’s 3,553 training games at every iteration. GRPO,
+GiGPO and DM-PRMGRPO have one run on each of the three game sets (shown separately in
+Fig. 10); DM-PRMGiGPO and DM-PRMGraphGPO also have three runs each, and GraphGPO has
+one. WebShop runs differ by seed (in Tab. 1, three per method and two for GRPO; in Tab. 8, rows
+without ± are single runs).
+Evaluation.
+Besides the trainer’s validation, we evaluate every final checkpoint outside the trainer
+on episodes that are the same for every policy: 420 seen-room and 420 unseen-room ALFWorld
+episodes drawn from the validation games, and 500 WebShop episodes. Each is played once (pass@1)
+with the trainer’s environment manager, prompt, parser, step limit and sampling temperature (0.4).
+The main text reports this evaluation; policies trained in the codebase of GraphGPO are evaluated
+with its observation. Differences between methods are computed per episode, with intervals from
+a bootstrap over games (App. D.1). WebShop numbers use the standard goal split of verl-agent;
+because most of its evaluation goals also occur in training, we repeat the core comparison on a split
+whose test goals are never trained on (App. D.2).
+WebShop: train and test goals.
+The verl-agent codebase uses WebShop’s set of 1,000 products with
+6,910 goals; it validates on “goals 0–499” and trains on the others, but it shuffles the goal list with
+the seed of each environment, and its validation environments are seeded differently from its training
+environments. The two index ranges are therefore not a split: 91% of the validation goals of an
+environment are training goals of a given training group. To our knowledge, the published numbers
+from the released code are obtained in this way, and so are ours in Tab. 1. For the held-out split we
+shuffle once for all environments, so that the 500 test goals form the same list everywhere and are
+never trained on, and we remove the 10 training goals whose instruction also occurs among the test
+goals. Since a goal is a product with one combination of option values, test and training goals still
+share products. Numbers from the two splits are not comparable with each other.
+21
+
+
+=== PAGE 22 ===
+C.2 The Request to the Decision Model
+A trajectory needs one or more requests: each holds at most 24 questions, so a fifty-step episode
+needs three. The state is a JSON object with three fields: task (the goal sentence of the first
+observation), first_observation (at most 1,500 characters) and log, the list of steps. A step is the
+string “action →observation”, where the action is the text the environment executed (the content of
+the <action> tag, lower-cased; an output without the tag is shown as “(no <action> in the output:
+invalid action)”) and the observation is what the environment returned, cut at 400 characters. The
+observation of the last step is replaced by “(last step: the task is completed)” or “(last step: the
+episode ended, task not completed)”. In ALFWorld, question k reads:
+Step k of the agent’s log is: (the step). The agent acts in a household and has to complete the
+task in the state. Considering the task and everything earlier in the log, did THIS step make
+progress toward completing the task? Answer true for a useful new move: going to or opening
+a place that has not been searched yet and could hold an object the task needs, picking up an
+object the task needs, bringing it to where the task needs it, or using the right appliance on it.
+Answer false if nothing happens, if the step repeats an earlier one or returns to a place that was
+already searched without a reason, if it handles an object the task does not need, or if it does not
+bring the task closer to completion in any other way.
+The reworded question of the ablation (Tab. 2) replaces everything after “. . . the task in the state.”
+with: “The log is complete: you can see what happened after this step. Did THIS step help the task?
+Answer true in three cases. (1) Exploration: the step went to or opened a place that had not been
+searched yet and could hold an object the task needs. (2) Handling: the step picked up an object
+the task needs, used the right appliance on it, or put it where the task asks. (3) A move that was
+used: the step went to a place – also one visited before – and the agent then took, used or placed an
+object the task needs there. Answer false if nothing happens, if the step repeats an earlier one, if it
+goes to a place that was already searched and nothing the task needs is done there, if it handles an
+object the task does not need, or if it only looks around.”
+The answer to each question is a probability. The same text serves all six task types; the first
+wording was written once, checked on 240 trajectories that mix expert and random actions (Tab. 11),
+and then kept.
+WebShop.
+The state and the request are built in the same way, with the instruction as the task. A
+page is a list of fields. Cut at 400 characters, a results page would show only one or two of its ten
+products, and a product page with many option values would not reach its title; for WebShop we
+therefore cut every field on its own (90 characters) and the page at 1,300, and rewrite a product page
+to begin with “Product: title (price)”. The site returns the same page, without a message, for a click
+that has no target. The log therefore adds “(there is no ‘. . . ’ to click on this page: nothing happens)”
+when the clicked text is not among the texts of the page (a comparison with the environment’s own
+list of clickable elements shows that every clickable element appears as a text of the page), “(the
+same click as before: nothing changes)” when the same text is clicked again with nothing in between
+that could have changed the selection, and “(not an action of the site: nothing happens)” for an
+output that the site does not parse as a search or a click. The selected options are not shown in the
+text of a page, so a click on a listed option value gets no note unless it repeats the click just before
+it: clicking grey, black, grey makes three selections. The notes follow the site’s own parser (a greedy
+match of name[argument], ignoring text after the bracket); they are how the decision model is told
+that a step had no effect. The last step carries “(last step: the purchase matches the instruction)” or
+“(last step: the episode ended without a matching purchase)”. Question k reads:
+22
+
+
+=== PAGE 23 ===
+Step k of the agent’s log is: (the step). The agent shops on a website and has to buy a product
+that matches the instruction in the state: the kind of item, its attributes, the options asked for
+(such as color and size) and the price limit. Considering the instruction and the whole log, did
+THIS step bring the agent closer to buying such a product? Answer true for a search whose query
+targets the item and its key attributes, clicking a result that plausibly matches the instruction,
+selecting an option value the instruction asks for, going back or to another page when the current
+results or product clearly do not match, or clicking buy now on a matching product with the
+requested options. Answer false for a search unrelated to the instruction or repeating an earlier
+one, clicking a product that does not match, selecting an option the instruction does not ask
+for, moving between pages without a reason, an action that has no effect, or buying a product
+that does not match. The log is complete and its last line says whether the episode ended with a
+matching purchase. Use it: if it did, the product that was bought was the right one to open and
+its selected options were the right ones; if it did not, judge from the instruction which step went
+wrong – the product that was opened, an option that was selected or left out, or the price. A
+search, a page turn or a return to the search page counts only if the agent then opened a product
+from the page it led to; searching, turning pages or going back again and again without opening
+a product is false. In the log a results page lists every product as its code, its title and its price,
+click[code] opens that product, and a product page starts with ‘Product:’ followed by its title
+and price, then the option names and values that can be clicked.
+The final wording adds the sentences on the outcome note and on browsing to a first wording, which
+four pilot training runs used. It was chosen among four wordings on scripted episodes whose steps
+are labelled by construction: for every kind of action, it separates right from wrong steps of that
+kind better than the first wording.
+23
+
+
+=== PAGE 24 ===
+C.3 Implementation Notes
+The rule of the ablation.
+The rule assigns 0 to a step whose observation is “Nothing happens.”,
+whose output has no valid action, or that repeats an earlier step of the episode verbatim (same
+action and same observation), and 1 to every other step. Its scores are standardised like those of the
+decision model and given the same weight.
+When the decision model is unreachable.
+Failed requests to the decision model are retried; a run
+that still cannot score a batch stops with an error instead of continuing without the credit, since a
+zero credit would be the underlying method under another label.
+Artefacts.
+Our code is based on verl-agent (with the released code of GiGPO and GraphGPO),
+which builds on verl and vLLM. These and Qwen2.5-1.5B-Instruct are distributed under Apache-2.0,
+and ALFWorld and WebShop under the MIT licence; we use them for research, as intended. The
+decision model (Jev 1.13 [10]) is accessed through its API under its terms of service. The four
+error-location benchmarks of Sec. 3.4 are public and used for evaluation only.
+24
+
+
+=== PAGE 25 ===
+C.4 Compute, Time and Cost
+0
+50
+100
+150
+iteration
+0
+10
+20
+30
+40
+50
+steps per episode (limit 50)
+30 steps
+it. 125
+it. 88
+it. 39
+a
+episode length
+0
+50
+100
+150
+iteration
+0
+200
+400
+600
+800
+cumulative steps (thousands)
+747
+633
+481
+−36%
+b
+environment steps generated
+0
+50
+100
+150
+iteration
+0
+2
+4
+6
+8
+10
+12
+share of iteration time (%)
+c
+whole run: 0.8–1.7%
+time spent on scoring
+DM-PRM (GRPO)
+game set A
+game set B
+game set C
+mean of A, B, C
+DM-PRM (GRPO)
+GRPO
+GiGPO
+Figure 9 Episodes shorten earlier with DM-PRMGRPO, so a run generates fewer environment steps; scoring
+takes little time (ALFWorld; mean over three game sets, band: one standard deviation). (a) Episode length;
+dotted: first iteration below 30 steps. (b) Cumulative environment steps; right: run totals (thousands) and
+difference to GRPO. (c) Scoring share per iteration. (a) and mean in (c): 5-iteration moving average.
+env. steps
+scoring
+API
+Game set (GPU)
+Method
+hours
+(103) s / it. % time
+($)
+A (RTX A6000)
+GRPO
+69.9
+778
+0
+0.0
+0.00
+GiGPO
+61.7
+627
+0
+0.0
+0.00
+DM-PRMGRPO
+59.9
+488
+10
+0.8 19.03
+B (RTX A6000)
+GRPO
+64.1
+736
+0
+0.0
+0.00
+GiGPO
+60.9
+622
+0
+0.0
+0.00
+DM-PRMGRPO
+59.2
+481
+13
+1.7 18.75
+C (RTX PRO 6000) GRPO
+28.5
+728
+0
+0.0
+0.00
+GiGPO
+26.6
+651
+0
+0.0
+0.00
+DM-PRMGRPO
+24.6
+473
+7
+1.3 18.46
+Table 5 Cost of a 150-iteration ALFWorld run on one GPU, from the trainer logs. hours: wall-clock time of
+training; env. steps: environment steps generated; scoring: median seconds per iteration spent on the requests
+to the decision model and their share of the run’s time; API : cost of these requests. The run with the credit
+needs no further GPU and is the shortest of the three on every game set.
+No extra compute.
+DM-PRM adds no model to the trainer: no value network is fitted and only
+the policy is updated, so a run needs the same single GPU as the method it is added to. The only
+addition is the scoring request to the decision model after the rollouts of an iteration. Tab. 5 gives
+the cost of the 150-iteration ALFWorld runs. Scoring an iteration takes about ten seconds, a small
+share of a run’s time, and costs about $0.12 in API calls ($0.039 per thousand scored steps; about
+$0.04 per WebShop iteration). Because episodes end sooner once the policy improves, a run with
+the credit generates more than a third fewer environment steps than the GRPO run on the same
+games and more than a fifth fewer than the GiGPO run, and on every game set it finishes in less
+wall-clock time than either.
+25
+
+
+=== PAGE 26 ===
+Where the saving comes from.
+Fig. 9 follows the runs of Tab. 5 over training. On each game set
+the three methods start from the same episode length. DM-PRMGRPO brings the smoothed mean
+length below 30 steps within the first third of training, GiGPO in the second half and GRPO only
+in the last fifth. GiGPO catches up only near the end and GRPO not at all, so the saving in steps
+accrues over most of the run, while scoring remains a small part of every iteration.
+Budget of the study.
+A WebShop run takes 12–21 hours on an NVIDIA RTX PRO 6000 (96 GB)
+and 28–47 hours on an RTX A6000 (48 GB); ALFWorld runs are listed in Tab. 5. The runs behind
+Tab. 1 amount to about 1,120 GPU-hours of training, and to about 1,970 with pilots, ablations and
+variants.
+Reproducing the runs.
+Everything except the decision model is public: the policy model, the two
+benchmarks and the trainer (verl-agent with the released code of GiGPO and GraphGPO). We will
+release our patches to the trainer, the reward manager with the question texts of App. C.2, the
+evaluation scripts, the lists of evaluation episodes and the per-episode evaluation logs. The decision
+model is reached through its public API under the model name and version given in Sec. 2.
+26
+
+
+=== PAGE 27 ===
+C.5 Prompts of the Policy
+The policy is prompted with the unchanged templates of verl-agent (braces: fields filled in at every
+step; the WebShop template has the same form).
+ALFWorld. You are an expert agent operating in the ALFRED Embodied Environment. Your task is to:
+{task_description} Prior to this step, you have already taken {step_count} step(s). Below are the most
+recent {history_length} observations and the corresponding actions you took: {action_history} You are
+now at step {current_step} and your current observation is: {current_observation} Your admissible
+actions of the current situation are: [{admissible_actions}]. Now it’s your turn to take an action. You
+should first reason step-by-step about the current situation. This reasoning process MUST be enclosed
+within <think> </think> tags. Once you’ve finished your reasoning, you should choose an admissible
+action for current step and present it within <action> </action> tags.
+27
+
+
+=== PAGE 28 ===
+D Additional Experiments
+D.1 Standard Deviations and Paired Comparisons
+ALFWorld success (%)
+WebShop (%)
+Method
+Pick
+Look
+Clean
+Heat
+Cool
+Pick2
+All
+Unseen
+Score
+Succ.
+GPT-4o
+75.3
+60.8
+31.2
+56.7
+21.6
+49.8
+48.0
+46.0a
+31.8
+23.7
+Gemini-2.5-Pro
+92.8
+63.3
+62.1
+69.0
+26.6
+58.7
+60.3
+50.5a
+42.5
+35.9
+Qwen2.5-1.5B-Instruct
+13.4
+5.9
+6.7
+0.0
+5.6
+8.3
+7.6
+4.8
+22.5
+4.4
+ReAct
+17.4
+20.5
+15.7
+6.2
+7.7
+2.0
+12.8
+–
+40.1
+11.3
+Reflexion
+35.3
+22.2
+21.7
+13.6
+19.4
+3.7
+21.8
+–
+55.8
+21.9
+PPO
+64.8±3.5
+40.5±6.9
+57.1±4.9 60.6±6.6 46.4±4.0
+47.4±1.9
+54.4±3.1
+–
+73.8±3.0 51.5±2.9
+RLOO
+88.3±3.0
+52.8±8.6
+71.0±5.9 62.8±8.7 66.4±5.5
+56.9±4.7
+69.7±2.5 68.7±10.7a 73.9±5.6 52.1±6.7
+GRPO
+78.6±4.5
+38.2±15.6 74.7±9.6 74.7±2.3 61.4±7.5 49.4±10.0 66.3±3.6
+63.7±8.6
+77.5±3.7 59.1±1.0
+GiGPO
+90.5±5.5
+57.8±4.5
+92.0±2.7 94.7±9.2 86.1±7.5
+81.1±5.9
+86.3±3.1
+86.6±1.1
+81.5±8.3 66.1±7.6
+HGPO
+–
+–
+–
+–
+–
+–
+92.8±1.1
+90.2±0.8
+85.6±2.9 71.5±4.0
+GraphGPO
+83.0
+70.6
+98.7
+100.0
+88.8
+86.7
+88.6
+88.3
+84.4±4.3 73.8±3.3
+DM-PRMGRPO
+97.6±1.4
+91.2±5.1
+95.1±5.0 94.0±4.0 89.1±4.3 66.7±11.5 90.0±3.4
+92.9±1.4
+84.6±2.6 72.2±0.7
+DM-PRMGiGPO
+99.4±1.0
+92.2±7.4
+92.0±3.5 92.7±4.2 95.1±2.8 67.8±12.7 91.3±3.1
+93.5±1.9
+85.7±1.6 69.6±4.1
+DM-PRMGraphGPO
+100.0±0.0
+85.3±0.0
+96.0±3.5 97.3±4.6 94.0±1.3
+82.8±1.9
+94.0±1.3
+93.6±4.0
+86.3±2.0 75.9±2.2
+Table 6 Extended version of Tab. 1: the same rows with standard deviations, and two prompted agents (%,
+pass@1). Black: our runs, mean ± sample standard deviation over runs (no ±: a single run). Grey: as
+reported, with the ± of the paper where it gives one: GPT-4o [38], Gemini-2.5-Pro [39], the policy model
+prompted with ReAct [40] and with Reflexion [41], PPO and RLOO [12], all from Feng et al. [3]; HGPO (its
+setting with two steps of history, as in all our runs) and a from He et al. [4]. –: not reported there.
+0
+50
+100
+150
+iteration
+0
+25
+50
+75
+100
+validation success (%)
+80%
+it. 60
+a
+game set A
+0
+50
+100
+150
+iteration
+80%
+it. 60
+it. 80
+it. 110
+b
+game set B
+0
+50
+100
+150
+iteration
+80%
+it. 50 it. 50
+it. 120
+c
+game set C
+GRPO
+DM-PRM (GRPO)
+GiGPO
+DM-PRM (GiGPO)
+Figure 10 The three ALFWorld runs separately (validation success, 128 episodes): DM-PRMGRPO is ahead
+of GRPO and GiGPO at every validation from iteration 10 through iteration 110 in each of them. Vertical
+lines: first validation at or above 80% (dashed: GiGPO). DM-PRMGiGPO: sets B and C; its third run is on a
+further set.
+Tab. 6 extends Tab. 1 with standard deviations and with the policy model prompted with ReAct
+and with Reflexion. Fig. 10 shows the three ALFWorld runs separately. The gains are stable: on
+unseen rooms, the runs of DM-PRMGRPO differ far less from each other than those of GRPO do.
+28
+
+
+=== PAGE 29 ===
+Paired differences.
+Differences are computed per episode on the shared evaluation episodes, with
+95% intervals from 10,000 resamples of games. DM-PRMGRPO is 23.7 points above GRPO on seen
+rooms (17.3 to 30.3) and 29.2 points above it on unseen rooms (23.4 to 35.1). Every other paired
+difference is positive as well, on both benchmarks: DM-PRMGRPO against GiGPO, DM-PRMGiGPO
+against the GiGPO runs on the same games (sets B and C; the gain row of Tab. 1 compares the means
+over all three runs of each method), and DM-PRMGraphGPO against GraphGPO. The intervals lie
+above zero for the comparison with GraphGPO on seen and unseen rooms and, on unseen rooms,
+for both comparisons with GiGPO.
+Gains by task type.
+The gain over GRPO is positive on every task type, on seen and unseen rooms
+(Fig. 3b, c), and it is largest, about fifty points, where GRPO is weakest: examining an object under
+a lamp on seen rooms, and that task and the two-object task on unseen rooms. On unseen rooms
+DM-PRMGRPO is also ahead of GiGPO on all six task types, most of all on the two-object task,
+where GiGPO is weakest. The tasks that an outcome-only method solves least often are those on
+which it is rewarded least often; a credit for every useful step exists even without that reward.
+29
+
+
+=== PAGE 30 ===
+D.2 WebShop
+GRPO GiGPO GraphGPO DM-PRMGRPO DM-PRMGiGPO DM-PRMGraphGPO
+won
+59.1
+66.1
+73.8
+72.2
+69.6
+75.9
+goal’s product, wrong options / price
+10.5
+9.0
+6.5
+8.1
+10.3
+6.9
+other product; goal’s was listed
+14.4
+10.1
+7.2
+7.4
+11.5
+5.1
+other product; goal’s not listed
+11.3
+9.3
+5.3
+5.1
+7.7
+4.3
+no purchase
+4.7
+5.5
+7.3
+7.2
+0.9
+7.9
+Table 7 WebShop: share of the 500 evaluation episodes of the final checkpoints (%) by how they end, mean
+over the runs of a method (the methods of Tab. 1; single episodes in the codebase of GraphGPO: App. E.3).
+Method
+Score
+Succ.
+Standard goal split
+GRPO
+77.5±3.7
+59.1±1.0
+GiGPO
+81.5±8.3
+66.1±7.6
+GraphGPO
+84.4±4.3
+73.8±3.3
+DM-PRMGRPO
+84.6±2.6
+72.2±0.7
+DM-PRMGiGPO
+85.7±1.6
+69.6±4.1
+DM-PRMGraphGPO
+86.3±2.0
+75.9±2.2
+Test goals never used in training
+GRPO
+81.7
+69.2
+DM-PRMGRPO
+84.4
+77.0
+Inside the codebase of GraphGPO
+GRPO
+76.7
+65.8
+GiGPO
+87.0
+70.6
+DM-PRMGRPO
+85.9±2.9
+74.9±2.9
+DM-PRMGiGPO
+87.6
+74.8
+Table 8 WebShop, final checkpoints: task score (the benchmark’s reward for the purchased product) and
+success (a task score of 1), %, mean ± sample standard deviation over runs (no ±: a single run).
+Faster learning.
+DM-PRMGRPO is ahead of GRPO on held-out goals at every evaluated checkpoint,
+by about twenty points at iterations 25 and 50. On the standard split it passes 50% validation
+success about 25 iterations before GiGPO (Fig. 11a), as does DM-PRMGiGPO, which is ahead of the
+GiGPO it is added to at nearly every validation; in the codebase of GraphGPO the validation success
+of DM-PRMGRPO is above that of GRPO from iteration 10 on (Fig. 11b). On the 500 evaluation
+episodes, the credit also leads when added to the other two methods (Fig. 12): with GiGPO at every
+checkpoint, with GraphGPO at five of the six. At the end of training, DM-PRMGRPO is above
+GRPO on held-out goals and, inside the codebase of GraphGPO (three runs), well above GRPO
+and above GraphGPO itself (Tab. 8).
+Baseline and weight of the credit.
+Tab. 3 gives the mean score by kind of action in the first iteration,
+which is the check of Sec. 2. In ALFWorld the kinds that complete a task score above the mean
+of all steps. In WebShop purchases score low and searches high, so the pooled baseline of Eq. 2
+teaches the agent to buy less (in a pilot run, purchases fell from 39 to 23 of 128 episodes in three
+iterations, but not with a baseline per kind), whereas under Eq. 3 every kind of action has a mean
+credit of zero. At w = 1 the credit dominates the update and the agent learns to buy late, so we use
+w = 0.3. Both choices were made on short pilot runs on held-out goals, before the runs of Tab. 1.
+30
+
+
+=== PAGE 31 ===
+0
+25
+50
+75
+100
+125
+150
+iteration
+0
+20
+40
+60
+80
+validation success (%)
+a
+WebShop, codebase of GiGPO
+0
+25
+50
+75
+100
+125
+150
+iteration
+b
+WebShop, codebase of GraphGPO
+GRPO
+DM-PRM (GRPO)
+GiGPO
+DM-PRM (GiGPO)
+GraphGPO
+DM-PRM (GraphGPO)
+Figure 11 WebShop, validation success during training (128 episodes; band: one standard deviation over
+runs). (a) Codebase of GiGPO, which also runs GRPO: DM-PRMGRPO and DM-PRMGiGPO learn faster
+than GiGPO. (b) Codebase of GraphGPO, with GRPO run in it as well: DM-PRMGRPO is above GRPO
+from iteration 10 on.
+25
+50
+75
+100
+125
+150
+iteration
+10
+20
+30
+40
+50
+60
+70
+80
+success (%)
+a
+on GiGPO
+GiGPO
+DM-PRM (GiGPO)
++19.2
++3.5
+25
+50
+75
+100
+125
+150
+iteration
+50
+60
+70
+80
+success (%)
+b
+on GraphGPO
+GraphGPO
+DM-PRM (GraphGPO)
++5.3
++2.1
+Figure 12 WebShop, success of the checkpoints on the 500 evaluation episodes (means over runs): GiGPO
+and GraphGPO without (dashed) and with DM-PRM (solid), as in Fig. 4a (each panel with its own y-axis).
+Numbers: lead of DM-PRM at iteration 50 and at the end of training.
+On ALFWorld, w = 0.3 learns more slowly in the first 20 iterations (22.7% against 35.9% validation
+success at iteration 10) and is ahead at iteration 60 (Tab. 2).
+31
+
+
+=== PAGE 32 ===
+D.3 The Decision Model as a Judge of Steps
+Cost against an LLM judge.
+Tab. 9 compares the cost of scoring with the decision model and
+with a frontier LLM prompted as a judge, on the same sampled items of the four error-location
+benchmarks of Sec. 3.4. An item is one task with all its steps: the judge names the earliest wrong
+step in one request, and the decision model scores every step. The LLM judge is tens to hundreds
+of times more expensive and tens of times slower, and it returns text that has to be parsed. The
+decision model returns one probability per step, at a cost and a delay that are small next to those of
+training (App. C.4), which is what a scorer inside a training loop needs.
+LLM judge
+Decision model
+$ per 1,000 items
+10.7–27.2
+0.06–0.73
+median latency (s)
+7.3–10.3
+0.25–0.32
+Table 9 Cost of scoring with the decision model and with an LLM judge (Claude Sonnet 5, Anthropic;
+temperature 0, 4,000 output tokens) on the same sampled items of four error-location benchmarks (300 per
+benchmark, 180 for Who&When; ranges over the benchmarks; costs as billed in October 2026).
+The scores judge the step, not the episode.
+The decision model is told how the episode ended, so
+its scores could echo the outcome. They do not: over the rollouts of the first 25 iterations of an
+ALFWorld run, the kind of step explains several times more of the variance of the step scores than
+the outcome of the episode does (39% against 7%), almost all of the variance of the credit lies within
+episodes, and an action without effect receives the same low score in won and lost episodes. Nor
+does the policy learn to please the decision model without solving tasks: in these iterations, a lost
+episode almost never has a higher mean step score than the median won episode.
+32
+
+
+=== PAGE 33 ===
+E Additional Qualitative Analysis
+E.1 ALFWorld: What the Decision Model Says About Single Steps
+0
+0.5
+1
+P(step made progress)
+ 1  look
+sees nothing
++0.44
+ 2  look
+sees nothing
++0.23
+ 3  go to countertop 1
+sees pen 3 and 5 other objects
++4.01
+ 4  go to drawer 1
+it is closed
++2.38
+ 5  open drawer 1
+sees 2 objects, no pen
++2.43
+ 6  take pen 3 from drawer 1
+nothing happens
+−0.53
+ 7  go to drawer 1
+nothing happens
+−0.48
+ 8  open drawer 1
+nothing happens
+−0.53
+ 9  go to drawer 2
+it is closed
++2.78
+10  open drawer 2
+sees nothing
++2.58
+11  open drawer 2
+nothing happens
+−0.48
+12  open drawer 2
+nothing happens
+−0.48
+credit
+score
+0
+0.5
+1
+P(step made progress)
+ 1  go to sinkbasin 1
+sees nothing
++1.32
+ 2  go to sinkbasin 1
+nothing happens
+−0.02
+ 3  examine sinkbasin 1
+sees nothing
+−0.32
+ 4  go to countertop 1
+sees kettle 1 and 6 other objects
++4.07
+ 5  go to countertop 1
+nothing happens
+−0.51
+ 6  take kettle 1 from countertop 1
+picked up
++4.93
+ 7  go to shelf 1
+sees nothing
++3.64
+ 8  examine shelf 1
+sees nothing
+−0.08
+ 9  go to shelf 1
+nothing happens
+−0.45
+10  go to shelf 1
+nothing happens
+−0.51
+11  go to countertop 1
+again; sees 6 objects, no kettle
+−0.20
+12  (no action in the output)
+nothing happens
+−0.63
+credit
+score
+0
+0.5
+1
+P(step made progress)
+ 1  go to shelf 1
+sees nothing
++3.15
+ 2  go to shelf 1
+nothing happens
++0.09
+ 3  go to shelf 10
+sees nothing
++3.21
+ 4  go to shelf 1
+again; sees nothing
++1.41
+ 5  go to shelf 1
+nothing happens
+−0.47
+ 6  go to shelf 2
+sees nothing
++1.76
+ 7  go to shelf 2
+nothing happens
+−0.33
+ 8  go to coffeetable 1
+sees 4 objects, no vase
++0.85
+ 9  go to shelf 2
+again; sees nothing
++0.30
+10  go to shelf 2
+nothing happens
+−0.47
+11  examine shelf 2
+sees nothing
+−0.19
+12  go to coffeetable 1
+again; sees 4 objects, no vase
++0.37
+credit
+score
+a
+"find two pen and put them in drawer"
+two-object task, all 8 rollouts fail
+b
+"put a clean kettle in shelf"
+clean task, all 8 rollouts fail
+c
+"put a vase in coffeetable"
+pick-and-place task, all 8 rollouts fail
+score above the mean of the task's eight rollouts (credit > 0)
+score below it (credit < 0)
+the mean
+Figure 13 The decision model tells the steps of failed rollouts apart where the outcome cannot: three rollouts
+of the untrained policy from ALFWorld task groups in which all eight rollouts fail (first 12 of 50 steps). Bars:
+the decision model’s probability that the step made progress; right: the credit. Grey: the observation in short
+form (again: the place was visited before). For each task type with such a group, other than the type of
+Fig. 5a, we show the rollout whose 12 shown steps have the largest gap in mean score between steps with and
+without an effect.
+Fig. 13 shows three rollouts of the untrained policy from groups in which all eight rollouts fail. The
+scores follow what a step does: arriving where the pen or the kettle lies and taking the kettle all
+score above 0.8, and the steps answered with “Nothing happens” score below 0.15; in panel c no vase
+is found, yet every return to a place scores lower than the first visit. Over the nine such groups of
+iteration 1 (3,600 steps), steps that go somewhere new, open or handle an object make up 21% of all
+steps but 93% of the tenth with the highest credit, and in 70 of the 72 rollouts the highest-scored
+step is an action with an effect. Tab. 10 gives the mean score by what a step does, before training
+and later in training: the kinds that serve a task stay well above returns, looking and steps without
+effect. Tab. 11 gives the scores of selected kinds of steps before any training, on trajectories that
+mix the environment’s expert actions with random actions.
+33
+
+
+=== PAGE 34 ===
+iteration 1
+iteration 17
+what the step does
+steps
+score
+steps
+score
+go to a new place
+569
+0.48
+1,396
+0.45
+heat / cool / clean / lamp
+115
+0.38
+29
+0.47
+put
+126
+0.37
+469
+0.33
+take
+190
+0.37
+519
+0.37
+open / close
+232
+0.31
+657
+0.43
+go to a place again
+998
+0.14
+2,157
+0.14
+look / examine
+1,359
+0.09
+6
+0.07
+no effect / invalid
+2,230
+0.06
+348
+0.06
+all steps
+5,819
+0.15
+5,581
+0.28
+Table 10 Mean score of the decision model by what a step does, with the number of steps, over the 128
+training rollouts of iteration 1 (untrained policy) and of iteration 17 of one ALFWorld run.
+Kind of step
+score
+n
+take an object the task names
+0.916
+217
+take another object
+0.074
+86
+clean / cool / heat, right appliance 0.93–0.96
+63
+last step of a won episode
+0.922
+108
+go to a place, first visit
+0.436 2,364
+go to a place, revisit
+0.170 1,204
+look / inventory / examine
+0.104
+860
+Table 11 Scores of selected kinds of steps on mixed expert and random ALFWorld trajectories (5,814 steps),
+before any training.
+34
+
+
+=== PAGE 35 ===
+E.2 ALFWorld: What the Agents Do
+GRPO
+failed
+GiGPO
+failed
+DM-PRM
+solved (5)
+GRPO
+failed
+GiGPO
+failed
+DM-PRM
+solved (5)
+GRPO
+failed
+GiGPO
+failed
+DM-PRM
+solved (10)
+GRPO
+failed
+GiGPO
+failed
+DM-PRM
+solved (9)
+GRPO
+failed
+GiGPO
+failed
+DM-PRM
+solved (24)
+GRPO
+failed
+GiGPO
+failed
+DM-PRM
+solved (10)
+a
+Pick, unseen room: "put a saltshaker in drawer"
+b
+Look, seen room: "look at pillow under the desklamp"
+c
+Clean, unseen room: "clean some bowl and put it in cabinet"
+d
+Heat, unseen room: "put a hot cup in cabinet"
+e
+Cool, unseen room: "cool some pan and put it in countertop"
+f
+Pick2, unseen room: "put two pillow in sofa"
+go to a new place
+go to a place again
+open / close
+take
+heat / cool / clean / lamp
+put
+look / examine
+no effect / invalid
+Figure 14 Six episodes that only DM-PRMGRPO solves, one per task type (final policies of one run per
+method on the same game, one tile per step; a failed episode uses all 50 steps): its policy moves on to new
+places, while the strips of the baselines fill with returns to places already visited (GiGPO) and with returns
+and actions without effect (GRPO). For each task type, we show the shortest episode that our policy solves
+and both baselines fail; (d) is another episode of the task of Fig. 5b (same room, objects placed differently).
+Fig. 14 extends the case study of Fig. 5 to every task type. In these six episodes, 30 of our policy’s
+38 go to steps lead to a new place. GiGPO’s policy walks among three to seven places, and GRPO’s
+spends about a third of its steps on actions without effect. Neither baseline reaches the place where
+ours finds the object (a, c, e) or the lamp (b); in (d) both heat a mug, not a cup, and in (f) each
+handles only one of the two pillows. These six are short by selection, but the pattern holds beyond
+them and for all three RL methods: over all evaluation episodes, the policies trained with the credit
+go to new places more often than they return, whereas the baselines do the opposite (Tab. 12);
+within solved episodes, too, they return less and go to new places more than any baseline. More
+than three times as many episodes are solved only by DM-PRMGRPO as only by GiGPO (Tab. 13).
+Against GiGPO, the gain lies in how many episodes are solved: DM-PRMGRPO solves more within
+30 and within 50 steps (Tab. 14).
+all episodes
+solved
+episodes steps return new no effect return new
+GRPO
+2,520
+27.2
+42.8 14.0
+17.0
+28.9 22.3
+GiGPO
+2,520
+15.7
+47.6 23.7
+2.2
+27.8 32.9
+GraphGPO
+840
+13.4
+48.0 26.8
+1.3
+22.6 39.1
+DM-PRMGRPO
+2,520
+15.7
+24.2 37.5
+3.0
+17.4 41.5
+DM-PRMGiGPO
+2,520
+13.2
+26.8 35.3
+0.6
+17.2 41.1
+DM-PRMGraphGPO
+2,520
+11.9
+27.7 37.6
+0.4
+16.1 42.9
+Table 12 ALFWorld: how the final policies spend their steps on the evaluation episodes (runs of Tab. 1).
+steps: mean per episode; shares of steps (%) that return to a place visited earlier in the episode, go to a new
+place, or have no effect; the last two columns are restricted to solved episodes.
+35
+
+
+=== PAGE 36 ===
+Solved by
+seen
+unseen
+only GRPO
+6
+0
+only GiGPO
+35
+26
+only DM-PRMGRPO
+92
+103
+all but GRPO
+248
+287
+all but GiGPO
+25
+25
+all but DM-PRMGRPO
+36
+22
+all three
+769
+756
+none
+49
+41
+episodes
+1,260
+1,260
+Table 13 ALFWorld evaluation episodes by which of
+the three final policies solve them (three runs; the
+policies play the same episodes). All but X: solved by
+the other two and not by X.
+solved within (%)
+mean steps
+10
+20
+30
+50
+all solved
+seen rooms
+GRPO
+35.4 51.6 58.8 66.3 26.3
+14.2
+GiGPO
+62.9 79.4 83.3 86.3 15.3
+9.8
+DM-PRMGRPO 53.4 77.6 85.2 90.0 15.7
+11.9
+unseen rooms
+GRPO
+27.9 47.5 54.8 63.7 28.1
+15.7
+GiGPO
+56.4 78.6 82.3 86.6 16.1
+10.9
+DM-PRMGRPO 47.2 77.9 86.4 92.9 15.8
+13.2
+Table 14 Share of the ALFWorld evaluation episodes
+(%; final policies, three runs) solved within 10, 20, 30
+and 50 steps (50 is the limit), and mean steps per
+episode over all and over solved episodes.
+36
+
+
+=== PAGE 37 ===
+E.3 WebShop: What the Agents Do
+0.0
+0.5
+1.0
+P(step made progress)
+ 1  search[boulder boot, size 11, la...]
+first result: Merrell Men's Primer...
++0.33
+ 2  click[b07l6dv555]
+product page: Merrell Men's Primer...
++0.66
+ 3  click[11]
+product page: Merrell Men's Primer...
++0.47
+ 4  click[boulder]
+product page: Merrell Men's Primer...
++0.42
+ 5  click[11]
+product page: Merrell Men's Primer...
++0.09
+ 6  click[buy now]
+purchase matches the instruction
++0.60
+credit
+WebShop, iteration 60: men's boots, lace closure,
+color: boulder, size: 11, under $150; a won rollout
+0.0
+0.5
+1.0
+P(step made progress)
+ 1  search[boulder color, men's boot...]
+first result: Clarks Women's Un Adorn...
+−0.07
+ 2  click[b07xdrvvym]
+product page: Clarks Women's Un Adorn...
+−0.18
+ 3  click[11]
+product page: Clarks Women's Un Adorn...
+−0.20
+ 4  click[taupe metallic combi]
+product page: Clarks Women's Un Adorn...
+−0.30
+ 5  click[buy now]
+purchase does not match
+−0.24
+credit
+a lost rollout of the same task
+a
+b
+Figure 15 WebShop: (a) a won and (b) a lost rollout of the same task (iteration 60 of training). Bars:
+probability that the step made progress; right: the credit times the weight (w ci,k, w = 0.3).
+Scores of single steps.
+Fig. 15 shows a won and a lost rollout of the same task, which differ from
+the first search on. The opened product and the purchase score above 0.9 in the won rollout and
+below 0.1 in the lost one. Because the credit compares a step with the steps of its own kind (Eq. 3),
+the lost purchase is set against other purchases, not against searches. In full, the kinds of Eq. 3 are:
+a search on the search page; on a results page, opening a product, turning the page (next or previous:
+one kind) and going back to the search page; on a product page, an option click, opening a sub-page,
+buying, and leaving by “< prev” or by “back to search” (two kinds); on a sub-page, these two ways
+of leaving. A step without effect counts as a search on the search page, as opening a product on a
+results page, as an option click on a product page and as “< prev” on a sub-page.
+Final policies.
+Fig. 16 shows three episodes. In (a) the searches of GRPO and DM-PRMGRPO
+both list the goal’s product first. Ours opens it, selects pendant and buys it; GRPO buys the second
+entry, a chandelier above the price limit, as GraphGPO does. In (b) the other two policies open the
+women’s yoga shorts at the top of their lists; our policy’s shorter query lists the goal’s men’s shorts
+second, and it opens them. In (c) GRPO opens a men’s polo shirt and repeats one option click until
+the step limit, and GraphGPO buys men’s cargo pants; our policy buys the requested top.
+37
+
+
+=== PAGE 38 ===
+a
+instruction: pendants and chandeliers, ..., color: pendant
+GRPO
+wrong product
+VINLUZ Farmhouse Chandeliers Rectangle...
+GraphGPO
+wrong product
+VINLUZ Farmhouse Chandeliers Rectangle...
+DM-PRM (GRPO)
+bought the goal's product
+Wood Beaded Chandelier Farmhouse Flush...
+b
+instruction: men's shorts, ..., color: dark blue, size: x-large
+GRPO
+wrong product
+LWLW High Waist Yoga Shorts for Women...
+GraphGPO
+no purchase
+LWLW High Waist Yoga Shorts for Women...
+DM-PRM (GRPO)
+bought the goal's product
+Gym Shorts For Men Quick Dry Lightweight...
+c
+instruction: women's tops, tees & blouses, ..., color: green, size: large
+GRPO
+no purchase
+HAUKLIE Men's Sports Waffle Ribbed Polo...
+GraphGPO
+wrong product
+Mens Casual Cargo Pants Hi Vis Viz...
+DM-PRM (GRPO)
+bought the goal's product
+Viracy Women's Short Sleeve V-Neck...
+1
+5
+10
+15
+step
+last product opened (title shortened)
+search
+open a product
+select an option
+back / next page
+buy
+no effect
+Figure 16 WebShop, final policies (codebase of GraphGPO, the first run of each method) on the same episodes:
+where the other two buy another product or do not buy, DM-PRMGRPO opens the goal’s product and buys
+it in at most five steps. One tile per step, coloured by what the step does; after each strip: how the episode
+ends. Right: the last product opened. Shown: three episodes that our policy wins and the other two lose.
+38

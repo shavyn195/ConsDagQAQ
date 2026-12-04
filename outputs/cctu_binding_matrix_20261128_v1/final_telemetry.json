@@ -1,0 +1,7 @@
+{
+  "server_utc": "2026-11-28T09:26:49.449531+00:00",
+  "gpu": "2026/11/28 17:26:49.518, GPU-9dde696c-de61-b1f2-eaf9-63b669eba739, 0 %, 1 MiB\n",
+  "compute": "",
+  "research_processes": "333569 /root/miniconda3/bin/python -c import json,subprocess from pathlib import Path from datetime import datetime,timezone r=dict(server_utc=datetime.now(timezone.utc).isoformat()) for key,args in [('gpu',['nvidia-smi','--query-gpu=timestamp,uuid,utilization.gpu,memory.used','--format=csv,noheader']),('compute',['nvidia-smi','--query-compute-apps=pid,process_name,used_gpu_memory','--format=csv,noheader']),('research_processes',['pgrep','-af','cctu_.*(runner|waiter)|contribution[12]_.*(runner|waiter)|run_e1.py'])]:  r[key]=subprocess.run(args,capture_output=True,text=True).stdout print(json.dumps(r))\n",
+  "client_observed_utc": "2026-11-28T09:26:46.533830+00:00"
+}

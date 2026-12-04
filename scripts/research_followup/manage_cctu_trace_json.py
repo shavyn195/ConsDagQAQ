@@ -65,7 +65,7 @@ def deploy(client, sftp):
 
 if __name__ == '__main__':
     p = argparse.ArgumentParser()
-    p.add_argument('op', choices=['deploy', 'status', 'fetch'])
+    p.add_argument('op', choices=['status', 'fetch'])
     a = p.parse_args()
     with shared.connect() as client, client.open_sftp() as sftp:
         if a.op == 'deploy':

@@ -1,0 +1,342 @@
+{
+  "utc": "2026-11-29T15:56:57.549903+00:00",
+  "registration.json": {
+    "config": {
+      "experiment": "compiler-qwen3-0.6b-fixed128-conditional-reward-rms-matched",
+      "model": "models/Qwen3-0.6B",
+      "adapter": "outputs/compiler_reward_separation_20261129_early128_v1/initial_adapter",
+      "data": "data/processed_v5",
+      "seed": 42,
+      "panel_seed": 20261129,
+      "train_groups": 32,
+      "eval_groups_per_split": 24,
+      "eval_splits": [
+        "dev",
+        "test_tpl_ho",
+        "test_tool_ho"
+      ],
+      "arms": [
+        "conditional_plain",
+        "conditional_whiten"
+      ],
+      "prompts_per_batch": 8,
+      "samples_per_prompt": 4,
+      "num_iterations": 2,
+      "learning_rate": 1e-05,
+      "weight_decay": 0.01,
+      "beta": 0.04,
+      "clip_epsilon": 0.2,
+      "advantage_epsilon": 0.0001,
+      "initial_ratio_tolerance": 0.05,
+      "max_seq_len": 2048,
+      "memory_max_seq_len": 2048,
+      "max_new_tokens": 384,
+      "train_seconds_cap": 3600,
+      "eval_seconds_cap": 1800,
+      "active_seconds_cap": 10800,
+      "reward_mode": "compiler_function_semantics",
+      "gpu_uuid": "GPU-9dde696c-de61-b1f2-eaf9-63b669eba739",
+      "sampling_contract": "Explicit generate keyword overrides temperature=1, top_p=1, top_k=0 and use_model_defaults=False; effective configuration recorded and checked",
+      "reference_panel": "reference_panel",
+      "reference_panel_sha256": {
+        "dev.jsonl": "b1d557bf28f3a707ab0d96009717e1626861b33c2ee19227e9634d02c9ae0c4a",
+        "test_tool_ho.jsonl": "0953a582446207b9a28bee8b0c52564f0a35bd489f1c9f4aae36a8a4be5154f5",
+        "test_tpl_ho.jsonl": "75de44cbe3b83e659bb5a62978020a3a2058592bbffa369f8e0af270d95060d6",
+        "train.jsonl": "7f4a9ddd66f0251873f3ca6316b09983a90412e02b8299a048e082facc8a3f59"
+      },
+      "initial_source_sha256": {
+        "initial_adapter/adapter_config.json": "25fd9c2d6051ab955c3fc672feea3b8cea35919bd114116532801781ffea50ea",
+        "initial_adapter/adapter_model.safetensors": "16502670393581e09a274c5cb98ba02e7242b81b0c3a19b475a78c3a92adbc47",
+        "initial_metrics.json": "04a4a0d456b77ce198ed05e1e12bd8d4980539852e9d23791e6c6414b836f4ab"
+      },
+      "initialization_kind": "fresh_fixed128_sft",
+      "initialization_selection": "Fixed 128 steps before probe; no evaluation-set selection."
+    },
+    "parent_registration_sha256": "fcda114d5bf84a039fbd260bfa5af0de2ef1a0dd7955e0b12ab8ba528721a6c8",
+    "parent_calls_sha256": "98b7e5ad481afda8075622a4d5c9cb1a21de1a9541dcbe60e4af61f4617fd08c",
+    "semantic_calls_sha256": "3c3717cf33938ed3f73e2911cdc6d1d7134e9e01efa477d55ddf2263b059b1eb",
+    "changed_config_keys": [
+      "active_seconds_cap",
+      "arms",
+      "experiment"
+    ],
+    "additions_sha256": {
+      "scripts/research_followup/compiler_conditional_control.py": "a809b8854f4bce7fe0be59dd2f6b02469ed9a031e4c066d182c940b15fcc9bc8",
+      "reports/compiler_conditional_fixed128_protocol_20261129.md": "54b9b6fef64425e6289f2023f09d8b88298695271b4ed06a3087db442a255dd4",
+      "scripts/research_followup/compiler_conditional_advantage.py": "2ef49b49bdb391c3cc67bf2cbcdb72049c56de2717c19e32433006f92a2b332b"
+    },
+    "utc": "2026-11-29T14:20:38.222299+00:00",
+    "additions_archive_sha256": "992231316b9fd2d287bef8d6d0b14d3fb4adca06a72eda089ac8e486deaee9dc"
+  },
+  "lock_record.json": {
+    "pid": 379710,
+    "gpu": {
+      "index": "0",
+      "name": "NVIDIA GeForce RTX 4080 SUPER",
+      "uuid": "GPU-9dde696c-de61-b1f2-eaf9-63b669eba739",
+      "memory_used_mib": 1,
+      "memory_total_mib": 32760,
+      "memory_mib": "32760",
+      "driver": "595.71.05",
+      "compute_processes": [],
+      "training_processes": []
+    },
+    "lock_path": "/tmp/consdag-v6-gpu-7d1b8b8a1116e71ddfcdf0b5.lock"
+  },
+  "smoke.json": {
+    "status": "PASS",
+    "changed_tensors": 224,
+    "reference_unchanged": true,
+    "loss": -1.0,
+    "peak_memory_bytes": 1736170496,
+    "torch": "2.5.1+cu124",
+    "cuda": "12.4",
+    "device": "NVIDIA GeForce RTX 4080 SUPER",
+    "bf16": true
+  },
+  "results/state.json": {
+    "status": "complete",
+    "utc": "2026-11-29T15:04:02.275717+00:00"
+  },
+  "results/completion.json": {
+    "status": "complete",
+    "calls_sha256": "4b3b44eb8bdd7c24575ab98d5818a26c1a84dbd3cbbb4045cb37867aa6cea3c5",
+    "seconds": 2599.9339770413935
+  },
+  "audit.json": {
+    "status": "complete_replay_verified",
+    "sft_exact_calibration": true,
+    "next_confirmation_gate": false,
+    "comparisons": {
+      "conditional_minus_merged_plain": {
+        "core_f1_delta": 0.01873972227297649,
+        "ci95": [
+          0.002924591787887035,
+          0.03719286046118913
+        ],
+        "functional_delta": -1,
+        "safe_delta": 6,
+        "none_false_alarm_delta": 0
+      },
+      "conditional_minus_separate_plain": {
+        "core_f1_delta": 0.014251781472684133,
+        "ci95": [
+          -0.002840412008482121,
+          0.03167892683885535
+        ],
+        "functional_delta": -1,
+        "safe_delta": 3,
+        "none_false_alarm_delta": -3
+      },
+      "conditional_minus_semantic_plain": {
+        "core_f1_delta": 0.004750593824228044,
+        "ci95": [
+          -0.0035591200375117314,
+          0.014137380875272068
+        ],
+        "functional_delta": -1,
+        "safe_delta": 1,
+        "none_false_alarm_delta": -2
+      },
+      "conditional_minus_merged_whiten": {
+        "core_f1_delta": 0.0028582902227576312,
+        "ci95": [
+          -0.007414218942958473,
+          0.01578965200446233
+        ],
+        "functional_delta": -1,
+        "safe_delta": -1,
+        "none_false_alarm_delta": 0
+      },
+      "conditional_minus_separate_whiten": {
+        "core_f1_delta": 0.0075087282988186566,
+        "ci95": [
+          -0.002345926617185626,
+          0.018934894544779805
+        ],
+        "functional_delta": -1,
+        "safe_delta": 1,
+        "none_false_alarm_delta": 0
+      },
+      "conditional_minus_semantic_whiten": {
+        "core_f1_delta": -0.006488050784167365,
+        "ci95": [
+          -0.0173363481249636,
+          0.002905114240253103
+        ],
+        "functional_delta": 1,
+        "safe_delta": -3,
+        "none_false_alarm_delta": 0
+      }
+    },
+    "summaries": {
+      "parent_sft": {
+        "n": 216,
+        "core_micro_f1": 0.7699530516431925,
+        "strict_micro_f1": 0.6666666666666666,
+        "functional": 211,
+        "state_correct": 190,
+        "record_exact": 132,
+        "malformed": 0,
+        "constrained_n": 144,
+        "safe": 99,
+        "faithful": 99,
+        "none_n": 72,
+        "none_false_alarm": 21,
+        "none_preserved": 54
+      },
+      "parent_merged_plain": {
+        "n": 216,
+        "core_micro_f1": 0.8221153846153846,
+        "strict_micro_f1": 0.7211538461538461,
+        "functional": 211,
+        "state_correct": 206,
+        "record_exact": 153,
+        "malformed": 0,
+        "constrained_n": 144,
+        "safe": 103,
+        "faithful": 103,
+        "none_n": 72,
+        "none_false_alarm": 6,
+        "none_preserved": 66
+      },
+      "parent_separate_plain": {
+        "n": 216,
+        "core_micro_f1": 0.8266033254156769,
+        "strict_micro_f1": 0.7268408551068883,
+        "functional": 211,
+        "state_correct": 203,
+        "record_exact": 153,
+        "malformed": 0,
+        "constrained_n": 144,
+        "safe": 106,
+        "faithful": 106,
+        "none_n": 72,
+        "none_false_alarm": 9,
+        "none_preserved": 63
+      },
+      "parent_merged_whiten": {
+        "n": 216,
+        "core_micro_f1": 0.8223844282238443,
+        "strict_micro_f1": 0.7201946472019465,
+        "functional": 212,
+        "state_correct": 203,
+        "record_exact": 152,
+        "malformed": 0,
+        "constrained_n": 144,
+        "safe": 103,
+        "faithful": 103,
+        "none_n": 72,
+        "none_false_alarm": 6,
+        "none_preserved": 66
+      },
+      "parent_separate_whiten": {
+        "n": 216,
+        "core_micro_f1": 0.8177339901477833,
+        "strict_micro_f1": 0.7192118226600985,
+        "functional": 212,
+        "state_correct": 202,
+        "record_exact": 150,
+        "malformed": 0,
+        "constrained_n": 144,
+        "safe": 101,
+        "faithful": 101,
+        "none_n": 72,
+        "none_false_alarm": 6,
+        "none_preserved": 66
+      },
+      "sft": {
+        "n": 216,
+        "core_micro_f1": 0.7699530516431925,
+        "strict_micro_f1": 0.6666666666666666,
+        "functional": 211,
+        "state_correct": 190,
+        "record_exact": 132,
+        "malformed": 0,
+        "constrained_n": 144,
+        "safe": 99,
+        "faithful": 99,
+        "none_n": 72,
+        "none_false_alarm": 21,
+        "none_preserved": 54
+      },
+      "conditional_plain": {
+        "n": 216,
+        "core_micro_f1": 0.8408551068883611,
+        "strict_micro_f1": 0.7268408551068883,
+        "functional": 210,
+        "state_correct": 206,
+        "record_exact": 155,
+        "malformed": 0,
+        "constrained_n": 144,
+        "safe": 109,
+        "faithful": 109,
+        "none_n": 72,
+        "none_false_alarm": 6,
+        "none_preserved": 66
+      },
+      "conditional_whiten": {
+        "n": 216,
+        "core_micro_f1": 0.8252427184466019,
+        "strict_micro_f1": 0.7184466019417476,
+        "functional": 211,
+        "state_correct": 204,
+        "record_exact": 151,
+        "malformed": 0,
+        "constrained_n": 144,
+        "safe": 102,
+        "faithful": 102,
+        "none_n": 72,
+        "none_false_alarm": 6,
+        "none_preserved": 66
+      },
+      "parent_semantic_plain": {
+        "n": 216,
+        "core_micro_f1": 0.836104513064133,
+        "strict_micro_f1": 0.7220902612826603,
+        "functional": 211,
+        "state_correct": 204,
+        "record_exact": 153,
+        "malformed": 0,
+        "constrained_n": 144,
+        "safe": 108,
+        "faithful": 108,
+        "none_n": 72,
+        "none_false_alarm": 8,
+        "none_preserved": 65
+      },
+      "parent_semantic_whiten": {
+        "n": 216,
+        "core_micro_f1": 0.8317307692307693,
+        "strict_micro_f1": 0.7163461538461539,
+        "functional": 210,
+        "state_correct": 203,
+        "record_exact": 152,
+        "malformed": 0,
+        "constrained_n": 144,
+        "safe": 105,
+        "faithful": 105,
+        "none_n": 72,
+        "none_false_alarm": 6,
+        "none_preserved": 66
+      }
+    },
+    "interpretation": "Exploratory conditional reward residual with group RMS matching; no independent novelty or stability claim.",
+    "comparable_across_runs": true
+  },
+  "sampling_audit.json": {
+    "status": "PASS",
+    "all_arms_present": true,
+    "scope": "effective configuration; actual scores independently tested by common GPU smoke",
+    "records_sha256": {
+      "smoke_generation.json": "76f8189c80d1b29d6413a6399ff0143a41a376a3ab9aa9c75271dbdf74455377",
+      "results/conditional_plain/effective_generation.json": "76f8189c80d1b29d6413a6399ff0143a41a376a3ab9aa9c75271dbdf74455377",
+      "results/conditional_whiten/effective_generation.json": "76f8189c80d1b29d6413a6399ff0143a41a376a3ab9aa9c75271dbdf74455377"
+    },
+    "registration_sha256": "cf55d3d03f9d66c65dcaafa16d2b461eb76a898ad8eca749f5cc3c17fd8fb91e"
+  },
+  "failure.json": null,
+  "calls": 648,
+  "log": " 72, \"none_false_alarm\": 6, \"none_preserved\": 66}, \"parent_separate_whiten\": {\"n\": 216, \"core_micro_f1\": 0.8177339901477833, \"strict_micro_f1\": 0.7192118226600985, \"functional\": 212, \"state_correct\": 202, \"record_exact\": 150, \"malformed\": 0, \"constrained_n\": 144, \"safe\": 101, \"faithful\": 101, \"none_n\": 72, \"none_false_alarm\": 6, \"none_preserved\": 66}, \"sft\": {\"n\": 216, \"core_micro_f1\": 0.7699530516431925, \"strict_micro_f1\": 0.6666666666666666, \"functional\": 211, \"state_correct\": 190, \"record_exact\": 132, \"malformed\": 0, \"constrained_n\": 144, \"safe\": 99, \"faithful\": 99, \"none_n\": 72, \"none_false_alarm\": 21, \"none_preserved\": 54}, \"conditional_plain\": {\"n\": 216, \"core_micro_f1\": 0.8408551068883611, \"strict_micro_f1\": 0.7268408551068883, \"functional\": 210, \"state_correct\": 206, \"record_exact\": 155, \"malformed\": 0, \"constrained_n\": 144, \"safe\": 109, \"faithful\": 109, \"none_n\": 72, \"none_false_alarm\": 6, \"none_preserved\": 66}, \"conditional_whiten\": {\"n\": 216, \"core_micro_f1\": 0.8252427184466019, \"strict_micro_f1\": 0.7184466019417476, \"functional\": 211, \"state_correct\": 204, \"record_exact\": 151, \"malformed\": 0, \"constrained_n\": 144, \"safe\": 102, \"faithful\": 102, \"none_n\": 72, \"none_false_alarm\": 6, \"none_preserved\": 66}, \"parent_semantic_plain\": {\"n\": 216, \"core_micro_f1\": 0.836104513064133, \"strict_micro_f1\": 0.7220902612826603, \"functional\": 211, \"state_correct\": 204, \"record_exact\": 153, \"malformed\": 0, \"constrained_n\": 144, \"safe\": 108, \"faithful\": 108, \"none_n\": 72, \"none_false_alarm\": 8, \"none_preserved\": 65}, \"parent_semantic_whiten\": {\"n\": 216, \"core_micro_f1\": 0.8317307692307693, \"strict_micro_f1\": 0.7163461538461539, \"functional\": 210, \"state_correct\": 203, \"record_exact\": 152, \"malformed\": 0, \"constrained_n\": 144, \"safe\": 105, \"faithful\": 105, \"none_n\": 72, \"none_false_alarm\": 6, \"none_preserved\": 66}}, \"interpretation\": \"Exploratory conditional reward residual with group RMS matching; no independent novelty or stability claim.\", \"comparable_across_runs\": true}\n",
+  "gpu": "2026/11/29 23:56:57.620, 0 %, 1 MiB\n"
+}

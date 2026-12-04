@@ -1,0 +1,134 @@
+{
+  "experiment": "interface-order-versus-training-rng-crossed-diagnostic",
+  "model": "Qwen3-4B",
+  "seed": 43,
+  "train_groups": 32,
+  "train_selection_salt": "matched-planner-sft-inputs-train-20261126:",
+  "epochs": 1,
+  "learning_rate": 0.0002,
+  "lora_rank": 16,
+  "lora_alpha": 32,
+  "lora_dropout": 0.05,
+  "target_modules": [
+    "q_proj",
+    "k_proj",
+    "v_proj",
+    "o_proj"
+  ],
+  "gradient_accumulation_steps": 4,
+  "max_seq_len": 4096,
+  "weight_decay": 0.01,
+  "gradient_checkpointing": true,
+  "train_seconds_cap": 600,
+  "eval_seconds_cap": 2400,
+  "active_seconds_cap": 5400,
+  "groups": 48,
+  "max_new_tokens": 384,
+  "fixed": "/root/consdag_audits/local-planning-20261126/gpu-fixed-planner",
+  "dependency": "/root/consdag_audits/raw-contract-planner-grpo-20261126-v1/results",
+  "target": "Identical verified gold witness/default plans; raw compiler predictions are input only, never the target truth.",
+  "interpretation": "Two predeclared continuation seeds, same frozen compiler/shared seed42 initialization and fixed dev panel; not fully independent end-to-end seeds.",
+  "accepted_dependency_statuses": [
+    "complete"
+  ],
+  "worker": "contribution1_order_rng.py",
+  "parent": "/root/consdag_audits/shared-planner-learning-20261126-v2/results",
+  "initial_planner_adapter": "/root/consdag_audits/shared-planner-learning-20261126-v2/results/adapter",
+  "expected_parent_config_sha256": "f7cad78075572adf590b03dde35ea313a65b7c98bd7a482f54356a8a02fa4b02",
+  "training_inputs": [
+    "raw",
+    "contract"
+  ],
+  "compile_seconds_cap": 5400,
+  "matched": "/root/consdag_audits/matched-planner-sft-inputs-20261126-v1/results",
+  "expected_matched_config_sha256": "ce5a25552dffa7a3115f9cd7d823e250a4a94855b95f6d76340976943222703a",
+  "first_stage_max_new_tokens": 2048,
+  "max_prompt_tokens": 8192,
+  "content": "/root/consdag_audits/matched-generic-pe-planner-sft-20261126-v2/results",
+  "independent_manifest": "outputs/contribution3_dataset_validation_20261126/independent_dev_manifest.json",
+  "independent_manifest_sha256": "5de155e6e664b7bf7d4c4de12c7baa1bc37d40d50364a6505e97a327a4947861",
+  "independent_panel": "outputs/contribution3_dataset_validation_20261126/independent_dev_panel.jsonl",
+  "independent_panel_sha256": "11aeb9dd23b4de7d3fde763f2c22e98fc445186b3f84bd003a489614d73b686a",
+  "first_stage_reuse_rule": "Exact same messages/model/greedy: retain complete prior EOS output; regenerate every old cap hit at 2048; no output editing",
+  "independent_eval_arms": [
+    "raw_sft/raw",
+    "raw_sft/contract",
+    "contract_sft/raw",
+    "contract_sft/contract",
+    "generic_sft/generic"
+  ],
+  "old_eval_arms": [],
+  "source_receipts": {
+    "parent": {
+      "calls.jsonl": "7cde0f31b64e1a19fc629649f446a0571d579ff3ca5793c955d0a614e6d3af17",
+      "completion.json": "0a2ca9463e0d9671c906d439250165aeae1389ecfc1883d9ac91e7ad9a399787",
+      "protocol.json": "10e97ea4d65d1b41c360ce7c45bba8ddb52f9a34b7bf6d44f8f7b00ae3296591",
+      "results.json": "2e2c35f62cd4d574753c26f1e54e331051e8256bab41151d2a655499adc61037",
+      "training.json": "ebe67a014743c25b753dfcea8092062a2da050dd63b02b2865bd6a94fe9388af"
+    },
+    "matched": {
+      "calls.jsonl": "107b8d22e52944a2432f722a60da849a0e8ae9feb97937d4fa1ac46b93c866b0",
+      "compiler_calls.jsonl": "66324a1d231fe8b140dc5f709baa36a6e258d9074f71c7fb5ef1de7234cda361",
+      "completion.json": "f0edb82b979309b27a7adb4d486143973340cd69f3c9e8bad2f78d38253f4ce8",
+      "protocol.json": "c85efb8866704e2cd63b00bb87144d5b8889861e746fe614a72ca7721a8635ad",
+      "results.json": "7dd2b726a3552dfc6bfb051f98887e9536f698f9d648d00cec147421fe9ae838"
+    },
+    "content": {
+      "calls.jsonl": "163c9357376ac5c348265a71f3c25c577f4aa62d489baad983b41c4036520d64",
+      "completion.json": "a8e84a9eb026bc9a3abbaccab9aef634f8c9f43d7c2245df9cd42888fd7929e9",
+      "first_stage_calls.jsonl": "56f3d7789539ee33011ca784742af12d35820079ea6ed6872064db75414a4ee1",
+      "protocol.json": "86092fc412d590e13e0b332130119203feca7f5e3ccfd5f554229cc5f45b21ca",
+      "results.json": "c52c5d32279cfbea2071ae6801fbe6b14b38d37198bf092eea6adc99b5509a2f"
+    },
+    "fixed": {
+      "calls.jsonl": "f50923d959dd0eef97c1dec2c91fbdadb5aebe338938ef63895f24a3af03d44e",
+      "completion.json": "dcadfa0e3b483e7ddb245f9d114d3ac7ab95661575cd27fc3a0e42cebaa76b9c",
+      "protocol.json": "2a1f9a7ba326877ba8a514ee0aa2b4131d8bc1422c8e5ceaa884585244b786ce",
+      "results.json": "a32a6c476a0c30c359bd600c5f2653f2eea6e8fecc4274bac71a45b03f8eec53"
+    },
+    "fair": {
+      "protocol.json": "55bfec5fd83d7539b64363f22f4e1357db43181f97aad1b62668c07e6127565e",
+      "completion.json": "1532b0e48ccde2345418a85f06a3caad0a36db26ce7bcad71c814a88a560f7f7",
+      "results.json": "134f82ff081fc4f88e922bf57bae1a2b90a06213f09e9d8076effc824efa4016",
+      "first_stage_calls.jsonl": "fa0a83ef73c01ceb8f5b21b5d16372f1f4a11ce8eb9f6c6f8c8594634ba9bc44",
+      "calls.jsonl": "6d5bde2ea5a3644bc223e47a14c593999cc6f000de467cdf54633e73e605019b"
+    }
+  },
+  "continuation_seeds": [
+    43,
+    44
+  ],
+  "fair": "/root/consdag_audits/contribution1-full-auxiliary-independent-dev-20261126-v1/results",
+  "wait_seconds_cap": 7200,
+  "replication": "/root/consdag_audits/contract-interface-planner-seeds43-44-20261127-v1/results",
+  "replication_receipt": {
+    "protocol.json": "a9d69fe322f8705aea93b1269bdb406f1e55a26ceb2bf18bcc86aa2f4578665b",
+    "training_inputs.jsonl": "f79788b904b87f7cfe834e36ae078210756f8b4a052efc0e1509bb356eb67e2f",
+    "reused_auxiliary.jsonl": "fcd2ad54ea621a676fd7f0d55f07fb98ab7f26d405abc00c4e697d35ffeb8b9c",
+    "completion.json": "72597d51fa08a93305a563ccd2cb7011196ceb607e0ba1957a0c45d286e621c2",
+    "results.json": "0721c8786e1d47dc66e6078a4c05e19211ca80c872aac6bb4c5f22cccd176be8",
+    "calls.jsonl": "0d3f367b2ca5c7a70a878ff26c85209ce83b056437d5bad0221f351991301ba2"
+  },
+  "training_cells": [
+    {
+      "label": "calibration43",
+      "order_seed": 43,
+      "torch_seed": 43,
+      "calibration": true
+    },
+    {
+      "label": "order42_rng43",
+      "order_seed": 42,
+      "torch_seed": 43,
+      "calibration": false
+    },
+    {
+      "label": "order43_rng42",
+      "order_seed": 43,
+      "torch_seed": 42,
+      "calibration": false
+    }
+  ],
+  "expected_new_evaluations": 576,
+  "scope": "Diagnostic 2x2 order42/43 x torch RNG42/43, raw/contract models; existing diagonals reused; two seed43 training-only repeatability checks before four new crosses. No hyperparameter tuning or final-test claim."
+}
