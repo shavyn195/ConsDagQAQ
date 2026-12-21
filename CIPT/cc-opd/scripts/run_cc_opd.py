@@ -1,0 +1,86 @@
+#!/usr/bin/env python
+"""CC-OPD 入口：准备数据 / 自训 GRPO-IR teacher（可选）/ CC-OPD 或 vanilla OPD 蒸馏。
+
+  python cc-opd/scripts/run_cc_opd.py --device-config hardware/rtx4060/device.yaml --stage prepare|teacher|distill|all
+      [--no-shaping] [--lam 2] [--c 5] [--rho 1] [--steps N]
+"""
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import _bootstrap  # noqa: F401
+from ccopd.hir import hir_stats, load_hir
+from common.device_config import load_device_config
+from common.preflight import preflight
+
+ROOT = Path(__file__).resolve().parents[2]
+RAW = ROOT / "data" / "raw" / "cc_opd" / "hir" / "HIR_trainv1.jsonl"
+PROCESSED = ROOT / "data" / "processed" / "ccopd"
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--device-config", required=True)
+    ap.add_argument("--stage", choices=["prepare", "teacher", "distill", "eval", "all"], default="all")
+    ap.add_argument("--run-root", default="runs/ccopd")
+    ap.add_argument("--steps", type=int, default=None)
+    ap.add_argument("--eval-adapter", default=None, help="仅评测：adapter 目录；'base' 表示不加载 adapter")
+    ap.add_argument("--eval-label", default="model")
+    ap.add_argument("--no-shaping", action="store_true", help="消融：vanilla OPD")
+    ap.add_argument("--lam", type=float, default=None)
+    ap.add_argument("--c", type=float, default=None)
+    ap.add_argument("--rho", type=float, default=None)
+    ap.add_argument("--skip-teacher", action="store_true", help="self-distillation：teacher 直接用冻结的 student 初始权重")
+    a = ap.parse_args()
+    cfg = load_device_config(a.device_config)
+    from cmdpo.data import set_chat_kwargs
+    set_chat_kwargs(cfg)
+    PROCESSED.mkdir(parents=True, exist_ok=True)
+    if a.stage in ("prepare", "all"):
+        preflight(cfg, "ccopd_prepare", require_gpu=False)
+        rows = load_hir(RAW)
+        with open(PROCESSED / "hir.jsonl", "w", encoding="utf-8") as f:
+            for r in rows:
+                f.write(json.dumps(r, ensure_ascii=False) + "\n")
+        stats = hir_stats(rows)
+        (PROCESSED / "stats.json").write_text(json.dumps(stats, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(json.dumps(stats, ensure_ascii=False))
+    data = str(PROCESSED / "hir.jsonl")
+    if a.stage in ("teacher", "all") and not a.skip_teacher:
+        preflight(cfg, "ccopd_teacher")
+        from ccopd.grpo import run_grpo_teacher
+        print(json.dumps(run_grpo_teacher(cfg, data_path=data, run_dir=f"{a.run_root}/teacher", steps=a.steps)))
+    if a.stage in ("distill", "all"):
+        preflight(cfg, "ccopd_distill")
+        from ccopd.ppo import run_cc_opd
+        teacher_adapter = f"{a.run_root}/teacher/adapter" if not a.skip_teacher and Path(f"{a.run_root}/teacher/adapter").exists() else None
+        kw = {k: v for k, v in {"lam": a.lam, "c": a.c, "rho": a.rho}.items() if v is not None}
+        label = "opd" if a.no_shaping else "cc_opd"
+        print(json.dumps(run_cc_opd(cfg, data_path=data, teacher_adapter=teacher_adapter, run_dir=f"{a.run_root}/distill_{label}",
+                                    steps=a.steps, shaping=not a.no_shaping, label=label, **kw)))
+    if a.stage in ("eval", "all"):
+        preflight(cfg, "ccopd_eval")
+        from common.modeling import load_causal_lm, load_peft
+        from ccopd.evaluate import evaluate_ifeval, heldout_rows
+        rows = heldout_rows(data)
+        if a.eval_adapter == "base":
+            arms = [("base", None)]
+        elif a.eval_adapter:
+            arms = [(a.eval_label, a.eval_adapter)]
+        else:
+            arms = [("base", None), ("cc_opd", f"{a.run_root}/distill_cc_opd")]
+        for name, adapter in arms:
+            model, tok = (load_peft(cfg, "cc_opd.student", adapter, trainable=False) if adapter
+                          else load_causal_lm(cfg, "cc_opd.student"))
+            res = evaluate_ifeval(cfg, model, tok, rows)
+            summary = {k: v for k, v in res.items() if k != "rows"}
+            print(json.dumps({"arm": name, **summary}, ensure_ascii=False))
+            out = Path(a.run_root) / f"eval_{name}.json"
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(json.dumps({"arm": name, **res}, ensure_ascii=False, indent=1), encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

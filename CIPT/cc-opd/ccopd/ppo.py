@@ -1,0 +1,197 @@
+"""单卡 CC-OPD 训练循环（替代 verl + Ray 多卡编排；机制与论文 Alg.1 一致）。
+
+每个 verl-step：
+  1. student 对 rollout_batch 条指令各采样 rollouts_per_prompt 条响应（T=1.0 / top-p=1.0）；
+  2. 旧策略 log-prob 与 teacher 在 full-context 下的 log-prob；
+  3. 对每条响应、每条约束做留一法打分，δ(t)=Σ_i[ℓ(C;t)−ℓ(C\\{c_i};t)]；
+  4. r_t = −KL_hat_t + λ·clip(δ_t, ±c)，A_t = r_t（无 critic）；
+  5. 一次 PPO 更新（ε=0.2），只更新 student 的 LoRA。
+"""
+from __future__ import annotations
+
+import random
+import time
+from pathlib import Path
+
+import torch
+
+from common.logging_utils import RunLogger
+from common.runtime import autocast
+from common.modeling import enable_gradient_checkpointing, load_causal_lm, load_peft, no_cache, trainable_parameters
+from common.training import finish_step, load_checkpoint, make_optimizer, save_checkpoint, warmup_constant
+from .hir import build_cf_instruction, read_jsonl
+from .evaluate import HELDOUT
+from .reward import PAPER, cc_opd_reward, ppo_policy_loss
+
+
+def encode_prompt(tok, text: str) -> list[int]:
+    from cmdpo.data import CHAT_KWARGS  # 与训练/评测统一的 chat template 参数
+    return tok.apply_chat_template([{"role": "user", "content": text}], tokenize=True, add_generation_prompt=True, **CHAT_KWARGS)
+
+
+
+
+def _pad_batch(seqs: list[list[int]], pad_id: int, device) -> torch.Tensor:
+    n = max(len(s) for s in seqs)
+    return torch.tensor([s + [pad_id] * (n - len(s)) for s in seqs], device=device)
+
+
+def _token_logps(model, input_ids: torch.Tensor, seq_lens: list[int], resp_lens: list[int], chunk: int = 256) -> list[torch.Tensor]:
+    """每个样本响应 token 的逐 token log-prob；序列右侧有 padding，按各自 seq_len 定位响应区间，分块控制显存。
+    响应第 t 个 token（位置 S-L+t）由位置 S-L+t-1 的 logits 预测。"""
+    logits = model(input_ids=input_ids).logits[:, :-1]
+    labels = input_ids[:, 1:]
+    out = []
+    for j, (S, L) in enumerate(zip(seq_lens, resp_lens)):
+        parts = []
+        for a in range(0, L, chunk):
+            b = min(a + chunk, L)
+            lp = torch.log_softmax(logits[j, S - L - 1 + a:S - L - 1 + b].float(), dim=-1)
+            parts.append(lp.gather(-1, labels[j, S - L - 1 + a:S - L - 1 + b].unsqueeze(-1)).squeeze(-1))
+        out.append(torch.cat(parts))
+    return out
+
+
+def _lens(samples: list[dict], prompts: list[list[int]] | None = None) -> tuple[list[int], list[int]]:
+    prompts = prompts or [s["prompt_ids"] for s in samples]
+    resp = [len(s["response_ids"]) for s in samples]
+    return [len(p) + r for p, r in zip(prompts, resp)], resp
+
+
+@torch.no_grad()
+def rollout(cfg, student, tok, rows: list[dict], n: int, *, temperature: float = 1.0, top_p: float = 1.0) -> list[dict]:
+    """每条指令采样 n 条响应，返回 [{row, prompt_ids, response_ids}]（CC-OPD 默认 T=1.0 / top-p=1.0）。"""
+    student.eval()
+    tok.padding_side = "left"
+    max_new = int(cfg.get("train.cc_opd.max_response_len"))
+    out, bs = [], int(cfg.get("inference.decode.eval_batch", default=4))
+    device = cfg.resolve_device()
+    for i in range(0, len(rows), bs):
+        chunk = rows[i:i + bs]
+        prompts = [encode_prompt(tok, r["prompt"]) for r in chunk]
+        enc = tok.pad({"input_ids": prompts}, padding=True, return_tensors="pt")
+        enc = {k: v.to(device) for k, v in enc.items()}
+        gen = student.generate(**enc, max_new_tokens=max_new, do_sample=True, temperature=temperature, top_p=top_p, top_k=0,
+                               num_return_sequences=n, pad_token_id=tok.pad_token_id, eos_token_id=tok.eos_token_id)
+        plen = enc["input_ids"].shape[1]
+        for j, r in enumerate(chunk):
+            for k in range(n):
+                out.append({"row": r, "prompt_ids": prompts[j], "response_ids": gen[j * n + k, plen:].tolist()})
+    return out
+
+
+@torch.no_grad()
+def teacher_signal(cfg, teacher, tok, samples: list[dict], *, rho: float = PAPER["rho"]) -> dict:
+    """teacher 在 full-context 与留一上下文上的逐 token log-prob → δ(t)。
+    同一 roll-out 在全部 |C|+1 个 teacher 上下文间共享（§3.1：只有 prompt 变化）。"""
+    micro = int(cfg.get("train.cc_opd.micro_batch", default=2))
+    device = cfg.resolve_device()
+    pad = tok.pad_token_id
+    full: list = [None] * len(samples)
+    for i in range(0, len(samples), micro):
+        chunk = samples[i:i + micro]
+        ids = _pad_batch([s["prompt_ids"] + s["response_ids"] for s in chunk], pad, device)
+        with autocast(cfg, device), no_cache(teacher):
+            lps = _token_logps(teacher, ids, *_lens(chunk))
+        for j, lp in enumerate(lps):
+            full[i + j] = lp.cpu()
+    teacher.eval()
+    delta: list = [torch.zeros_like(f) for f in full]
+    # 留一上下文按"约束位置"分批：同一位置的多个样本拼成一个 batch 前向，避免逐条前向
+    max_c = max(len(s["row"]["criteria"]) for s in samples)
+    for ci in range(max_c):
+        for i in range(0, len(samples), micro):
+            chunk = [(k, s) for k, s in enumerate(samples) if i <= k < i + micro
+                     and ci < len(s["row"]["criteria"]) and _keep_constraint(s, ci, rho)]
+            if not chunk:
+                continue
+            p_cfs = [encode_prompt(tok, build_cf_instruction(s["row"]["prompt"], s["row"]["criteria"], ci)) for _, s in chunk]
+            ids_cf = _pad_batch([p + s["response_ids"] for p, (_, s) in zip(p_cfs, chunk)], pad, device)
+            with autocast(cfg, device), no_cache(teacher):
+                lps_cf = _token_logps(teacher, ids_cf, *_lens([s for _, s in chunk], p_cfs))
+            for (k, _), lp_cf in zip(chunk, lps_cf):
+                delta[k] += (1.0 / rho) * (full[k] - lp_cf.cpu())
+    return {"full_lp": full, "delta": delta}
+
+
+def _keep_constraint(s: dict, ci: int, rho: float) -> bool:
+    """App.F：按比例 ρ 子采样约束（每条样本确定性抽样），并乘 1/ρ 保持期望；ρ=1 时全部保留。"""
+    if rho >= 1.0:
+        return True
+    n = len(s["row"]["criteria"])
+    k = max(1, int(round(rho * n)))
+    seed = (len(s["response_ids"]) * 7919 + hash(s["row"]["prompt"]) % 100003) ^ n
+    return ci in random.Random(seed).sample(range(n), k)
+
+
+def _student_logps(cfg, student, samples, micro: int, pad_id: int, grad: bool) -> list[torch.Tensor]:
+    device = cfg.resolve_device()
+    out = []
+    ctx = torch.enable_grad() if grad else torch.no_grad()
+    with ctx:
+        for i in range(0, len(samples), micro):
+            chunk = samples[i:i + micro]
+            ids = _pad_batch([s["prompt_ids"] + s["response_ids"] for s in chunk], pad_id, device)
+            with autocast(cfg, device), no_cache(student):
+                out.extend(_token_logps(student, ids, *_lens(chunk)))
+    return out
+
+
+def run_cc_opd(cfg, *, data_path: str, teacher_adapter: str | None, run_dir: str, steps: int | None = None,
+               shaping: bool = True, lam: float = PAPER["lam"], c: float = PAPER["c"], rho: float = PAPER["rho"],
+               lr: float | None = None, label: str = "cc_opd", log: RunLogger | None = None) -> dict:
+    """shaping=False 即 vanilla OPD（消融对照）。"""
+    tcfg = cfg.get("train.cc_opd")
+    device = cfg.resolve_device()
+    student, tok = load_causal_lm(cfg, "cc_opd.student", lora_train_key="cc_opd")
+    teacher, _ = (load_peft(cfg, "cc_opd.teacher", teacher_adapter, trainable=False) if teacher_adapter
+                  else load_causal_lm(cfg, "cc_opd.teacher"))
+    student.to(device).train()
+    enable_gradient_checkpointing(student)
+    teacher.to(device).eval()
+    rows = read_jsonl(data_path)[:-HELDOUT]  # 末尾 held-out 行只用于评测
+    total = steps or int(cfg.get("demo.steps", default=0)) or PAPER["verl_steps"]
+    lr = (lr or PAPER["lr"]) * cfg.lr_scale("cc_opd")
+    opt = make_optimizer(trainable_parameters(student), lr, weight_decay=PAPER["weight_decay"])
+    sch = warmup_constant(opt, 0, total)  # Table 4：constant LR，无 warmup
+    run_dir = Path(run_dir)
+    start = load_checkpoint(run_dir, student, opt, sch)
+    log = log or RunLogger(label, cfg.path("log_dir"), {"steps": total, "lr": lr, "shaping": shaping, "lam": lam, "c": c,
+                                                        "rho": rho, "device": cfg.name})
+    micro, pad = int(tcfg["micro_batch"]), tok.pad_token_id
+    order = list(range(len(rows)))
+    step, t0 = start, time.time()
+    while step < total:
+        random.Random(step).shuffle(order)
+        batch_rows = [rows[i] for i in order[:int(tcfg["rollout_batch"])]]
+        samples = [s for s in rollout(cfg, student, tok, batch_rows, int(tcfg["rollouts_per_prompt"])) if s["response_ids"]]
+        old = _student_logps(cfg, student, samples, micro, pad, grad=False)
+        sig = teacher_signal(cfg, teacher, tok, samples, rho=rho)
+        advs = []
+        for i, s in enumerate(samples):
+            mask = torch.ones(len(s["response_ids"]))
+            r = cc_opd_reward(old[i].cpu(), sig["full_lp"][i], sig["delta"][i], mask, lam=lam, c=c, enabled=shaping)
+            advs.append(r["advantages"])
+        student.train()
+        opt.zero_grad(set_to_none=True)
+        stats, n_updates = {"loss": 0.0, "ratio_mean": 0.0, "clipfrac": 0.0}, 0
+        for i0 in range(0, len(samples), micro):  # 逐 micro-batch 反向传播，及时释放计算图
+            chunk = samples[i0:i0 + micro]
+            new = _student_logps(cfg, student, chunk, micro, pad, grad=True)
+            batch_loss = 0.0
+            for j, s in enumerate(chunk):
+                i = i0 + j
+                o = ppo_policy_loss(new[j], old[i].to(device), advs[i].to(device), torch.ones(len(s["response_ids"]), device=device))
+                batch_loss = batch_loss + o["loss"] / len(samples)  # 对整批响应 token 取平均
+                for k in stats:
+                    stats[k] += float(o[k])
+                n_updates += 1
+            batch_loss.backward()  # 同一 micro-batch 共享一次前向，只做一次 backward
+        gn = finish_step(opt, sch)
+        step += 1
+        log.log(step, **{k: v / max(1, n_updates) for k, v in stats.items()}, grad_norm=gn,
+                reward_mean=sum(float(a.mean()) for a in advs) / max(1, len(advs)), time=round(time.time() - t0, 1))
+        if step % max(1, total // 10) == 0 or step == total:
+            save_checkpoint(run_dir, student, opt, sch, step)
+    log.close()
+    return {"steps": step, "run_dir": str(run_dir)}

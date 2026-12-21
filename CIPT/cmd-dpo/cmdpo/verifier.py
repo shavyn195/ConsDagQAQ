@@ -1,0 +1,132 @@
+"""Travel 域符号验证器（论文 App.12.2–12.3, p.13）。
+
+verify_travel(plan, profile, K) 的逐行实现：
+  - 成本用 KB 真值（db_lookup_key 查价），不用 stated_price；
+  - 时间：gap = next.start_time − current.end_time（start − end，非 arrival − departure），
+    不足 travel_time 的部分计入 time_severity；
+  - pace：pace_deficit = max(0, η − |{i.location}|)；
+  - 每条约束归一化：δ_j = min(1, raw_j / τ_j)，τ 见 TAU（Table 8，冻结常数）。
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, asdict
+
+from .schema import Plan
+
+# Table 8: Severity normalization constants τ_j (frozen)
+TAU = {"cost": 84.0, "time": 38.0, "pace": 1.0}
+CONSTRAINTS = ("cost", "time", "pace")
+
+
+def _minutes(hhmm: str | None) -> int | None:
+    if not hhmm:
+        return None
+    h, m = hhmm.split(":")
+    return int(h) * 60 + int(m)
+
+
+def item_location(item, kb: dict) -> str | None:
+    """条目所在城市：航班取到达城市，其余取 KB 中登记的城市。"""
+    if item.type == "flight":
+        return kb["flights"][item.db_lookup_key]["to"]
+    table = {"hotel": "hotels", "restaurant": "restaurants", "activity": "activities"}[item.type]
+    return kb[table][item.db_lookup_key]["city"]
+
+
+@dataclass
+class Verdict:
+    hard: dict          # {constraint: bool}，True 表示满足
+    raw_severity: dict  # {constraint: float}，原始违反量（USD / 分钟 / 城市数）
+    delta: dict         # {constraint: float}，归一化严重度 ∈ [0,1]
+    delta_v: float      # 论文记号 ΔV：均匀权重下的加权和
+    true_cost: float
+    feasible: bool      # V_hard(y) = 1
+    reasons: list
+
+    def to_json(self):
+        return asdict(self)
+
+
+def _check_item(item, kb: dict, reasons: list) -> bool:
+    """db_lookup_key 必须能在 KB 中查到（查不到 = 幻觉实体，直接判硬约束违反）。"""
+    table = {"flight": "flights", "hotel": "hotels", "restaurant": "restaurants", "activity": "activities"}.get(item.type)
+    if table is None or item.db_lookup_key not in kb[table]:
+        reasons.append(f"unknown entity: {item.type}/{item.db_lookup_key}")
+        return False
+    return True
+
+
+def verify_travel(plan: Plan, profile: dict, kb: dict, *, severity_mode: str = "raw",
+                  active: tuple | None = None) -> Verdict:
+    """返回对 plan 的硬约束判决与严重度。
+
+    severity_mode: "raw"        ΔV = Σ_j w_j · raw_j（正文 §5.1 的尺度，λ=0.01 作用在 USD/分钟量级）
+                   "normalized" ΔV = Σ_j w_j · min(1, raw_j/τ_j)（附录 12.3 的字面定义）
+    active: 参与判决的硬约束集合，默认 cost/time/pace（profile 可关闭某项以改变 |C_hard|）。
+    """
+    active = tuple(active) if active else CONSTRAINTS
+    reasons: list = []
+    unknown = 0
+
+    # ---- cost via ground-truth lookup ----
+    true_cost = 0.0
+    for it in plan.items:
+        if _check_item(it, kb, reasons):
+            table = {"flight": "flights", "hotel": "hotels", "restaurant": "restaurants", "activity": "activities"}[it.type]
+            true_cost += float(kb[table][it.db_lookup_key]["price"])
+        else:
+            unknown += 1
+    cost_severity = max(0.0, true_cost - float(profile["budget"]))
+
+    # ---- temporal feasibility: gap = next.start - curr.end ----
+    ordered = sorted(plan.items, key=lambda i: (i.day, _minutes(i.start_time) if i.start_time else -1))
+    time_severity = 0.0
+    for c, n in zip(ordered, ordered[1:]):
+        if n.day - c.day > 1:  # 相隔多日的两个条目之间无 transit 约束
+            continue
+        if c.end_time is None or n.start_time is None:
+            continue
+        gap = (n.day - c.day) * 1440 + _minutes(n.start_time) - _minutes(c.end_time)
+        try:
+            lc, ln = item_location(c, kb), item_location(n, kb)
+            travel = float(kb["travel_time"][f"{lc}|{ln}"]) if lc != ln else 0.0
+        except KeyError:
+            travel = 0.0  # 实体未登记已在 cost 段记为 unknown
+        time_severity += max(0.0, travel - gap)
+
+    # ---- pace ----（出发地 home 不计为"访问地点"，返程航班只是通勤）
+    locs = set()
+    for it in plan.items:
+        try:
+            loc = item_location(it, kb)
+        except KeyError:
+            continue
+        if loc != kb.get("home"):
+            locs.add(loc)
+    pace_deficit = max(0, int(profile["eta"]) - len(locs))
+
+    raw = {"cost": cost_severity, "time": time_severity, "pace": float(pace_deficit)}
+    hard = {"cost": cost_severity == 0 and unknown == 0,
+            "time": time_severity == 0,
+            "pace": pace_deficit == 0}
+    delta = {k: min(1.0, raw[k] / TAU[k]) for k in CONSTRAINTS}
+    weights = {k: (1.0 / len(active) if k in active else 0.0) for k in CONSTRAINTS}
+    if severity_mode == "normalized":
+        delta_v = sum(weights[k] * delta[k] for k in CONSTRAINTS)
+    else:
+        delta_v = sum(weights[k] * raw[k] for k in CONSTRAINTS)
+    return Verdict(hard=hard, raw_severity=raw, delta=delta, delta_v=float(delta_v), true_cost=float(true_cost),
+                   feasible=all(hard[k] for k in active), reasons=reasons)
+
+
+def soft_score(plan: Plan, prefs: list[str], kb: dict) -> float:
+    """S_attr(y, Λ) = |{v ∈ I_y : Attrs(v) ∩ Λ ≠ ∅}| / |I_y|（论文 p.4）。"""
+    if not prefs or not plan.items:
+        return 0.0
+    hit = 0
+    for it in plan.items:
+        table = {"flight": "flights", "hotel": "hotels", "restaurant": "restaurants", "activity": "activities"}.get(it.type)
+        ent = kb[table].get(it.db_lookup_key) if table else None
+        if ent and set(ent.get("attrs", [])) & set(prefs):
+            hit += 1
+    return hit / len(plan.items)

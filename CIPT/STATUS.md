@@ -1,0 +1,151 @@
+# CIPT 当前状态（2026-12-21，代码库重构 + 4060 demo 跑通）
+
+- 目录已规整（papers / third_party / data / models / common / hardware / env / cmd-dpo / cc-opd / cipt / scripts / tests / docs / archive），旧的 GPT 代码与历史产物移入 `archive/`。入口与运行手册见 `README.md`，实验计划见 `EXPERIMENT_PLAN.md`。
+- 底座决策：选 CM-DPO 线为 CIPT 代码底座（`docs/BASELINE_DECISION.md`）。三篇论文精读笔记在 `docs/paper_notes.md`。
+- 4060 最小 demo 通过 `python scripts/run_stage.py --stage demo --device rtx4060` 跑完 14 步（退出码 0，约 76 分钟，Qwen3-0.6B、各 30 步）。单元测试 35 项全部通过（`python scripts/run_tests.py all`）。
+- demo 结果只验证链路，不代表方法效果：
+  - CM-DPO：SFT loss 0.41→0.21；DPO loss 0.77→0.73（lr 5e-7、30 步无趋势）；13 题 held-out 上 base / SFT / CM-DPO 的 PR = 0 / 0.15 / 0.15，DR = 0 / 0.38 / 0.38。
+  - CC-OPD（self-distillation）：30 步 reward_mean 均值 0.77；vanilla OPD 对照 loss 恒为 0；held-out 32 题单条指令 strict 通过率 base 9.7%、CC-OPD 11.8%，整题通过均为 0。
+  - CIPT：l_pair 1.39→1.07，l_flip 1.38→0.44，flip_rate 0.25→0.75–1.0；held-out 12 配对上翻转准确率 both：planner SFT 0.83、CIPT 1.00。compiler 精确率 0.28 / 召回率 0.30。
+- demo 过程中修掉的缺陷：checkpoint 恢复只认 `.bin`（peft 存 safetensors，续训会静默丢权重）；`_token_logps` 响应区间错位一位（有 padding 与无 padding 时长度不同）；`teacher_signal` 设备不一致与逐条前向；PPO 同一 micro-batch 多次 backward；CIPT / CC-OPD 入口缺 `cfg` 参数；CC-OPD 验证器不认 IFBench 指令（已接入 `third_party/IFBench`）。这些都补了单元测试（checkpoint 往返、token log-prob 对齐、混合指令验证器）。
+- 已知限制（详见 `docs/deviation_log.md`）：评测解码预算需覆盖 reasoning 轨迹（A18）；4060 demo 关闭 thinking 且 SFT 不带 trace（A19，仅 demo）；HIR 的 ifeval_like 行评测用 held-out 32 题、greedy 解码，不能与论文数字直接比较（B10）；TravelPlanner 官方 180 题适配器与 LLM 裁判 benchmark 未实现（A13、B7）；CC-OPD teacher 未公开，默认 self-distillation（B2）。
+- 服务器：盘点完成，**清理清单（`docs/server_inventory.md` 第 3 节）等用户确认后才执行**，未删除任何服务器文件。`sync_to_server.py`、`install_server.sh` 需租卡后首次使用时验证。
+
+## 历史记录（以顶部最新状态为准）
+
+# CIPT 当前状态（2026-12-20）
+
+- 完整官方 IFEval 541题三臂评测已全部完成，进程20985退出，GPU空闲。仅为0.5B/1.5B替代模型20步适配验证，不是CC-OPD论文级训练复现；CIPT主方法尚未训练。
+- 严格整题通过数：base 139/541（25.69%），OPD-20 133/541（24.58%），LOO-20 141/541（26.06%）；严格指令通过数298/834、293/834、309/834。
+- 宽松整题通过数154、143、156；宽松指令通过数318、311、328。相对base，OPD严格13改善/19退化，LOO严格18改善/16退化。没有稳定优越性结论。
+- 核验三臂全部541条、顺序/prompt/response与评分一致、834条指令；2048 token触顶143/135/137条，仍为局限。manifest记录训练prompt精确重叠0（不代表排除所有语义重叠）。
+- 本次原始响应/评分/manifest/脚本/日志及两个评测adapter已本地归档并核对SHA256：434c822887e51954fbd00c10af344fc132597a478728fd969afb731d567379d8。路径Artifacts/ifeval_full541_v1_complete.tar.gz；审计Logs/ifeval_full541_v1_audit.json。
+- 尚缺官方RL teacher/对齐HIR等资产，FlashAttention/Ray/vLLM官方训练预检尚未完成，CM-DPO作者资产未定位；当前没有已就绪的必要GPU实验，不追加占卡训练。
+- 全量备份完成：Artifacts/pre_shutdown_all_runs_20261220.tar.gz，SHA256 a0c54093086a5c0acf9259c613bf07f25ff9aba9cbcb7c1e9eb870f8073d3081，与远端一致，13个checkpoint均可读并已逐项哈希。
+- 关机：北京时间约03:54，确认无GPU任务且sync后，执行平台预装/usr/bin/shutdown（确认Trash不存在，未删除数据），SSH连接随即中断。云控制台电脑操作被工具拒绝（无法核验当前URL），因此尚不能确认平台停止计费，需要用户在实例控制台确认已关机。停止自动重复检查；无新实验启动。
+
+## 历史记录（以顶部最新状态为准）
+
+# 当前资源与复现状态（2026-12-19）
+
+## 最新检查（此前各段是历史记录）
+
+- 最新实时检查：北京时间2026-12-19 23:37，完整541题base已评分完成（strict prompt 139/541=25.69%，instruction 298/834=35.73%；loose 154/541=28.47%，318/834=38.13%），OPD-20已生成19/541；进程20985健康，GPU利用率23%、显存1482 MiB。未重启或改变解码配置。base分数已下载到Logs/ifeval_full541_v1_base_summary.json；等待两个训练臂后再比较。
+- 补充官方单卡路径源码审计 `Base/CC-OPD/single_gpu_route_audit.md`：官方FSDP worker要求FlashAttention2，当前尚缺；仅设GPUS_PER_NODE=1不能证明可运行。现有评测期间不改依赖，完成后再做分阶段预检。
+
+- 服务器已恢复登录；隔离环境依赖检查再次通过。认证信息未写入项目文件。
+- CC-OPD：官方源码审计、OPD/LOO 两臂各20步单卡适配、checkpoint重载均通过。原始RL教师与teacher-aligned HIR仍缺，不能标记论文主表复现成功。
+- IFEval：v1与v3均已完成官方评分；v2因重复惩罚与输出上限同时变化，不能作单变量截断消融。v3仅把输出上限由1024改到2048：32题strict通过数 base 5→6、OPD 5→6、LOO 7→8；每臂只多1题，仍有12/13/15条触顶，不能证明训练收益或解决截断。
+- CM-DPO：新增fp32审计短训 `cm_dpo_audited_smoke_v3`，DPO / hard-margin / full CM-DPO各20步，逐臂初始化哈希相同、参考模型不变、非零梯度/权重更新、同样本首步下降、checkpoint重载全部实际通过。第一对样本训练前后loss分别为0.693147→0.333498、0.697846→0.336164、0.905790→0.436215。不同目标loss不可横向比较；四个手写玩具预算样本重复训练，不代表规划效果或论文结果。
+- 审计短训产物已同步本地，归档SHA256 `07dc242ec4a94a34d8a36676018daff09453f87eac5f169491b3c8fa66fd23e3`。见 `Logs/cm_dpo_audited_smoke_summary.json` 和 `Artifacts/cm_dpo_audited_smoke_v3_evidence/`。
+- CM-DPO官网论文页重查无项目资产入口；作者账户181个公开仓库的名称/描述未定位到匹配实现，Hugging Face搜索未定位原始数据。这只是检索范围内未找到，不是证明没有公开代码。
+- 尚未选定正式CIPT底座，也尚未开始CIPT主方法训练。按复现计划先补齐可比较基线；当前两项目都属于小规模实现验证，论文级复现状态仍为unresolved。
+- v3归档SHA256 `3d842a53f6da6a5850631be2d2f5f6ba846bcd3cce300b9baa6d2014b5c0f588`，位于 `Artifacts/ifeval_pilot32_v3_evidence/`。128题评测初次运行中，base的128条回复及官方评分已完成（strict 33/128 prompt、68/191 instruction；loose 37/128 prompt、72/191 instruction），但随后因样本数断言和adapter路径两个脚本错误中断；失败产物完整保留。现由进程17258运行v3续跑脚本，复用同批base输出与官方评分，只生成/评分OPD-20和LOO-20；完成后再判断小模型短训信号。
+
+- GPU: RTX 4090D, 24564 MiB；仅一张远端卡。
+- 服务器: 旧 4090 实例（地址与端口不入库）。认证不写入仓库。
+- 所有 CIPT 文件统一放本目录；复现放 Base。
+- CC-OPD: 官方 commit f23636a5c4a0827fd6bfefb487864030208b11a1，154 个官方源文件逐项 Git blob SHA 核对全部一致，见 Base/CC-OPD-source-audit.json。
+- Python3.10 / torch2.6.0+cu124 / vLLM0.8.5 隔离环境已安装；pip check、两项官方 CPU smoke、CUDA bf16 backward 均实际通过。完整 Ray/vLLM 训练尚未验证；Flash-Attention/视频分支不在当前通过范围。
+- 官方训练需要 teacher-aligned HIR JSONL 和 RL teacher checkpoint；仓库 README 明确未捆绑这两项。目前不能承诺原表数值复现。
+- CM-DPO: 已复制并阅读 17 页原论文关键实验与损失部分；PDF 未提供代码链接，公开仓库检索尚未定位到作者实现。检索超时不是无代码的证明。
+- 单卡优先做官方 CPU 检查、CUDA backward、真实小模型短训。替换 teacher、数据格式、LoRA 或缩短步数均须明确标为适配验证。
+
+- 两个小模型和 HIR16968条数据已下载并按固定 revision 的来源哈希验证。
+- CM-DPO七项损失/梯度检查在CUDA上通过；仅为方程重建，不是训练后的规划效果。
+- 真实模型首轮预检发现 bf16 左填充评分差异0.1693，已停止该次短训，保留失败目录并进行 fp32 对照诊断；不降低阈值冒称通过。
+
+- 已完成 OPD 与 LOO 两臂各1步、各20步真实预训练模型短训，LoRA 权重实际更新，checkpoint重载通过；峰值已分配显存约4254MiB。
+- bf16左填充诊断：原始评分差异0.1243，而fp32差异仅4.20e-5。顺序评分适配器去除共同左填充后，同输入评分差异为0；官方源码未改。
+- bf16短训的固定rollout单步损失并非每次下降（OPD8/20，LOO11/20），所以仅标记执行通过，不宣称收敛或性能提升。
+- 独立fp32单步验证实际通过：OPD0.288168→0.287216；LOO0.308432→0.307216。两臂梯度非零、权重更新、重载通过。
+- 官方IFEval代码/数据固定commit并逐文件Git blob核验，541题验证器预检通过；现已启动固定32题的base/OPD20/LOO20评测试点，GPU进程6657。它不是论文主表复现。
+
+## 2026-12-19 IFEval pilot v1 complete
+
+- Fixed 32-key official IFEval subset, same prompts and greedy decoding for base / OPD-20 / LOO-20; exact train-prompt overlap is 0. Official strict/loose scorer completed for all arms.
+- Strict prompt/instruction accuracy: base 15.6% / 32.0%; OPD-20 15.6% / 28.0%; LOO-20 21.9% / 40.0% (50 instructions). Loose: base 18.8% / 34.0%; OPD-20 21.9% / 34.0%; LOO-20 28.1% / 44.0%.
+- Paired strict prompt outcomes vs base: OPD-20 0 improved / 0 regressed; LOO-20 3 improved / 1 regressed. This is descriptive only (n=32; no significance claim).
+- Truncation is a major limitation at 1024 tokens: base 12/32, OPD-20 13/32, LOO-20 15/32 reached the generation cap. Therefore the v1 accuracy differences cannot be interpreted as a clean policy-quality effect.
+- Raw responses, official scores, manifest and generation log are archived at `Artifacts/ifeval_pilot32_evidence/`; source tar SHA256 `82ccea1b962b5aaa499e624c9f5ec8438e879591169bf390cd34ea053e80cf8f9`.
+- A second otherwise-matched pilot on the same fixed subset is running with a 2048-token cap to measure truncation sensitivity. It remains a 32-example pipeline check, not a paper-scale reproduction.
+- The matched 2048-token sensitivity run has completed. Strict prompt/instruction accuracy: base 31.3% / 38.0%; OPD-20 31.3% / 36.0%; LOO-20 34.4% / 40.0%. Loose: base 37.5% / 44.0%; OPD-20 34.4% / 42.0%; LOO-20 40.6% / 46.0%.
+- CORRECTION: v2 is NOT a matched token-cap ablation. Its generate call inherited model repetition_penalty=1.1, whereas v1 passed an explicit GenerationConfig with repetition_penalty=1.0. Both output cap and repetition penalty changed. Thus v2 scores cannot establish a truncation effect or be combined with v1 as one-variable evidence. Cap hits were 0/32, 1/32, 2/32; these are descriptive only. A v3 rerun must explicitly freeze all generation settings and serialize them.
+- v2 raw outputs and official scores are archived at `Artifacts/ifeval_pilot32_v2_evidence/`; archive SHA256 `48e237fd855bd76996ac79d4e303687d6b0ef17bfcc2842f0aeea3528e03478c`.
+- CM-DPO tiny adapter training is now running on the RTX 4090D with a separately authored four-pair toy train set and two held-out pairs, comparing standard DPO and the reconstructed CM-DPO objective. This is implementation smoke only; no paper data or performance claim.
+
+
+## 128题IFEval续跑记录
+
+- v1完成base的128条回复；官方scorer也写出128题结果，旧断言仍写32，故被错误中止。
+- v2复用base并通过128题官方评分，OPD加载因路径少了`adapter/`层而失败。两次错误均已定位，失败run和原始响应保留。
+- v3复用v2的base回复及strict/loose官方结果，确认base为strict 33/128、68/191 instructions，loose 37/128、72/191 instructions；用修正adapter路径启动OPD-20/LOO-20生成。当前远端PID 17258；解码显式冻结为贪心、2048 token上限、repetition penalty 1.0。完成前不报告训练臂比较结论。
+- 每小时远端检查（北京时间2026-12-19 20:27）：v3仍健康运行，LOO-20 已生成62/128条；RTX 4090D 显存占用1482 MiB、利用率21%；无退出或报错，继续监控同一进程，不重复启动。
+- 128题三臂评测完成并已归档，strict：base 33/128 prompt（68/191 instruction），OPD-20 28/128（63/191），LOO-20 33/128（71/191）；loose：37/128（72/191）、33/128（70/191）、41/128（80/191）。Token cap 2048 命中分别32、35、34条；三臂训练prompt exact overlap均为0。配对strict：OPD相对base 4题改善、9题回退；LOO 7题改善、7题回退。小模型20步适配中LOO指标持平到小幅上升，OPD总体下降；尚不足以支持泛化或显著优越性主张。
+- 归档SHA256 `28dd0760e14a579bef491b037c24ec47c1313d0ef012287a65e9d6c3f3d24d18`，文件在 `Artifacts/ifeval_pilot128_v3_evidence/`。
+- GPU空闲后已启动全部541道官方IFEval题的base/OPD-20/LOO-20同协议评测，远端PID 20985；固定2048 max tokens、greedy、repetition penalty 1.0，并使用同一32题实验的adapter。该实验扩展的是评测样本量，训练仍是20步替代模型机制适配，不是CC-OPD论文复现。
+- 每小时检查（北京时间2026-12-19 22:32）：PID 20985 正常运行，无报错；base生成235/541；RTX 4090D显存1482 MiB、利用率24%。健康任务不重启，继续跑剩余base及两个adapter臂。
+
+
+实时检查（服务器北京时间2026-12-20 00:24）：完整541题评测PID20985健康；base已完成541题官方评分，OPD-20生成259/541，LOO-20尚未开始。GPU利用率22%、显存1482 MiB，无异常。当前共完成800/1623次计划生成；训练仍为此前固定20步adapter，没有新CIPT主方法训练或完整三臂比较结论。
+
+
+## 用户新增资源指令
+
+- 当前541题评测继续跑（服务器北京时间2026-12-20 00:31，OPD-20约290/541，LOO-20待运行，PID20985正常）。
+- 用户明确授权：有需要跑的实验就继续，没有就关闭服务器。覆盖此前“始终保持GPU运行”的倾向。
+- 当前完成后先同步响应、评分、配置、日志、adapter及未备份的新代码，核对本地归档。只有已明确协议、必要资产可得、通过预检的下一项实验才继续；不能以尚需CPU调研、缺数据或未验证环境为由空置付费GPU。无就绪实验则关机并暂停每小时任务。
+- 关机必须核验实际执行结果/云实例停止状态；SSH断开不能单独证明实例停止或停止计费。无法执行关机时说明具体原因，不冒称已关。
+
+
+Hourly remote check, server 2026-12-20 00:42 +08:00: PID20985 healthy; base541 scored, OPD-20 generation343/541, LOO pending; RTX4090D20% utilization,1482MiB. Continue existing job without restart. Conditional shutdown instruction remains active: archive and verify results locally, then stop the server if no necessary ready experiment remains.
+
+
+Hourly check 2026-12-20 01:37 +08:00: full-541 PID20985 healthy; base and OPD-20 have complete official scores, LOO-20 generating 9/541. GPU21%,1482MiB. OPD summary saved at Logs/ifeval_full541_v1_opd20_summary.json. No final comparative claim until LOO completes. Existing shutdown-on-no-ready-work authorization remains active.
+
+- 2026-12-20 02:44:59 +08:00 heartbeat: remote PID 20985 healthy; full541 LOO-20 at 333/541, base+OPD scored; GPU 22%, 1482 MiB. Continue same run; no restart or environment changes. After completion, archive/verify all outputs and decide whether any necessary ready experiment remains; otherwise back up and shut down instance.
+
+## 实时核查 2026-12-20 23:54 +08:00（新服务器29165；覆盖顶部旧服务器状态）
+- 复用现有SSH会话核查：RTX4090D利用率17%、显存1482MiB，IFEval评测PID5143健康；未重启任务。
+- 新一轮OPD与LOO两臂各500步LoRA训练已完成，日志最后为PRETRAINED_MECHANISM_SMOKE_PASSED。仍是0.5B学生/替代教师条件适配。
+- 全541题评测：base与OPD500已评分；strict prompt均139/541=25.69%，strict instruction分别298/834=35.73%、302/834=36.21%。LOO500生成46/541，尚无最终评分，不能判断CC-OPD增益。
+- CM-DPO接续脚本PID7947仍等待同一IFEval任务结束；脚本安排SFT→DPO/CM硬margin→180题验证四臂。尚无CM-DPO任务级新结果。其soft分数全零，仅测试hard-margin组件。
+- 本轮没有启动重复任务；旧20步结果不可冒充此次500步结果。
+`n每小时实时核查：2026-12-21 01:18:45 +08:00，新服务器29165，IFEval PID5143健康，LOO500已405/541；GPU18%、1482MiB，接续脚本PID7947继续等待。未重启或追加重复实验；本轮无最终新评分。
+
+每小时检查更新：2026-12-21 02:18 +08:00，新服务器29165。IFEval完整三臂完成：strict整题base 139/541 (25.69%)、OPD500 139/541 (25.69%)、LOO500 136/541 (25.14%)；strict instruction 298/834、302/834、298/834；LOO loose整题148/541 (27.36%)，base loose154、OPD152。没有整题增益证据。CM-DPO接续于02:02首次因SFT反传OOM失败（15k token样本尝试再分配5.22GiB），失败产物保留。为继续任务级比较，训练脚本已明确改为最大序列6144，保留完整target、对过长prompt保留首尾并共同用于SFT和偏好样本；已py_compile并启动新训练PID17950。02:18 GPU78%、显存18.6GiB，启动正常。下轮检查v2训练进度/首错；不重启健康任务。结果仅为0.5B TravelPlanner条件适配且CM软项禁用。
+
+每小时核查更新：2026-12-21 05:24 +08:00。旧TravelPlanner生成已完成base并进入sft，但确认所有parse_fail是协议错误：模型输出Markdown自然语言，当前parse_plan只接受官方Python list；旧批次不能评分，已保留并复制脚本为generate_travelplanner_validation_v1_invalid_protocol.py。已停止旧PID19480，给生成提示追加只输出Python list、禁止Markdown/解释/代码围栏，并重新启动v2 PID22559。启动约30秒时GPU10%、1648MiB，进程健康。下轮检查首条v2输出与parse率；若协议有效继续四臂，若仍无效立即停止并修正，不把空计划当结果。
+
+每小时实时核查：2026-12-21 06:26 +08:00，TravelPlanner v2 PID22559健康，base130/180，解析成功49、失败81、触顶70；GPU22%、3562MiB。追加输出协议后解析不再全失败，但仍存在大量截断/格式失败，完整评测应如实计入交付失败，不能将失败排除或冒充checker错误；本轮不重启健康任务。脚本仅每臂结束写盘，base目录暂空，下一轮需抽查落盘原文并做格式/截断分解。更正上一轮记录：执行过rm -rf validation_outputs后重建，旧v1输出未见备份核验，不可声称旧原始回复已保留；旧日志与备份脚本仍在，待核对其他归档是否有旧响应。本次不再删除任何失败产物。
+
+每小时核查更新：2026-12-21 08:27 +08:00，无法连接远端服务器29165。两次Paramiko连接均报NoValidConnectionsError，DNS仍解析58.144.141.28，TCP29165探测失败；这不是SSH认证失败，也不能证明关机。最后已知远端v2生成PID22559仍在推进，base180/180、SFT约40/180。下一轮优先重试网络/SSH并查实例控制台状态；连通后检查进程与日志，若任务还在则评估继续或安全停止；若任务已结束则取回数据并评分。未核实实例停止前不报告关机成功。
+
+手动继续检查：2026-12-21 09:xx +08:00。SSH重试仍NoValidConnectionsError，TCP端口29165不可达；本地validation_outputs无任何同步文件，无法判断远端生成进度或取结果。未启动新任务、未声称远端已关机。后续需要实例平台恢复网络/地址或控制台核验；连接恢复再续查，当前无法推进远端实验。
+
+手动恢复检查：2026-12-21 09:13 +08:00。用户提供新端口47433后连接成功，实例新容器hostname autodl-container-bdf4448313-5293aa0a，RTX4090D可用。旧端口在08:51左右实例容器重启，旧生成PID消失；新端口下torch CUDA检查正常。已从旧远端共享盘下载base全180条raw/predictions/summary及训练manifest、SFT/DPO/CM适配完成文件、旧日志到Artifacts/cm_dpo_validation_v2_interrupted_20261221并计算SHA256。已将本地增量式逐条落盘/恢复脚本上传远端，启动恢复生成PID1827：base现有180条会复用，SFT从空/已落盘记录续跑，再DPO、CM-DPO；采样核查10秒后SFT raw已有1条，GPU24%、1729MiB，运行健康。之前v3首次启动误用torch.cuda unavailable仅是容器切换时旧连接/可见设备瞬时问题，现新端口CUDA检查True。注意此任务尚未完成，需继续核查。
+
+每小时检查：2026-12-21 09:26 +08:00，新端口47433。生成PID1827健康，GPU23%、1881MiB；SFT已逐条写入20/180，解析4、触顶16。已备份当前20条raw到Artifacts/cm_dpo_validation_progress_20261221_0926/sft_raw_generations.jsonl，SHA256 e7bd13461cdce266baf6d2e3cf9b36a16a3462b6f2218bbc3be43a4d2097264f（本地快照哈希）。继续同一任务，不重启。
+
+验收复查：2026-12-21 10:34 +08:00，47433可连；生成PID1827运行。base臂已有180题summary（前报parse 68/180，cap98/180）。SFT目前100/180，parse失败92/180、cap87/180；validation_scores不存在，DPO/CM臂尚未生成。故当前不能确认达到CIPT baseline复现水平。虽然关键训练代码运行，但任务级比较未完成且输出可交付性较差。继续生成到可判定完整结果；避免把跑通训练认作baseline。
+
+每小时检查：2026-12-21 10:36 +08:00。47433远端PID1827正常，GPU28%、3585MiB；SFT仍100/180（parse失败92、cap87），相比09:26本地快照20条有所推进。无评分文件，DPO/CM待后续。健康任务不重启，本轮只监控。
+
+
+每小时实查 2026-12-21 11:37 +08:00：47433 PID1827健康，GPU24%、1879MiB。SFT已完成180/180，但仅14条可解析、166条解析失败、158条触顶；base可解析68/180、触顶98。DPO已进入生成6/180（1条可解析），CM待运行。已同步三臂当前raw/predictions及完整两臂summary到Artifacts/cm_dpo_validation_progress_20261221_heartbeat，SHA256清单同目录。已并行启动已完成base与SFT的官方checker评分（CPU PID5626/5691），不干扰现有GPU生成。当前仍未达到可用baseline验收：训练执行通过不能证明目标任务机制复现；0.5B、LoRA、CM软项未启用等偏离必须保留。
+
+11:39补充：base/SFT官方checker均因生成日程缺失current_city字段而KeyError退出。可解析Python list不等于符合官方schema；尚无最终任务分数。下一步须在独立评分输入上校验schema，无效整题空计划计失败，保留原始产物、官方checker源码不变，不能填造字段或剔除题目。自动化已动态加入此优先阻塞。
+
+12:39：确认DPO已83/180（parse9、cap72）。checker报current_city缺失；已修正本地评分脚本只做schema判定，所有缺字段/空计划样本转空计划、仍在全180分母中，绝不补造字段；官方checker源码未变。上传远端并启动base schema-safe评分PID7286。待验证与checker汇总一致后，再对SFT/DPO/CM复用。实验仍未达到baseline，格式可交付问题突出。
+
+
+每小时实查 2026-12-21 12:48 +08:00：远端PID1827生成任务健康但DPO仅100/180（parse9、cap86），随后因可用性严重不足主动TERM停止，GPU已空闲0%、1MiB；不再让GPU继续跑已明显失败配置。修正评分脚本后，base全180题被schema门判为无效，官方checker（源码不变）完整评分Final Pass Rate=0.0；SFT评分也完成，Final Pass Rate=0.0（schema-safe结果）。意味着当前0.5B生成协议/日程schema根本未形成有效交付，不能作为TravelPlanner有效baseline/codebase；SFT/DPO/CM的剩余生成在本配置下不值得继续耗时。base评分JSON哈希328ea5b99eba3716687165bae9ddfb2be010843aa4c0d0b42f24142aa85498fa；最新DPO100条快照已同步，raw哈希41ea962b5065439ee516262ef4d2a0f23ebd66b6ad772773c3153f29a5d18453，predictions哈希6df45483b53dc12b1bc50006c4f6d8383b3da749b5e86b00b667e5372979a1eb。完整快照在Artifacts/cm_dpo_validation_progress_20261221_latest/sha256_manifest.json。GPU训练/生成现已停止；仍需云平台侧核验并关停服务器实例，本地工具当前无可见SeetaCloud实例管理接口，SSH断开不代表关机。后续若无法平台关机，报告需要用户在控制台关停实例。
+
+## A800 fresh reproduction restart 2026-12-21 14:40 +08:00
+User requested no old experiment outputs transferred and no A800 shutdown. Old 4090 host currently reports no NVIDIA device; new host connect.nma1.seetacloud.com:26863 is verified NVIDIA A800 80GB, CUDA available. Legacy logs/runs/adapters are excluded from the new isolated workspace /root/autodl-tmp/CIPT_A800. Transferred code/benchmark only (fresh project archive stream 4,164,018 bytes; no run/model dirs in staging). Training source is the official 45-row TravelPlanner std_travelplanner.jsonl; validation uses its full 180-row split paired with ref info; new preference pairs are generated deterministically from official gold plans by removing a current_city field, explicitly labeled synthetic and not author CM-DPO data. New model Qwen2.5-7B-Instruct is downloaded directly from ModelScope; at 14:51 +08:00 shard1 and shard2 complete, shard3 in progress; fresh package install (transformers 4.57.6, peft 0.18.1, accelerate 1.12.0, safetensors) running from PyPI. A800 still idle until model/package setup completes. No training claim yet. Planned matched base/SFT/DPO/CM-DPO fresh LoRA comparison on full validation, all 180 samples in denominator, official checker; if target performance/schema remains unusable, iterate prompt/training or select next model and preserve each run. Do not stop/turn off A800; continue hourly monitoring until valid reproducible baseline/codebase result.
+
+A800 fresh run 2026-12-21 15:20 +08:00：用户澄清只迁项目、不迁旧实验/模型；已停止此前全CIPT传输尝试，旧机未改动。新工作区 /root/autodl-tmp/CIPT_A800 含独立项目代码与数据，不含历史run/adapter；ModelScope新下Qwen2.5-7B-Instruct 15.2GB全部分片SHA256逐文件匹配ModelScope元数据；A800 Python3.12/PyTorch2.12+cu130/CUDA可用，transformers4.57.6/peft0.18.1/accelerate1.12装好。用官方45条TravelPlanner训练target准备45条SFT和schema corruption pair；四类验证输入完整180条新建。官方空计划评分器初次启动缺pandas，已经另补pandas安装。LoRA小批真实反向梯度烟测PASS，loss 0.6672，梯度norm0.893，峰值显存48,858MiB，约5秒。真实7B SFT训练PID4591启动；base生成PID4592曾并发到20/180且0 parse/cap failures，但与训练峰值合计显存达77.2GB，已主动停止base生成进程并保留逐条raw以免OOM，训练保持运行，GPU约55.6GB/80GB。base将在SFT完成后恢复余下160条。实际生成prompt格式约束已写入新工作脚本；需下一轮审查训练日志、prompt token长度和checker依赖状态。
+
+15:52核查：SFT/DPO/CM-DPO均已训练完成，SFT 135步3epoch mean loss 0.5525；DPO45步mean 0.6635；CM-DPO45步mean0.7207；真实目标训练已PASS。base生成85/180，85解析、0触顶；SFT生成27/180，26解析、1触顶。两臂并行显存约45.6GB/80GB，稳定。180条prompt token长度 min5044/mean11432/max20371，无超过28k上下文。官方checker空计划180/180 smoke通过，Final Pass Rate 0.0。代码审计发现且已修复generate_validation最终manifest hash指向不存在文件的问题（应为data_manifest.json）；活动生成进程载入旧版会在臂结束时报manifest错误，需安全停下并用增量恢复方式重启以纳入修复。还检查到JSON parser应json.loads优先，schema gate应检查天数/类型，均已更新新脚本。等审计结论完整后重启生成。
+
+16:00左右复核：base 106/180全可解析、0触顶；SFT45/180，43可解析、1触顶。训练三臂已全部完成，mean loss如上。为响应逐行审计并确保核心机制，另构建 verifier-grounded preference pairs 脚本：chosen必须由官方 hard_eval 判为可行；rejected从另一条官方gold计划候选中筛选，需同query下经官方hard_eval至少有一个硬约束失败；severity=官方硬约束失败flag比例；soft score=官方commonsense pass flag比例。该实现只用于后续核心机制核验，原来schema corruption结果仍保留为对照，不覆盖。首次构建被官方utils需要gradio拦截，脚本加gradio.Error stub后重跑。当前base/SFT full validation仍推进中。

@@ -1,0 +1,97 @@
+"""CC-OPD 单元测试：reward shaping 手算对照、LOO prompt 构造、PPO 损失、GRPO 优势、HIR 验证器。"""
+import math
+from pathlib import Path
+
+import torch
+
+from ccopd.hir import build_cf_instruction, load_hir, render_instruction
+from ccopd.reward import PAPER, cc_opd_reward, grpo_advantages, loo_delta, ppo_policy_loss
+from ccopd.verifier import verify_response
+
+RAW = Path(__file__).resolve().parents[2] / "data" / "raw" / "cc_opd" / "hir" / "HIR_trainv1.jsonl"
+
+
+def test_loo_delta_matches_hand_computation():
+    full = torch.tensor([-1.0, -2.0])
+    cf = [torch.tensor([-1.5, -2.2]), torch.tensor([-0.8, -1.9])]
+    d = loo_delta(full, cf)
+    # δ(t) = [(−1+1.5)+(−1+0.8), (−2+2.2)+(−2+1.9)] = [0.3, 0.1]
+    assert torch.allclose(d, torch.tensor([0.3, 0.1]), atol=1e-6)
+
+
+def test_reward_shaping_matches_hand_computation():
+    student = torch.tensor([-1.0, -2.0])
+    teacher = torch.tensor([-1.5, -2.5])
+    delta = torch.tensor([0.3, 12.0])  # 第二个被裁剪到 c=5
+    mask = torch.ones(2)
+    r = cc_opd_reward(student, teacher, delta, mask)
+    # kl = s − t = [0.5, 0.5]；bonus = 2·[0.3, 5] = [0.6, 10]；r = −kl + bonus = [0.1, 9.5]
+    assert torch.allclose(r["rewards"], torch.tensor([0.1, 9.5]), atol=1e-6)
+    assert torch.allclose(r["advantages"], r["rewards"])
+    off = cc_opd_reward(student, teacher, delta, mask, enabled=False)
+    assert torch.allclose(off["rewards"], torch.tensor([-0.5, -0.5]), atol=1e-6)   # vanilla OPD
+
+
+def test_zero_delta_reduces_to_opd_and_bound():
+    s, t = torch.tensor([-1.0, -2.0, -3.0]), torch.tensor([-1.2, -1.8, -3.3])
+    mask = torch.ones(3)
+    r0 = cc_opd_reward(s, t, torch.zeros(3), mask)
+    assert torch.allclose(r0["rewards"], -(s - t), atol=1e-7)                      # §3.2：δ=0 严格退化为 OPD
+    rmax = cc_opd_reward(s, t, torch.full((3,), 100.0), mask)
+    assert torch.allclose(rmax["bonus"], torch.full((3,), PAPER["lam"] * PAPER["c"]))  # 每 token 上界 λc
+    assert PAPER["lam"] == 2.0 and PAPER["c"] == 5.0 and PAPER["clip_ratio"] == 0.2 and PAPER["lr"] == 2e-6
+
+
+def test_ppo_loss_reference():
+    mask = torch.ones(1)
+    # ratio=1 → loss = −A
+    o = ppo_policy_loss(torch.tensor([0.0]), torch.tensor([0.0]), torch.tensor([1.0]), mask)
+    assert abs(o["loss"].item() + 1.0) < 1e-6
+    # A>0 且 ratio=e → 被 clip 到 1.2：loss = −1.2
+    o = ppo_policy_loss(torch.tensor([1.0]), torch.tensor([0.0]), torch.tensor([1.0]), mask)
+    assert abs(o["loss"].item() + 1.2) < 1e-6
+    # A<0 且 ratio=e（未触发 dual clip）：loss = max(e, 1.2)
+    o = ppo_policy_loss(torch.tensor([1.0]), torch.tensor([0.0]), torch.tensor([-1.0]), mask)
+    assert abs(o["loss"].item() - math.e) < 1e-5
+    # A<0 且 ratio=e^5 > c=3：dual clip 把 loss 限到 3
+    o = ppo_policy_loss(torch.tensor([5.0]), torch.tensor([0.0]), torch.tensor([-1.0]), mask)
+    assert abs(o["loss"].item() - 3.0) < 1e-5
+
+
+def test_grpo_group_normalisation():
+    adv = grpo_advantages(torch.tensor([1.0, 0.0, 1.0, 0.0]), [0, 0, 1, 1], None)
+    assert torch.allclose(adv, torch.tensor([1.0, -1.0, 1.0, -1.0]), atol=1e-6)
+
+
+def test_instruction_rendering_and_loo():
+    inst = render_instruction("Write a poem.", ["Use no commas.", "End with the word cat."])
+    assert inst == "Write a poem.\n\nConstraints:\n- Use no commas.\n- End with the word cat."
+    cf = build_cf_instruction(inst, ["Use no commas.", "End with the word cat."], 0)
+    assert "Use no commas" not in cf and "End with the word cat." in cf
+    # 与官方 inline_remove 一致：被删约束的项目符号 "-" 保留
+    assert build_cf_instruction(inst, ["Use no commas.", "End with the word cat."], 0) == "Write a poem.\n\nConstraints:\n-\n- End with the word cat."
+    try:
+        build_cf_instruction(inst, ["Not present"], 0)
+        assert False
+    except ValueError:
+        pass
+
+
+def test_hir_rows_roundtrip():
+    if not RAW.exists():
+        return
+    rows = load_hir(RAW, limit=200)
+    assert len(rows) == 200
+    for r in rows[:50]:
+        for i, c in enumerate(r["criteria"]):
+            cf = build_cf_instruction(r["prompt"], r["criteria"], i)
+            assert c not in cf, (r["id"], i)
+            assert r["prompt"].split("\n\nConstraints:\n")[0] in cf
+    assert {r["kind"] for r in rows} <= {"ifeval_like", "constraint_table", "llm_checker"}
+
+
+def test_ifeval_verifier():
+    gt = {"instruction_id_list": ["keywords:existence"], "kwargs": [{"keywords": ["forest"]}]}
+    assert verify_response("I walked through the forest.", gt, "ifeval_like") == 1.0
+    assert verify_response("I walked home.", gt, "ifeval_like") == 0.0
+    assert verify_response("x", {"checker": "llm"}, "llm_checker") is None

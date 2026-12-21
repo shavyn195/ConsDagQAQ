@@ -1,0 +1,173 @@
+"""CIPT planner 训练（LoRA）。两阶段：先 SFT 预热 planner，再以 SFT checkpoint 为 frozen reference 做 CIPT。
+
+compiler 冻结后才训练 planner；planner 的输入约束可用 gold 或 compiler 预测（后者只保留干预被正确表示的样本）。
+"""
+from __future__ import annotations
+
+import json
+import random
+import time
+from collections import defaultdict
+from pathlib import Path
+
+import torch
+
+from cmdpo.data import collate, prompt_ids
+from cmdpo.objective import PAPER as CM_PAPER, sequence_logps, sft_loss
+from common.logging_utils import RunLogger
+from common.runtime import autocast
+from common.modeling import enable_gradient_checkpointing, load_causal_lm, load_peft, no_cache, trainable_parameters
+from common.training import finish_step, load_checkpoint, make_optimizer, save_checkpoint, warmup_constant
+from .objective import cipt_loss
+from .pairs import planner_context
+
+
+
+
+def encode(tok, prompt: str, target: str, max_len: int) -> dict | None:
+    p = prompt_ids(tok, "You are the workflow planner.", prompt)
+    r = tok(target, add_special_tokens=False)["input_ids"] + [tok.eos_token_id]
+    if len(p) + len(r) > max_len:
+        return None
+    return {"input_ids": p + r, "labels": [-100] * len(p) + r, "response_mask": [0] * len(p) + [1] * len(r)}
+
+
+def _logps(cfg, model, tok, device, specs: list[tuple[str, str]], max_len: int, micro: int = 2) -> list[torch.Tensor]:
+    """specs: [(prompt, target)] → 逐样本 response log-prob；任何样本因超长被丢弃都视为配置错误。"""
+    out = []
+    for i in range(0, len(specs), micro):
+        exs = [e for e in (encode(tok, p, t, max_len) for p, t in specs[i:i + micro]) if e is not None]
+        if len(exs) != len(specs[i:i + micro]):
+            raise RuntimeError(f"{len(specs[i:i + micro]) - len(exs)} 条样本超过 max_len={max_len}，请调大设备配置的 max_len")
+        b = collate(exs, tok.pad_token_id)
+        b = {k: v.to(device) for k, v in b.items()}
+        with autocast(cfg, device), no_cache(model):
+            logits = model(input_ids=b["input_ids"], attention_mask=b["attention_mask"]).logits
+            out.extend(x.squeeze(0) for x in sequence_logps(logits, b["labels"], b["response_mask"]).split(1))
+    return out
+
+
+def _sft_batch_loss(cfg, model, tok, device, examples, max_len, accum):
+    exs = [e for e in (encode(tok, p, t, max_len) for p, t in examples) if e is not None]
+    if not exs:
+        return None
+    b = collate(exs, tok.pad_token_id)
+    b = {k: v.to(device) for k, v in b.items()}
+    with autocast(cfg, device), no_cache(model):
+        logits = model(input_ids=b["input_ids"], attention_mask=b["attention_mask"]).logits
+        return sft_loss(logits, b["labels"], b["response_mask"]) / accum
+
+
+def run_planner_sft(cfg, *, records, run_dir: str, steps: int | None = None, log: RunLogger | None = None) -> dict:
+    """Stage 1：在 (z_0 → a) 上做 LoRA SFT，让 planner 学会输出合法的工作流 JSON。"""
+    model, tok = load_causal_lm(cfg, "cipt.planner", lora_train_key="cipt")
+    device = cfg.resolve_device()
+    model.to(device).train()
+    enable_gradient_checkpointing(model)
+    tcfg = cfg.get("train.cipt")
+    examples = [(planner_context(r, "0", r["request_0_explicit"]), json.dumps(r["a"])) for r in records]
+    per, accum = int(tcfg["per_device_batch"]), int(tcfg["grad_accum"])
+    total = steps or int(cfg.get("demo.steps", default=0)) or CM_PAPER["epochs_sft"] * (len(examples) // (per * accum) + 1)
+    opt = make_optimizer(trainable_parameters(model), CM_PAPER["lr_sft"] * cfg.lr_scale("cipt"))
+    sch = warmup_constant(opt, int(0.03 * total), total)
+    run_dir = Path(run_dir)
+    start = load_checkpoint(run_dir, model, opt, sch)
+    log = log or RunLogger("cipt_sft", cfg.path("log_dir"), {"steps": total, "device": cfg.name})
+    order, step, t0 = list(range(len(examples))), start, time.time()
+    while step < total:
+        random.Random(step).shuffle(order)
+        window = [order[((step - start) * per * accum + i) % len(order)] for i in range(per * accum)]
+        losses = []
+        for mb in range(accum):
+            loss = _sft_batch_loss(cfg, model, tok, device, [examples[i] for i in window[mb * per:(mb + 1) * per]], tcfg["max_len"], accum)
+            if loss is None:
+                continue
+            loss.backward()
+            losses.append(loss.item() * accum)
+        gn = finish_step(opt, sch)
+        step += 1
+        log.log(step, loss=sum(losses) / max(1, len(losses)), grad_norm=gn, time=round(time.time() - t0, 1))
+        if step % max(1, total // 10) == 0 or step == total:
+            save_checkpoint(run_dir, model, opt, sch, step)
+    log.close()
+    return {"steps": step, "run_dir": str(run_dir)}
+
+
+def pair_specs(r: dict, constraints: str) -> list[tuple[str, str]]:
+    """一条配对样本展开成 6 个 (prompt, target)：z_0/z_1 下的 a、b，以及隐式请求 z'_0 下的 a、b。"""
+    pred = r.get("pred", {}) if constraints == "predicted" else {}
+    c0, c1 = pred.get("c_0_explicit") or r["c_0"], pred.get("c_1_explicit") or r["c_1"]
+    a, b = json.dumps(r["a"]), json.dumps(r["b"])
+    return [(planner_context(r, "0", r["request_0_explicit"], c0), a), (planner_context(r, "0", r["request_0_explicit"], c0), b),
+            (planner_context(r, "1", r["request_1_explicit"], c1), a), (planner_context(r, "1", r["request_1_explicit"], c1), b),
+            (planner_context(r, "0", r["request_0_implicit"], c0), a), (planner_context(r, "0", r["request_0_implicit"], c0), b)]
+
+
+def run_cipt(cfg, *, records, sft_dir: str, run_dir: str, steps: int | None = None, use_pair: bool = True, use_flip: bool = True,
+             use_inv: bool = True, constraints: str = "gold", label: str = "cipt", log: RunLogger | None = None) -> dict:
+    """Stage 2：CIPT（Eq.5–7）。use_pair / use_flip / use_inv 三项可独立关闭（消融开关）。"""
+    tcfg = cfg.get("train.cipt")
+    device = cfg.resolve_device()
+    policy, tok = load_peft(cfg, "cipt.planner", sft_dir, trainable=True)
+    reference, _ = load_peft(cfg, "cipt.planner", sft_dir, trainable=False)
+    policy.to(device).train()
+    enable_gradient_checkpointing(policy)
+    reference.to(device).eval()
+    total = steps or int(cfg.get("demo.steps", default=0)) or CM_PAPER["epochs_dpo"] * (len(records) // int(tcfg["grad_accum"]) + 1)
+    opt = make_optimizer(trainable_parameters(policy), CM_PAPER["lr_dpo"] * cfg.lr_scale("cipt"))
+    sch = warmup_constant(opt, int(0.03 * total), total)
+    run_dir = Path(run_dir)
+    start = load_checkpoint(run_dir, policy, opt, sch)
+    log = log or RunLogger("cipt_" + label, cfg.path("log_dir"), {"steps": total, "device": cfg.name, "use_pair": use_pair,
+                                                                   "use_flip": use_flip, "use_inv": use_inv, "constraints": constraints})
+    per, accum, max_len = int(tcfg["per_device_batch"]), int(tcfg["grad_accum"]), int(tcfg["max_len"])
+    order, step, t0 = list(range(len(records))), start, time.time()
+    while step < total:
+        random.Random(step).shuffle(order)
+        window = [order[((step - start) * per * accum + i) % len(order)] for i in range(per * accum)]
+        agg, n_samples = defaultdict(float), 0
+        for mb in range(accum):
+            batch = [records[i] for i in window[mb * per:(mb + 1) * per]]
+            specs = [s for r in batch for s in pair_specs(r, constraints)]
+            with torch.no_grad():
+                ref_lp = _logps(cfg, reference, tok, device, specs[:4 * len(batch)], max_len)
+            pol_lp = _logps(cfg, policy, tok, device, specs, max_len)
+            for bi, r in enumerate(batch):
+                k = 6 * bi
+                pa0, pb0, pa1, pb1, pa0i, pb0i = pol_lp[k:k + 6]
+                ra0, rb0, ra1, rb1 = ref_lp[4 * bi:4 * bi + 4]
+                o = cipt_loss(pa0, pb0, pa1, pb1, ra0, rb0, ra1, rb1, pa0_impl=pa0i, pb0_impl=pb0i,
+                              use_pair=use_pair, use_flip=use_flip, use_inv=use_inv)
+                (o["loss"] / (accum * len(batch))).backward()
+                for kk in ("loss", "l_pair", "l_flip", "l_inv", "flip_rate"):
+                    agg[kk] += float(o[kk])
+                n_samples += 1
+        gn = finish_step(opt, sch)
+        step += 1
+        log.log(step, **{kk: v / max(1, n_samples) for kk, v in agg.items()}, grad_norm=gn, time=round(time.time() - t0, 1))
+        if step % max(1, total // 10) == 0 or step == total:
+            save_checkpoint(run_dir, policy, opt, sch, step)
+    log.close()
+    return {"steps": step, "run_dir": str(run_dir)}
+
+
+def evaluate_planner(cfg, model, tok, records, constraints: str = "gold") -> dict:
+    """held-out 配对上的翻转准确率：C_0 下偏好 a、C_1 下偏好 b（按序列 log-prob 比较）。"""
+    device = cfg.resolve_device()
+    model.eval()
+    stats = {"acc_0": 0, "acc_1": 0, "both": 0, "n": 0}
+    for r in records:
+        a, b = json.dumps(r["a"]), json.dumps(r["b"])
+        pred = r.get("pred", {}) if constraints == "predicted" else {}
+        c0, c1 = pred.get("c_0_explicit") or r["c_0"], pred.get("c_1_explicit") or r["c_1"]
+        specs = [(planner_context(r, "0", r["request_0_explicit"], c0), a), (planner_context(r, "0", r["request_0_explicit"], c0), b),
+                 (planner_context(r, "1", r["request_1_explicit"], c1), a), (planner_context(r, "1", r["request_1_explicit"], c1), b)]
+        with torch.no_grad():
+            lp = _logps(cfg, model, tok, device, specs, int(cfg.get("train.cipt.max_len")))
+        ok0, ok1 = bool(lp[0] > lp[1]), bool(lp[3] > lp[2])
+        stats["acc_0"] += int(ok0)
+        stats["acc_1"] += int(ok1)
+        stats["both"] += int(ok0 and ok1)
+        stats["n"] += 1
+    n = max(1, stats["n"])
+    return {"acc_0": stats["acc_0"] / n, "acc_1": stats["acc_1"] / n, "both": stats["both"] / n, "n": stats["n"]}

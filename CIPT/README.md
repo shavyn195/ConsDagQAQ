@@ -1,0 +1,96 @@
+# CIPT：约束编译器 + 干预偏好训练（实验代码库）
+
+复现两个 baseline（CM-DPO、CC-OPD），并在其上实现 CIPT（paired intervention DPO + flip margin + invariance loss）。本阶段只开发与 4060 最小 demo 验证；A800 正式实验按 [EXPERIMENT_PLAN.md](EXPERIMENT_PLAN.md) 执行。
+
+## 目录结构
+
+```
+CIPT/
+├── papers/                 三篇论文 PDF + 文本（CM-DPO / CC-OPD / CIPT proposal）
+├── third_party/            CC-OPD 官方仓库快照、IFEval、IFBench（HIR 指令检查器）、TravelPlanner（只读参考）
+├── data/
+│   ├── raw/                HIR-16K、TravelPlanner 原始数据（git-ignored）
+│   ├── processed/          各线合成后的训练数据
+│   ├── DATACARD.md         数据卡（实测统计 + sha256）
+│   └── verify_data.sh      数据完整性校验
+├── models/                 本地模型（git-ignored；tiny 模型 Qwen3-0.6B）
+├── common/                 设备无关的通用件：device_config / modeling / training / logging / preflight / runtime
+├── hardware/
+│   ├── rtx4060/device.yaml 本机 8GB demo 配置
+│   ├── a800/device.yaml    正式实验配置（A800-80GB，Llama-3-8B / Qwen3-4B）
+│   └── README.md           换卡方法
+├── env/                    requirements.lock.txt、服务器安装/导出脚本、server.json（git-ignored）
+├── cmd-dpo/                CM-DPO 复现：cmdpo/{schema,verifier,dccg,synthesis,objective,data,train,evaluate}
+│   └── docs/               CODE_AUDIT.md、REPRO_NUMBERS.md
+├── cc-opd/                 CC-OPD 复现：ccopd/{hir,reward,verifier,ppo,grpo}
+│   └── docs/               CODE_AUDIT.md、REPRO_NUMBERS.md
+├── cipt/                   CIPT：ciptlib/{world,pairs,objective,compiler,train}
+│   └── docs/CODE_AUDIT.md
+├── scripts/                remote.py（服务器执行）、sync_to_server.{sh,py}、run_tests.py、run_stage.py
+├── tests/                  硬件中立性、checkpoint 往返
+├── docs/                   paper_notes.md、BASELINE_DECISION.md、deviation_log.md、server_inventory.md
+├── logs/  runs/            训练日志（TensorBoard）与 checkpoint（git-ignored）
+├── run_all.sh              统一入口
+├── EXPERIMENT_PLAN.md      运行顺序、预算、公平比较、机制对照、风险回滚
+└── STATUS.md               进度日志（最新在顶部）
+```
+
+## 环境重建
+
+```bash
+# 开发机（Windows）：直接使用现有 conda 环境 myenv（Python 3.12，torch 2.6+cu126），版本与 lock 不同只会告警
+# 服务器（A800）：按 lock 重建
+bash env/install_server.sh          # 建 cipt 环境 + 安装 lock 依赖（数据盘）
+python scripts/run_tests.py all      # 单元测试（含硬件中立性、checkpoint 往返、token log-prob 对齐、混合指令验证器）
+bash data/verify_data.sh             # 数据完整性
+```
+
+## 运行
+
+```bash
+bash run_all.sh --stage {demo|smoke|cmdpo|ccopd|cipt|eval|all} --device {rtx4060|a800} [--force] [--with-teacher] [--seed N]
+```
+
+- 每条线也可单独运行：`python cmd-dpo/scripts/run_cm_dpo.py --device-config hardware/rtx4060/device.yaml --stage {sft|dpo|eval|all}`；`cc-opd/scripts/run_cc_opd.py --stage {prepare|teacher|distill|all}`；`cipt/scripts/run_cipt.py --stage {prepare|compiler|sft|cipt|eval|all}`。
+- 换卡只需新增 `hardware/<设备>/device.yaml`（见 [hardware/README.md](hardware/README.md)）；核心代码不含任何硬件常量（`tests/test_hardware_neutrality.py`）。
+- 代码同步到服务器：`python scripts/sync_to_server.py`（Windows，paramiko）或 `bash scripts/sync_to_server.sh`（rsync）。
+- TensorBoard：6006 端口（`run_all.sh` 自动启动；单独运行时 `tensorboard --logdir logs --port 6006`）。
+
+## 4060 最小 demo（2026-12-21，tiny 模型 Qwen3-0.6B）
+
+| 步骤 | 配置（Qwen3-0.6B，30 步，lr 同论文） | 结果 |
+|---|---|---|
+| CM-DPO prepare | 64 实例 → sft 51 / pairs 50 / eval 13 | 配对接受率 61% |
+| CM-DPO SFT | batch 4，lr 2e-5，目标不带 trace | loss 0.41 → 0.21，~19 s/步 |
+| CM-DPO DPO | batch 4，lr 5e-7 | loss 0.77 → 0.73（30 步、lr 5e-7 下无可辨识趋势），~22 s/步 |
+| CM-DPO eval（13 题） | base / SFT / CM-DPO | PR 0 / 0.15 / 0.15；DR 0 / 0.38 / 0.38；SFT 与 CM-DPO 输出相同 |
+| CC-OPD prepare | HIR 16,968 行 | ifeval_like 6,998 / constraint_table 3,608 / llm_checker 6,362 |
+| CC-OPD distill（self-distillation） | 每步 4 指令 × 2 响应 | 30 步，~13 s/步，reward_mean 首步 1.06、末步 0.57，范围 −0.10 至 1.15（self-distillation 下 KL=0，只剩 δ 塑形项）；vanilla OPD 对照 loss 恒为 0（teacher=student 时为空操作） |
+| CC-OPD eval（held-out 32 题，IFEval + IFBench 规则检查器） | base / CC-OPD | 整题 strict 通过 0 / 0；单条指令 strict 通过 18/186（9.7%）/ 22/186（11.8%） |
+| CIPT prepare | 64 配对（forbid 27 / must_use 19 / ordering 18），丢弃率 0 | 全部为必要性反转 |
+| CIPT compiler | 30 步 | loss 1.54 → 0.69；精确率 0.28 / 召回率 0.30（gold 谓词级） |
+| CIPT planner SFT | 30 步 | loss 0.41 → 0.0003（目标是模板化工作流 JSON，极易拟合） |
+| CIPT 训练 | 30 步，β=µ=λ_f=λ_i=1 | l_pair 1.39 → 1.07，l_flip 1.38 → 0.44，flip_rate 0.25 → 0.75–1.0，~10 s/步 |
+| CIPT eval（held-out 12 配对，gold 约束） | planner SFT / CIPT | 翻转准确率 both 0.83 / 1.00 |
+
+说明：这些数字只证明三条线的训练、保存、评测链路在本机可运行，**不代表任何方法效果**（tiny 模型、30 步、个位数评测集）。4060 demo 关闭了 Qwen3 的 thinking 且 SFT 不带 trace，否则 0.6B 的输出被 `<think>` 占满、无法解码（`docs/deviation_log.md` A18/A19）。
+
+## 验收清单状态
+
+| 项 | 状态 |
+|---|---|
+| 三篇论文精读笔记 | 完成（`docs/paper_notes.md`） |
+| 硬件中立 + `hardware/` 配置注入 | 完成（单元测试守护） |
+| 服务器盘点与清理清单 | 完成，清理项**待用户确认**后执行（`docs/server_inventory.md` 第 3 节） |
+| 磁盘预算表（≤76GB，余量 ≥15%） | 完成 |
+| CM-DPO：loss 单测 <1e-5、verifier 正反例、SFT→DPO 衔接 | 完成（`cmd-dpo/tests/test_cmdpo.py`） |
+| CM-DPO：评测脚本先行、REPRO_NUMBERS、CODE_AUDIT | 完成（评测数值待 A800 回填） |
+| CC-OPD：rollout、LOO teacher scoring、token-level shaping、PPO、LoRA 仅 student | 完成（`cc-opd/tests/test_ccopd.py`） |
+| CC-OPD：CODE_AUDIT、REPRO_NUMBERS、held-out 规则评测 | 完成（评测数值待 A800 回填；IFBench 检查器已接入） |
+| CIPT：paired intervention DPO、flip margin、invariance、三项可独立消融、丢弃率统计 | 完成（`cipt/tests/test_cipt.py`） |
+| CIPT：CODE_AUDIT | 完成 |
+| 数据卡 + verify_data.sh | 完成，校验通过 |
+| EXPERIMENT_PLAN.md | 完成 |
+| 4060 demo | `run_stage.py --stage demo` 14 步全部通过（结果见上表与 STATUS.md） |
+| 服务器同步/安装脚本 | 已写，待租卡后首次使用 |
+| 待 A800 阶段 | TravelPlanner 180 题适配器、LLM 裁判评测、正式数值回填 |

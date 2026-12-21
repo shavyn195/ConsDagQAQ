@@ -1,0 +1,97 @@
+"""HIR 规则验证器：ifeval_like 行用官方 IFEval 指令检查器做 instruction-level 判定。
+
+只用于 GRPO-IR teacher 训练与 ifeval_like 行评测（IFBench 指令集）；CC-OPD 蒸馏本身不使用验证器（官方 env 对蒸馏返回中性 reward 0）。
+constraint_table / llm_checker 两类需要表格检查器或 LLM 裁判，这里标注为 unsupported（见 deviation_log）。
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+IFEVAL_DIR = ROOT / "third_party" / "IFEval"
+_registry = None
+
+
+def _reg():
+    global _registry
+    if _registry is None:
+        if str(IFEVAL_DIR) not in sys.path:
+            sys.path.insert(0, str(IFEVAL_DIR))
+        import instruction_following_eval.instructions_registry as registry
+        _registry = registry
+    return _registry
+
+
+def check_response(response: str, ground_truth: dict, kind: str) -> dict | None:
+    """逐条检查并汇总：{"pass_all": 0/1, "n_instr": k, "n_pass": m}；无法用规则检查的行返回 None（调用方应跳过）。
+
+    HIR 的 ifeval_like 行用的是 IFBench 指令集（count:conjunctions 等），不是原版 IFEval 的 25 条指令，
+    因此这里用 Rubrics-To-Tokens 仓库 Benchmark/IFBench 的检查器（third_party/IFBench）。
+    """
+    if kind != "ifeval_like":
+        return None
+    ids = ground_truth.get("instruction_id_list", [])
+    kwargs_list = ground_truth.get("kwargs", [])
+    if not ids:
+        return None
+    # HIR 的 ifeval_like 行混用两套指令：原版 IFEval 25 条（如 keywords:existence）与 IFBench 新增指令（如 count:conjunctions）
+    reg = _reg()
+    ifb = _ifbench_reg()
+    checkers = []
+    for iid, kw in zip(ids, kwargs_list):
+        cls = reg.INSTRUCTION_DICT.get(iid) or ifb.INSTRUCTION_DICT.get(iid)
+        if cls is None:
+            return None
+        ins = cls(iid)
+        try:
+            ins.build_description(**kw)
+        except Exception:  # 个别 kwargs（如某些语言代码）在检查器中不支持，整行按"无法检查"处理
+            return None
+        checkers.append(ins)
+    n_pass = 0
+    for ins in checkers:
+        try:
+            n_pass += int(bool(ins.check_following(response)))
+        except Exception:
+            pass
+    return {"pass_all": int(n_pass == len(ids) and response.strip() != ""), "n_instr": len(ids), "n_pass": n_pass}
+
+
+def verify_response(response: str, ground_truth: dict, kind: str) -> float | None:
+    """全部约束通过返回 1.0，否则 0.0；无法用规则检查的行返回 None（调用方应跳过）。"""
+    r = check_response(response, ground_truth, kind)
+    return None if r is None else float(r["pass_all"])
+
+
+def _ifbench_reg():
+    """加载 IFBench 检查器注册表。与原版 IFEval 目录同名模块（instructions.py）冲突，临时切换 sys.path 与 sys.modules。"""
+    global _ifbench
+    if _ifbench is None:
+        if str(IFBENCH_DIR) not in sys.path:
+            sys.path.insert(0, str(IFBENCH_DIR))
+        saved = {k: sys.modules.pop(k) for k in ("instructions", "instructions_util", "instructions_registry") if k in sys.modules}
+        try:
+            import instructions_registry as reg  # noqa: F401  解析到 IFBench 目录
+        finally:
+            sys.path.remove(str(IFBENCH_DIR))
+            sys.modules.pop("instructions_registry", None)
+            sys.modules.update(saved)
+        _ifbench = reg
+    return _ifbench
+
+
+IFEVAL_DIR = ROOT / "third_party" / "IFEval"
+IFBENCH_DIR = ROOT / "third_party" / "IFBench"
+_registry = None
+_ifbench = None
+
+
+def _reg():
+    global _registry
+    if _registry is None:
+        if str(IFEVAL_DIR) not in sys.path:
+            sys.path.insert(0, str(IFEVAL_DIR))
+        import instruction_following_eval.instructions_registry as registry
+        _registry = registry
+    return _registry

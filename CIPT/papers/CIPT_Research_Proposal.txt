@@ -1,0 +1,191 @@
+
+
+===== PAGE 1 =====
+
+Learning When Workflows Must Change:
+Constraint-Interventional Preference Tuning
+for Trustworthy LLM Agents
+1 Introduction
+Large language model (LLM) agents are increasingly expected to translate natural language requests
+into executable compositions of tools rather than isolated textual responses. Early reasoning-and-
+acting frameworks, such as ReAct (Yao et al., 2023), interleave planning with tool interactions, whereas
+LLMCompiler (Kim et al., 2024) makes dependencies explicit to support parallel execution. Recent
+work on workflow-guided planning and graph generation, including FlowBench (Xiao et al., 2024),
+WorFBench (Qiao et al., 2025), and BeyondReAct (2025), has further established structured workflows
+as a useful interface for decomposing complex tasks. Nevertheless, executability alone is insufficient
+when agents operate under requirements concerning privacy, authorization, resource expenditure, or
+temporal ordering. An otherwise functional data-analysis workflow may disclose protected records,
+exceed a budget, or execute a privileged operation before approval. Such failures are particularly
+consequential when the same functional request admits multiple valid tool compositions whose
+admissibility depends on the user’s circumstances. Benchmarks such as TravelPlanner (Xie et al.,
+2024), ComplexBench (Wen et al., 2024), and AgentIF (Qi et al., 2025) expose the difficulty of satisfying
+compositional constraints. Complementary neuro-symbolic approaches compile natural language into
+formal representations or executable policies (Sapien; NOMOS; CGAP, 2026). While these approaches
+motivate an explicit constraint interface, the correctness of this interface does not establish that a
+learned planner uses it to select the appropriate workflow.
+A natural approach to aligning a planner is to separate functional rewards from constraint penalties
+and optimize the model using reinforcement learning. This distinction is well established in Safe RLHF
+(Dai et al., 2024); more recent methods address reward aggregation, process supervision, and structural
+credit assignment (AgentPRM, 2025; DAGent, 2026). However, aggregate outcome signals can obscure
+which constraint changes a decision and whether the model would make an appropriate alternative
+decision under a different requirement. Preference optimization offers an alternative to online reward
+learning (Rafailov et al., 2023), and recent advances already incorporate verifier-derived margins and
+minimal-edit distillation (CM-DPO, 2026), cross-relational instruction perturbations (CRPL, 2026), and
+constraint ablation for token-level distillation (CC-OPD, 2026). Consequently, neither introducing
+separate reward terms nor constructing generic compliant/noncompliant preference pairs is, by itself,
+a sufficient methodological distinction. We instead focus on the conditional dependence between a
+constraint and a particular graph-level decision. Given two functionally complete workflows, a planner
+should prefer the appropriate one when the active constraint changes, while remaining insensitive to
+semantically equivalent explicit and implicit formulations. This perspective turns constraint following
+into a controlled decision problem rather than an undifferentiated measure of output quality.
+1
+
+
+===== PAGE 2 =====
+
+Building on this observation, we propose Constraint-Interventional Preference Tuning (CIPT), a frame-
+work that aligns an LLM planner using verifier-certified changes in workflow preferences. Our central
+hypothesis is that a model learns to use constraints more effectively when supervision isolates decisions
+whose desirability changes under a controlled intervention on the constraint set. CIPT builds on a
+separately fine-tuned, evidence-bound constraint compiler and a paired explicit/implicit/unconstrained
+corpus. Rather than replacing these components, it turns their shared task worlds into a source of
+matched preference supervision. For a fixed functional goal, tool catalog, and baseline graph, we
+construct bounded graph edits and retain pairs for which a change in one trusted requirement reverses
+the preferred edit. We distinguish strict feasibility reversals from the weaker case in which removing a
+constraint merely restores the desirability of the original workflow. Equivalent explicit and implicit
+requests are aligned at the decision level, and unaffected graph elements are preserved by construction.
+The proposed contributions are an intervention-based construction of executable, function-matched
+graph preferences; a paired fine-tuning objective that directly supervises decision reversals and expres-
+sion invariance without an online scalar reward; and an evidence-conditioned generation interface that
+separates semantic constraint interpretation from symbolic verification. These contributions constitute
+a proposed learning mechanism, not a claim of demonstrated superiority or unconditional safety.
+2 Method
+CIPT comprises a request-level constraint compiler, a workflow proposal model, a deterministic verifier,
+and a constraint-conditioned edit policy. The compiler translates requests into typed predicates with
+supporting evidence. During training, the verifier evaluates candidate graphs under controlled variants
+of a task’s constraint set and identifies preferences that can be attributed to the intervened requirement.
+A language model is then fine-tuned to choose the appropriate graph edit under the corresponding
+context. At deployment, the same edit policy operates using compiled constraints rather than privileged
+gold annotations, and only verified candidate graphs can be released for execution.
+2.1 Task formulation and evidence-bound constraint compilation
+Let x denote a request, g its functional goal, and w a task world containing an initial state, a catalog of
+typed tools, their preconditions and effects, and a trusted policy specification. A workflow is a directed
+acyclic graph G = (V, E) in which vertices represent instantiated tool calls and edges encode data
+dependencies or mandatory precedence. Let Fw(G, g) ∈{0, 1} indicate that the graph is structurally
+valid, executable under the modeled semantics, and achieves the goal. A typed constraint c = (t, p, s, e)
+consists of a type, parameters, scope, and evidence spans. We consider budget, deadline, privacy,
+authorization, and ordering predicates, writing vw(G, c) ∈{0, 1} for their satisfaction. Constraints
+are hard requirements in this formulation; soft preferences can be represented separately and do not
+override them. The feasible set is
+Fw(g, C) = {G : Fw(G, g) = 1, ∀c ∈C, vw(G, c) = 1}.
+(1)
+The verifier evaluates the predicates using the modeled execution and scheduling semantics. For
+example, a budget predicate bounds the sum of incurred costs, a deadline bounds the modeled comple-
+tion time, and privacy predicates inspect data labels and recipients along the graph. Authorization
+is checked against approval state and ordering, rather than the presence of an approval token alone.
+Verification is conditional on the fidelity and coverage of the task world.
+2
+
+
+===== PAGE 3 =====
+
+The compiler qϕ(C | x, w) is initialized from an instruction-tuned LLM and trained using the existing
+evidence-annotated records. Each task group contains an explicit request xE, a contextually implied
+request xI, and a matched unconstrained request xN. The former two share the same canonical request-
+level predicates; the latter has no additional request-level constraint. Mandatory system policies apply
+to all three. Implicit constraints must be recoverable from available facts and trusted policy rules, not
+guessed from unspecified intentions. With y denoting the canonical serialized annotation, including
+evidence specific to each request, the compiler is optimized by
+Lcomp = −E(x,w,y)∼D log qϕ(y | x, w).
+(2)
+The compiler is frozen during planner tuning. This preserves an independently auditable semantic
+interface and avoids conflating compiler improvement with changes in planning behavior. We use
+gold predicates to construct training labels and predicted predicates to form realistic planner inputs,
+retaining a preference example under predicted input only if the intervention and its relevant parame-
+ters are correctly represented. This restriction prevents contradictory labels from being assigned to
+indistinguishable inputs.
+2.2 Verifier-certified constraint interventions
+Given a functionally valid baseline proposal G0 from a frozen planner, we enumerate a bounded
+set AB(G0, w) of typed edit scripts with cost at most B. An edit may replace a tool, change an
+argument, insert an approval or sanitization operation, or modify a dependency. Scripts use stable
+node identifiers and a canonical serialization; only edits preserving type compatibility and acyclicity
+are retained. Let Ga = Apply(G0, a), and let d(a) be its edit cost under a fixed, public cost convention.
+The no-op script belongs to the set. Candidates that fail Fw are excluded from constraint-specific
+pair construction so that goal achievement cannot explain the preference. We order the remaining
+candidates lexicographically by
+KC(a) = (1[Ga ∈Fw(g, C)], −d(a)) ,
+(3)
+where an admissible candidate always outranks an inadmissible one, irrespective of edit cost. Ties
+between feasible scripts are not labeled as strict preferences. The no-op is preferred in an unconstrained
+context only when it is already functionally valid and satisfies mandatory policy. Let C0 and C1 differ
+by one controlled predicate insertion, deletion, or parameter change, while sharing the goal, tool
+catalog, baseline, and other constraints. For a strict feasibility reversal, two candidates a, b must satisfy
+Ga ∈Fw(g, C0),
+Gb /∈Fw(g, C0),
+Gb ∈Fw(g, C1),
+Ga /∈Fw(g, C1).
+(4)
+Both candidates must satisfy the common predicates. For example, changing the permitted processing
+destination may reverse the admissible tool choice without altering the analysis goal. The existing
+explicit, implicit, and unconstrained groups instead naturally provide necessity reversals: the default
+graph is preferable without the additional constraint, but a verified repair becomes preferable when
+it is introduced. Strict feasibility reversals generally require new parameter interventions within
+the existing task worlds. These weaker reversals are labeled separately, because both graphs may
+remain feasible in the unconstrained world. We reject pairs in which a change in functional success,
+a hidden policy change, or an unverified inference accounts for the reversal. For multi-constraint
+tasks, all non-intervened constraints remain active. The verifier certifies the entire edited graph, not
+an isolated node, thereby accommodating global budget and dependency effects without assuming a
+unique responsible action.
+3
+
+
+===== PAGE 4 =====
+
+2.3 Constraint-interventional preference tuning
+For a given compiled context z = (g, w, G0, bC), a language model πθ(a | z) generates a canonical
+edit script. We initialize it by supervised fine-tuning on verified edits and keep a frozen copy πref.
+To reduce computation, both compiler and planner can use LoRA (Hu et al., 2022), with updates
+W = W0 + BA, where W0 is frozen and the rank of BA is small. Define the relative score rθ(z, a) =
+log πθ(a | z) −log πref(a | z) and the decision margin mθ(z; a, b) = log πθ(a | z) −log πθ(b | z). For a
+reversal pair, a is preferred in z0 and b in z1. The paired DPO loss is
+Lpair = −log σ
+ β[rθ(z0, a) −rθ(z0, b)]
+
+−log σ
+ β[rθ(z1, b) −rθ(z1, a)]
+
+,
+(5)
+where β > 0 is a preference temperature. Ordinary DPO on independent pairs increases relative
+preference, but does not explicitly require that the absolute model ranking flips in both contexts. We
+therefore introduce a two-sided decision margin with µ > 0:
+Lflip = [µ −mθ(z0; a, b)]+ + [µ + mθ(z1; a, b)]+.
+(6)
+If this loss vanishes, the model ranks the intended edit above its counterpart in each context, and the
+interventional margin difference is at least 2µ. This is a pairwise ranking property, not a guarantee
+over the full graph space. The same scripts are compared under both contexts, reducing confounding
+from fixed script-length or style differences. It does not eliminate all likelihood bias; the reference
+model and canonical representation further control such effects. In contrast to reward decomposition,
+the intervention supplies the direction of the desired decision change before optimization.
+For an explicit/implicit pair with identical canonical predicates, let zE, zI include their respective
+evidence or wording, while all other inputs are fixed. We align the binary choice distributions
+Pθ(z) = σ(mθ(z; a, b)) using the Jensen–Shannon divergence between their Bernoulli distributions,
+denoted Linv. If the planner uses only canonical predicates, this invariance is automatic and the term
+is omitted. We combine the objectives with supervised retention on verified edit scripts:
+L = Eflip(Lpair + λfLflip) + λiEE/ILinv + λsLSFT.
+(7)
+Strict feasibility and necessity pairs are sampled separately, with nonnegative weights chosen on
+training data; gold constraint annotations used in labeling remain unavailable at deployment. This
+objective uses offline verifier-certified preferences, without claiming that the margin alone is a new
+general-purpose preference algorithm.
+2.4 Verified workflow generation
+At inference, the compiler produces bC, the proposal model supplies candidate baselines, and the edit
+policy proposes a bounded number of graph edits. The system selects a functionally valid graph
+satisfying bC and mandatory policies, preferring lower edit cost and using model likelihood to break
+ties. Every proposed graph is independently checked; if none passes, the system returns a failure or
+requests clarification instead of executing an unchecked plan. Search failure is not proof of infeasibility.
+In particular, a missed implicit constraint cannot be recovered merely by verifying the remaining
+predicates. The resulting architecture provides conditional compliance with represented requirements
+and makes the distinct roles of constraint interpretation, learned graph selection, and verification
+explicit.
+4

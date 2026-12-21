@@ -1,0 +1,75 @@
+"""训练循环的通用件：优化器、调度、梯度累积、checkpoint（只存 LoRA adapter + optimizer state）。"""
+from __future__ import annotations
+
+import math
+import os
+from pathlib import Path
+
+import torch
+
+
+def make_optimizer(params, lr: float, weight_decay: float = 0.0, betas=(0.9, 0.999)) -> torch.optim.Optimizer:
+    return torch.optim.AdamW([p for p in params if p.requires_grad], lr=lr, betas=betas, weight_decay=weight_decay)
+
+
+def warmup_constant(optimizer, warmup_steps: int, total_steps: int):
+    """线性 warmup 后恒定学习率（论文未说明 scheduler；见 deviation_log）。"""
+    warmup_steps = max(0, min(warmup_steps, total_steps))
+
+    def f(step):
+        return (step + 1) / warmup_steps if warmup_steps and step < warmup_steps else 1.0
+    return torch.optim.lr_scheduler.LambdaLR(optimizer, f)
+
+
+def save_checkpoint(run_dir: Path, model, optimizer, scheduler, step: int, extra: dict | None = None) -> None:
+    """保存 LoRA adapter + 优化器/调度器状态；只存 adapter，不存全参。"""
+    run_dir = Path(run_dir)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    target = model if hasattr(model, "peft_config") else model.get_base_model()
+    target.save_pretrained(run_dir / "adapter")
+    torch.save({"step": step, "optimizer": optimizer.state_dict(), "scheduler": scheduler.state_dict() if scheduler else None,
+                "extra": extra or {}}, run_dir / "trainer_state.pt")
+    tmp = run_dir / "trainer_state.pt.tmp"
+    os.replace(run_dir / "trainer_state.pt", tmp)
+    os.replace(tmp, run_dir / "trainer_state.pt")
+
+
+def _adapter_weights(adapter_dir: Path):
+    """读取 adapter 权重（peft 默认存 safetensors，旧版存 .bin）；不存在时返回 None。"""
+    st = adapter_dir / "adapter_model.safetensors"
+    if st.exists():
+        from safetensors.torch import load_file
+        return load_file(str(st))
+    bin_ = adapter_dir / "adapter_model.bin"
+    return torch.load(bin_, map_location="cpu") if bin_.exists() else None
+
+
+def load_checkpoint(run_dir: Path, model, optimizer=None, scheduler=None, map_location=None) -> int:
+    """恢复 LoRA adapter 与训练状态，返回已完成的 step（无可恢复内容时返回 0）。"""
+    run_dir = Path(run_dir)
+    if not (run_dir / "trainer_state.pt").exists():
+        return 0
+    state = torch.load(run_dir / "trainer_state.pt", map_location=map_location or "cpu", weights_only=False)
+    if hasattr(model, "peft_config"):
+        weights = _adapter_weights(run_dir / "adapter")
+        if weights is not None:
+            from peft.utils import set_peft_model_state_dict
+            set_peft_model_state_dict(model, weights)
+    if optimizer and state.get("optimizer"):
+        optimizer.load_state_dict(state["optimizer"])
+    if scheduler and state.get("scheduler"):
+        scheduler.load_state_dict(state["scheduler"])
+    return int(state.get("step", 0))
+
+
+def finish_step(optimizer, scheduler, max_grad_norm: float = 1.0) -> float:
+    """梯度裁剪 → optimizer.step → 调度 → 清零。返回裁剪前的梯度范数；NaN/Inf 时跳过本步更新。"""
+    params = [p for g in optimizer.param_groups for p in g["params"]]
+    gn = float(torch.nn.utils.clip_grad_norm_(params, max_grad_norm)) if any(p.grad is not None for p in params) else 0.0
+    bad = math.isnan(gn) or math.isinf(gn)
+    if not bad:
+        optimizer.step()
+    if scheduler:
+        scheduler.step()
+    optimizer.zero_grad(set_to_none=True)
+    return gn
