@@ -98,9 +98,14 @@ def rollout(cfg, student, tok, rows: list[dict], n: int, *, temperature: float =
 
 
 @torch.no_grad()
-def teacher_signal(cfg, teacher, tok, samples: list[dict], *, rho: float = PAPER["rho"]) -> dict:
+def teacher_signal(cfg, teacher, tok, samples: list[dict], *, rho: float = PAPER["rho"], shaping: bool = True) -> dict:
     """teacher 在 full-context 与留一上下文上的逐 token log-prob → δ(t)。
     同一 roll-out 在全部 |C|+1 个 teacher 上下文间共享（§3.1：只有 prompt 变化）。"""
+    if not 0 < rho <= 1:
+        raise ValueError("rho must be in (0, 1]")
+    if not samples:
+        raise ValueError("No usable rollout samples; check prompt length and generation budget")
+    teacher.eval()
     micro = int(cfg.get("train.cc_opd.micro_batch", default=2))
     device = cfg.resolve_device()
     pad = tok.pad_token_id
@@ -114,6 +119,8 @@ def teacher_signal(cfg, teacher, tok, samples: list[dict], *, rho: float = PAPER
             full[i + j] = lp.cpu()
     teacher.eval()
     delta: list = [torch.zeros_like(f) for f in full]
+    if not shaping:
+        return {"full_lp": full, "delta": delta}
     # 留一上下文按"约束位置"分批：同一位置的多个样本拼成一个 batch 前向，避免逐条前向
     max_c = max(len(s["row"]["criteria"]) for s in samples)
     for ci in range(max_c):
@@ -192,7 +199,7 @@ def run_cc_opd(cfg, *, data_path: str, teacher_adapter: str | None, run_dir: str
         batch_rows = [rows[i] for i in order[:rb]]
         samples = [s for s in rollout(cfg, student, tok, batch_rows, int(tcfg["rollouts_per_prompt"])) if s["response_ids"]]
         old = _student_logps(cfg, student, samples, micro, pad, grad=False)
-        sig = teacher_signal(cfg, teacher, tok, samples, rho=rho)
+        sig = teacher_signal(cfg, teacher, tok, samples, rho=rho, shaping=shaping)
         advs = []
         for i, s in enumerate(samples):
             mask = torch.ones(len(s["response_ids"]))

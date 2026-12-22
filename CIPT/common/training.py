@@ -13,16 +13,26 @@ def epoch_window(n_items: int, step: int, span: int, seed: int = 0) -> list[int]
     """第 step 步（绝对步号）的样本索引：每个 epoch 只洗一次牌并顺序遍历，跨 epoch 无缝衔接。
     排列由 (epoch, seed) 确定性生成，可从 step 重建，checkpoint 恢复后无需额外状态。
     旧实现"每步重洗+滑窗"一轮只能覆盖约 63% 样本（泊松近似），此为修复。"""
-    epoch, pos = divmod(step * span, n_items)
+    if n_items <= 0 or span <= 0 or step < 0:
+        raise ValueError("epoch_window requires n_items > 0, span > 0 and step >= 0")
+    return epoch_slice(n_items, step * span, span, seed)
+
+
+def epoch_slice(n_items: int, offset: int, span: int, seed: int = 0) -> list[int]:
+    """A contiguous slice of a deterministic shuffled-epoch stream, by sample offset."""
+    if n_items <= 0 or span < 0 or offset < 0:
+        raise ValueError("invalid epoch stream slice")
+    epoch, pos = divmod(offset, n_items)
 
     def perm(e):
         order = list(range(n_items))
         random.Random(e + seed * 1_000_003).shuffle(order)
         return order
 
-    idx = perm(epoch)[pos:pos + span]
-    if len(idx) < span:
-        idx += perm(epoch + 1)[:span - len(idx)]
+    idx = []
+    while len(idx) < span:
+        idx.extend(perm(epoch)[pos:pos + span - len(idx)])
+        epoch, pos = epoch + 1, 0
     return idx
 
 

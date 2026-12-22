@@ -3,6 +3,29 @@
 > 记录所有与论文不一致之处。每条偏差都在对应方法的 `docs/CODE_AUDIT.md` 中标为"偏差"。论文未说明而自行决策的项单独标注。
 > 日期：2026-12-22（第三轮外部审计更新）。
 
+## 当前生效修订（paper_alignment_v2；覆盖下方历史行的冲突描述）
+
+详见 [完整修复与范围说明](PAPER_ALIGNMENT_V2.md)。下表明确区分实际修复、提案方法补齐和预算/范围选择；并不表示原论文要求全部增强功能。
+
+| 历史项 | 当前生效状态 | 类别 |
+|---|---|---|
+| A7/A8 | DPO 主配置 normalized（Table 11），raw 可选；两字段缺失时报错而非替代 | 论文配置对齐 |
+| A23 | 默认 `validation="paper"`，不额外要求返程/日期上限/所有时间字段；增强检查仅 `robustness` 启用 | 复现范围选择；撤销误称为论文必修 bug |
+| A24 | 负例与正例/SFT 的总价及目的地均按条目重算；新协议重建数据，旧服务器快照保留历史说明 | 真 bug 修复 |
+| C3/C4 | 预算 necessity 修正省钱额、增加可从世界恢复的 restricted budget；实际存在 necessity 池，不再被 strict 过滤 | 真 bug 修复 + 提案方法 |
+| C5/C9/C12/C13 | 四路预测无 gold/显式回退；两种形式认证，验证单干预共享条件及 Eq.3；全量分母分别报告两种形式 | 真 bug 修复 |
+| C2/C11/C16 | 输入 G0/稳定节点，输出 canonical 单替换或 audit 插入；真实生成后执行/验证/选择或拒绝；xN 为无请求约束的 planner 控制 | 提案方法补齐（有界顺序世界） |
+| C1/C7 | canonical-only 接口依 §2.3 省略 invariance（λi=0）；λs=0、保留 SFT 预热；两个不同 compiler view 的 pair/flip 均训练；strict/necessity 独立流以 1:1 权重采样 | 方法范围选择，非完整 evidence-conditioned 配置 |
+| C15 | 离线遍历可跨任意多个小数据 epoch；尾部保持固定 batch 衔接；不再每步重洗 | 真 bug 修复 |
+| C17 | 尚无同工作流 CM-DPO/CC-OPD 移植与普通偏好/随机扰动/认证干预等预算数据对照 | 待实现实验，不可声称主比较完成 |
+| B10/B13 | CC-OPD rollout prompt 预算强制执行；评测取最后一个 closing think tag 后回答；greedy 协议保留 | 功能修复 / 协议选择 |
+| B2/B12 | 编排补独立 teacher、vanilla OPD 评测；self 模式仍跳过零梯度 vanilla；本轮未开训 teacher | 预算选择，非本次必跑 |
+| 工程 | 新运行/数据按协议/设备/模式隔离；三线 CLI 数据/配置/seed/选项/初始化权重绑定，CIPT 缓存绑定 compiler 内容；未实现整组原子 checkpoint/RNG 快照 | 工程改进，非科学方法要求 |
+
+G0 仍用固定程序化 proposal。scope/evidence/审批/一般 DAG、更多主动约束干预、compiler xN、独立外部 benchmark 尚未实现。不得用单测或一步训练声称原论文数值/完整 CIPT 提案已经复现。
+
+以下为历史登记，冲突项以上述修订为准。
+
 ## A. CM-DPO（cmd-dpo）
 
 | # | 项 | 论文（出处） | 本实现 | 类型 | 影响与处理 |

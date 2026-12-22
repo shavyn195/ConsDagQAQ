@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""CIPT 入口：合成配对 → compiler LoRA → planner SFT → CIPT（三组件可独立消融）→ held-out 翻转评测。
+"""CIPT: compiler → canonical edit SFT → pair/flip → preference and verified generation.
 
   python cipt/scripts/run_cipt.py --device-config hardware/rtx4060/device.yaml --stage prepare|compiler|sft|cipt|eval|all
       [--no-pair] [--no-flip] [--no-inv] [--constraints gold|predicted] [--steps N] [--label NAME]
@@ -13,10 +13,12 @@ import _bootstrap  # noqa: F401
 from ciptlib import pairs
 from ciptlib.compiler import compiler_metrics, predict, retained_pairs, run_compiler
 from ciptlib.train import evaluate_planner, run_cipt, run_planner_sft
+from ciptlib.inference import evaluate_generated
 from cmdpo.data import read_jsonl, write_jsonl
 from common.device_config import load_device_config
 from common.modeling import load_peft
 from common.preflight import preflight
+from common.provenance import fingerprint_files, bind_run
 from common.runtime import set_seed
 
 
@@ -24,20 +26,21 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--device-config", required=True)
     ap.add_argument("--stage", choices=["prepare", "compiler", "sft", "cipt", "eval", "all"], default="all")
-    ap.add_argument("--run-root", default="runs/cipt")
-    ap.add_argument("--data", default="data/processed/cipt")
+    ap.add_argument("--run-root", default="runs/cipt/bounded_edits_v2")
+    ap.add_argument("--data", default="data/processed/cipt/bounded_edits_v2")
     ap.add_argument("--steps", type=int, default=None)
     ap.add_argument("--n", type=int, default=None)
     ap.add_argument("--no-pair", action="store_true")
     ap.add_argument("--no-flip", action="store_true")
-    ap.add_argument("--no-inv", action="store_true")
-    ap.add_argument("--constraints", choices=["gold", "predicted"], default="gold")
+    ap.add_argument("--no-inv", action="store_true", help="兼容旧命令；canonical-only 始终省略 invariance")
+    ap.add_argument("--constraints", choices=["gold", "predicted"], default="predicted")
+    ap.add_argument("--eval-candidates", type=int, default=1, help="生成评测的确定性 beam 候选数，默认 greedy=1")
     ap.add_argument("--strict", action="store_true",
-                    help="评测 predicted 约束时不回退 gold：compiler 未预测出的样本计入 n_fallback 而非冒充 gold 结果")
+                    help="兼容旧命令；predicted 现在始终不回退 gold")
     ap.add_argument("--beta", type=float, default=None, help="Eq.5 的 β（缺省 DEFAULTS=1.0；λ 敏感性实验用）")
     ap.add_argument("--mu", type=float, default=None, help="Eq.6 的 µ（缺省 1.0）")
     ap.add_argument("--lam-flip", type=float, default=None, help="Eq.7 的 λ_f（缺省 1.0）")
-    ap.add_argument("--lam-inv", type=float, default=None, help="Eq.7 的 λ_i（缺省 1.0）")
+    ap.add_argument("--lam-inv", type=float, default=None, help="canonical-only 接口固定 λ_i=0；仅接受 0")
     ap.add_argument("--label", default="cipt")
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
@@ -55,6 +58,11 @@ def main():
         write_jsonl(f"{a.data}/stats.json", [out["stats"]])
         print(json.dumps(out["stats"], ensure_ascii=False))
     records = read_jsonl(f"{a.data}/pairs.jsonl") if Path(f"{a.data}/pairs.jsonl").exists() else []
+    if not records or any(r.get("protocol") != "bounded_edits_v2" for r in records):
+        raise SystemExit("需要 bounded_edits_v2 数据；先用新的 --data 目录执行 --stage prepare")
+    if a.stage != "prepare":
+        bind_run(run_root, {"protocol": "bounded_edits_v2", "config": cfg.raw,
+                            "data": fingerprint_files([Path(a.data) / "pairs.jsonl"]), "seed": a.seed})
     split = max(1, len(records) // 5)
     train, held = records[split:], records[:split]
     if a.stage in ("compiler", "all"):
@@ -66,7 +74,9 @@ def main():
     if a.stage in ("cipt", "eval", "all"):
         preflight(cfg, "cipt_train")
         preds_cache = run_root / "preds.json"
-        if a.stage == "eval" and preds_cache.exists():
+        cache_id = fingerprint_files([Path(a.data) / "pairs.jsonl", *sorted((run_root / "compiler" / "adapter").glob("*"))])
+        cache_meta = run_root / "preds.identity.json"
+        if a.stage == "eval" and preds_cache.exists() and cache_meta.exists() and json.loads(cache_meta.read_text()) == cache_id:
             preds = json.loads(preds_cache.read_text(encoding="utf-8"))  # 复用 cipt 阶段缓存的 compiler 预测
         else:
             model, tok = load_peft(cfg, "cipt.compiler", run_root / "compiler" / "adapter", trainable=False)
@@ -75,6 +85,7 @@ def main():
             del model
             preds_cache.parent.mkdir(parents=True, exist_ok=True)
             preds_cache.write_text(json.dumps(preds, ensure_ascii=False), encoding="utf-8")
+            cache_meta.write_text(json.dumps(cache_id), encoding="utf-8")
         for r in records:
             r["pred"] = preds.get(r["id"], {})
         # compiler 指标只在 held-out 上算（train 上的预测仅用于 retained_pairs 过滤）
@@ -85,6 +96,11 @@ def main():
         write_jsonl(f"{a.data}/retention.json", [drop_stats])
         print("retention:", json.dumps(drop_stats))
         if a.stage in ("cipt", "all"):
+            bind_run(run_root / a.label, {"constraints": a.constraints, "no_pair": a.no_pair, "no_flip": a.no_flip,
+                                         "beta": a.beta, "mu": a.mu, "lam_flip": a.lam_flip,
+                                         "compiler": cache_id if a.constraints == "predicted" else None,
+                                         "sft": fingerprint_files(sorted((run_root / "planner_sft" / "adapter").glob("*"))),
+                                         "planner_input": "canonical_only", "invariance": False})
             print(json.dumps(run_cipt(cfg, records=kept, sft_dir=str(run_root / "planner_sft"), run_dir=str(run_root / a.label),
                                       steps=a.steps, use_pair=not a.no_pair, use_flip=not a.no_flip, use_inv=not a.no_inv,
                                       constraints=a.constraints, label=a.label, beta=a.beta, mu=a.mu,
@@ -103,6 +119,9 @@ def main():
                 rec = {"arm": name, "constraints": c, "strict": a.strict, **m}
                 (eval_dir / f"{name}_{c}.json").write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
                 print(json.dumps({k: v for k, v in rec.items() if k != "rows"}, ensure_ascii=False))
+                generated = evaluate_generated(cfg, model, tok, held, constraints=c, candidates=a.eval_candidates)
+                (eval_dir / f"{name}_{c}_generated.json").write_text(json.dumps(generated, ensure_ascii=False, indent=1), encoding="utf-8")
+                print(json.dumps({"arm": name, **{k: v for k, v in generated.items() if k != "rows"}}, ensure_ascii=False))
             del model
     return 0
 

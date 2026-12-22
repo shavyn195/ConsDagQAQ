@@ -65,6 +65,10 @@ def run_sft(cfg, *, data_path: str, run_dir: str, steps: int | None = None, epoc
             losses.append(loss.item() * accum)
         if not losses:
             raise RuntimeError(f"本步没有任何可用样本（检查 max_len={tcfg['max_len']} 是否小于 prompt+target 长度）")
+        if len(losses) != accum:
+            for p in trainable_parameters(model):
+                if p.grad is not None:
+                    p.grad.mul_(accum / len(losses))
         gn = finish_step(opt, sch)
         step += 1
         log.log(step, loss=sum(losses) / max(1, len(losses)), grad_norm=gn, lr=sch.get_last_lr()[0], time=round(time.time() - t0, 1))
@@ -82,7 +86,7 @@ def _logps(model, batch) -> torch.Tensor:
 def run_dpo(cfg, *, data_path: str, sft_dir: str, run_dir: str, steps: int | None = None, epochs: int | None = None,
             lr: float | None = None, use_margin: bool = True, use_soft: bool = True, label: str = "cm_dpo",
             log: RunLogger | None = None, delta_field: str = "delta_v", seed: int = 0,
-            severity_mode: str = "raw") -> dict:
+            severity_mode: str = "normalized") -> dict:
     """Stage 2：CM-DPO（消融：use_margin=False / use_soft=False → 标准 DPO）。"""
     tcfg = cfg.get("train.cmd_dpo")
     device = cfg.resolve_device()

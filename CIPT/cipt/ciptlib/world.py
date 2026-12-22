@@ -7,6 +7,7 @@ F_w(G, g) ∈ {0,1}：按序执行，每一步的前置条件（所需数据类�
 from __future__ import annotations
 
 import random
+import math
 from dataclasses import dataclass, asdict
 
 # 阶段 → (产出类型, 消耗类型)；每个阶段有两个可替换的变体（成本/时长/数据级别/所需角色不同）
@@ -17,6 +18,8 @@ GOAL = "report_ready"
 ROLE_ORDER = {"analyst": 0, "manager": 1}
 LEVEL_ORDER = {"public": 0, "internal": 1, "confidential": 2}
 CONSTRAINT_TYPES = ("budget", "deadline", "forbid", "must_use", "ordering", "data_policy", "role")
+CONSTRAINT_FIELDS = {"budget": ("value",), "deadline": ("value",), "forbid": ("tool",), "must_use": ("tool",),
+                     "ordering": ("first", "second"), "data_policy": ("level",), "role": ("value",)}
 # 可独立安装的交换阶段（无数据依赖）：clean 与 analyze 之外的 ingest 块固定；compose/delive 顺序固定。
 # 这里用 analyze 的两个子步骤制造可交换对：audit（可选）与 analyze 无依赖。
 
@@ -87,6 +90,22 @@ def constraint_ok(world: dict, workflow: list[str], c: dict) -> bool:
     raise ValueError(f"未知约束类型 {t}")
 
 
+def valid_constraint(c, world: dict | None = None) -> bool:
+    if not isinstance(c, dict) or not isinstance(c.get("type"), str) or c["type"] not in CONSTRAINT_FIELDS:
+        return False
+    t = c["type"]
+    if set(c) != {"type", *CONSTRAINT_FIELDS[t]}:
+        return False
+    if t in ("budget", "deadline"):
+        v = c["value"]
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v >= 0
+    if t in ("data_policy", "role"):
+        v = c["level" if t == "data_policy" else "value"]
+        return isinstance(v, str) and v in (LEVEL_ORDER if t == "data_policy" else ROLE_ORDER)
+    return all(isinstance(c[k], str) and bool(c[k]) and (world is None or c[k] in world["tools"])
+               for k in CONSTRAINT_FIELDS[t]) and (t != "ordering" or c["first"] != c["second"])
+
+
 def feasible(world: dict, workflow: list[str], constraints: list[dict]) -> bool:
     """G ∈ F_w(g,C) 当且仅当功能可行且满足全部约束。
     可信策略（world["policy"]，§2.1 mandatory system policies）始终参与检查：与请求约束合并判定，
@@ -98,7 +117,8 @@ def feasible(world: dict, workflow: list[str], constraints: list[dict]) -> bool:
             cs.append({"type": "data_policy", "level": v})
         elif k in ("budget", "deadline"):
             cs.append({"type": k, "value": v})
-    return execute(world, workflow) and all(constraint_ok(world, workflow, c) for c in cs)
+    return (all(valid_constraint(c, world) for c in cs) and execute(world, workflow)
+            and all(constraint_ok(world, workflow, c) for c in cs))
 
 
 def base_workflow(world: dict, tag: str = "a") -> list[str]:
@@ -129,6 +149,9 @@ def world_summary(world: dict) -> str:
     policy = world.get("policy")
     if policy:
         lines.append("Workspace policy: " + ", ".join(f"{k}={v}" for k, v in policy.items()))
+    if world.get("policy_options"):
+        lines.append("Workspace policy options (apply only when requested): " +
+                     ", ".join(f"{k}={v}" for k, v in world["policy_options"].items()))
     return "\n".join(lines)
 
 

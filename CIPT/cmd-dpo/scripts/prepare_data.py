@@ -19,7 +19,7 @@ def main():
     ap.add_argument("--device-config", required=True)
     ap.add_argument("--n", type=int, default=None, help="实例数（默认取配置 demo.examples 或 15000）")
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--out", default="data/processed/cmdpo")
+    ap.add_argument("--out", default="data/processed/cmdpo/paper_alignment_v2")
     ap.add_argument("--world", default=None, help="JSON，覆盖世界规模参数（demo 用小世界）")
     a = ap.parse_args()
     set_seed(a.seed)

@@ -1,6 +1,6 @@
 # CIPT：约束编译器 + 干预偏好训练（实验代码库）
 
-复现两个 baseline（CM-DPO、CC-OPD），并在其上实现 CIPT（paired intervention DPO + flip margin + invariance loss）。本阶段只开发与 4060 最小 demo 验证；A800 正式实验按 [EXPERIMENT_PLAN.md](EXPERIMENT_PLAN.md) 执行。
+以 Qwen + LoRA 条件适配复现 CM-DPO、CC-OPD，并实现 CIPT 的 canonical-only 有界编辑版本（pair DPO + flip margin；按提案 §2.3 省略自动成立的 invariance）。当前实现、测试与尚未完成的论文范围以 [PAPER_ALIGNMENT_V2.md](docs/PAPER_ALIGNMENT_V2.md) 为准；正式实验按 [EXPERIMENT_PLAN.md](EXPERIMENT_PLAN.md) 执行。
 
 ## 目录结构
 

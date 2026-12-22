@@ -13,6 +13,7 @@ scope、审批状态、DAG 依赖语义尚未实现（deviation C10/C15）。
 from __future__ import annotations
 
 import random
+import json
 
 from .world import STAGES, execute, feasible, make_world, render_constraints, world_summary
 
@@ -78,7 +79,7 @@ def _stage_of(tool: str) -> tuple[str, str]:
     return tool, ""
 
 
-def _request(constraints: list[dict], *, explicit: bool, rng: random.Random) -> str:
+def _request(constraints: list[dict], *, explicit: bool, rng: random.Random, restricted_budget: bool = False) -> str:
     """显式请求逐条自然语言给出约束（含精确数值/工具）；隐式请求不出现数字与工具实例 id，
     改用目录属性（更便宜更慢 / 更贵更快、阶段名、可选步骤）与工作区 policy 指称，保证可从 (x,w) 恢复。"""
     if explicit:
@@ -128,7 +129,8 @@ def _request(constraints: list[dict], *, explicit: bool, rng: random.Random) -> 
                 f1, _ = _stage_of(c["second"])
                 parts.append(f"run the {f0} stage before the {f1} stage")
         elif t == "budget":
-            parts.append(rng.choice(["follow the workspace budget policy", "stay within the workspace budget policy"]))
+            parts.append("use the restricted budget listed in workspace policy options" if restricted_budget else
+                         rng.choice(["follow the workspace budget policy", "stay within the workspace budget policy"]))
         elif t == "deadline":
             parts.append(rng.choice(["follow the workspace deadline policy", "meet the workspace deadline policy"]))
         elif t == "data_policy":
@@ -139,7 +141,7 @@ def _request(constraints: list[dict], *, explicit: bool, rng: random.Random) -> 
 
 
 def build_pair(seed: int) -> dict | None:
-    """构造一个严格反转的配对样本：候选池在 C_0/C_1 下按 Eq.3 各取最优 → (a, b)。
+    """构造 strict feasibility 或 necessity 配对：C_0/C_1 下按 Eq.3 各取最优 → (a, b)。
     任何条件不成立返回 {"discard": 原因}（计入丢弃统计）。"""
     rng = random.Random(seed)
     world = make_world(seed)
@@ -164,7 +166,7 @@ def build_pair(seed: int) -> dict | None:
     else:  # budget_tighten：necessity 反转——C_0 宽松预算（no-op 最优），C_1 收紧到只有省钱单编辑可行
         costs = {n: world["tools"][n].cost for n in world["tools"]}
         base_cost = sum(costs[n] for n in base)
-        savings = [(base_cost - (costs[f"{st}_a"] - costs[f"{st}_b"]), st) for st in STAGES if fixed.get(st) == "b"]
+        savings = [(costs[f"{st}_b"] - costs[f"{st}_a"], st) for st in STAGES if fixed.get(st) == "b"]
         if not savings:  # fixed 全 a：baseline 已是最便宜链，收紧后无可行修复
             return {"discard": "no_tighten", "kind": kind}
         v, _ = max(savings)  # 单编辑（b→a）的最大省钱额
@@ -173,10 +175,11 @@ def build_pair(seed: int) -> dict | None:
         after = {"type": "budget", "value": tight}
         common = [c for c in _common_constraints(world, pool) if c["type"] != "budget"]
     # 提案 §2.1：任务世界 w 含可信 policy 规范；把共享约束写入 catalog，隐式请求才能从 (x,w) 恢复精确参数。
-    # budget_tighten 的干预本身是 budget 参数：policy 记宽松值（C_0 基线），收紧值无法从隐式请求恢复（登记 C15）
+    # budget_tighten 的 policy 记 C_0 基线；C_1 引用具名 restricted_budget 选项，只有请求该选项时才启用。
     world["policy"] = {c["type"]: (c["value"] if "value" in c else c["level"])
                        for c in (common + ([before] if kind == "budget_tighten" else []))
                        if c["type"] in ("budget", "deadline", "data_policy")}
+    world["policy_options"] = {"restricted_budget": after["value"]} if kind == "budget_tighten" else {}
     c_0, c_1 = common + [before], common + [after]
     # ---- Eq.3 排序：两组约束下各自的最优候选 ----
     ra, rb = _rank(pool, world, c_0), _rank(pool, world, c_1)
@@ -195,15 +198,16 @@ def build_pair(seed: int) -> dict | None:
     # necessity 标签（proposal §2.2）：C_1 最优修复 b 在 C_0（无干预约束）下也可行 → 引入约束只是使其成为必要；
     # strict feasibility 型（forbid/must_use/ordering）的 b 在 C_0 下不可行，两池由此区分（§2.3 分池加权的前提）
     necessity = feasible(world, b, c_0)
-    return {"id": f"cipt_{seed}", "seed": seed, "kind": kind,
+    return {"id": f"cipt_{seed}", "protocol": "bounded_edits_v2", "seed": seed, "kind": kind,
             "reversal": "necessity" if kind == "budget_tighten" else "strict_feasibility",
             "necessity": bool(necessity), "functional_drops": func_drops,
             "world": {"tools": {k: v.__dict__ for k, v in world["tools"].items()}, "goal": world["goal"],
-                      "policy": world["policy"]},
+                      "policy": world["policy"], "policy_options": world["policy_options"]},
             "a": a, "b": b, "baseline": base, "d_a": d_a, "d_b": d_b, "c_0": c_0, "c_1": c_1,
             "intervention": {"index": len(c_0) - 1, "before": before, "after": after},
             "request_0_explicit": _request(c_0, explicit=True, rng=rng), "request_1_explicit": _request(c_1, explicit=True, rng=rng),
-            "request_0_implicit": _request(c_0, explicit=False, rng=rng), "request_1_implicit": _request(c_1, explicit=False, rng=rng)}
+            "request_0_implicit": _request(c_0, explicit=False, rng=rng),
+            "request_1_implicit": _request(c_1, explicit=False, rng=rng, restricted_budget=kind == "budget_tighten")}
 
 
 def synthesize(n: int, seed: int = 0) -> dict:
@@ -225,15 +229,24 @@ def synthesize(n: int, seed: int = 0) -> dict:
 def load_world(rec: dict) -> dict:
     from .world import Tool
     return {"tools": {k: Tool(**v) for k, v in rec["world"]["tools"].items()}, "initial": {}, "goal": rec["world"]["goal"],
-            "policy": rec["world"].get("policy")}
+            "policy": rec["world"].get("policy"), "policy_options": rec["world"].get("policy_options", {})}
 
 
 def planner_context(rec: dict, which: str, request: str, constraints: list[dict] | None = None) -> str:
-    """z = (x, w, C)：请求 + 世界摘要 + compiler 约束（不含候选答案，避免把生成任务退化成二选一）。"""
+    """Canonical-only z=(g,w,G0,C): raw wording is compiler-only, preventing an oracle bypass.
+
+    Proposal §2.3 permits omitting invariance for this interface. which/request remain
+    compatibility arguments; neither may reveal gold constraints in predicted mode.
+    """
+    from .edits import baseline_nodes
     cs = constraints if constraints is not None else rec[f"c_{which}"]
-    return (f"=== TOOL CATALOG ===\n{world_summary(load_world(rec))}\n=== USER REQUEST ===\n{request}\n"
+    return (f"=== TOOL CATALOG ===\n{world_summary(load_world(rec))}\n=== GOAL ===\n{rec['world']['goal']}\n"
+            f"=== BASELINE G0 ===\n{json.dumps(baseline_nodes(rec['baseline']), sort_keys=True)}\n"
             f"=== COMPILED CONSTRAINTS ===\n{render_constraints(cs)}\n"
-            "Output an edit script as a JSON list of tool names that satisfies all constraints.")
+            'Output only a JSON edit list (at most one edit). No change: []. '
+            'Replace: [{"op":"replace","node":"n0","tool":"ingest_b"}]. '
+            'Insert optional audit: [{"op":"insert","node":"audit","tool":"audit","before":"n2"}]. '
+            'Use G0 node IDs. Preserve stage types, functional preconditions and all constraints.')
 
 
 def compiler_context(rec: dict, request: str) -> str:

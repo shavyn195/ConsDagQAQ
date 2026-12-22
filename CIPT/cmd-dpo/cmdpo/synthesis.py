@@ -266,10 +266,11 @@ def make_pair(inst: dict, rng: random.Random, kinds=EDIT_KINDS) -> dict | None:
     if not vw.feasible or vl.feasible:
         return None
     vl_norm = verify_travel(y_l, profile, kb, severity_mode="normalized", active=active)
+    y_w, y_l = consistent_metadata(inst["gold"], kb), consistent_metadata(y_l, kb)
     return {
         "id": f"pair_{inst['seed']}_{kind}", "edit_kind": kind, "seed": inst["seed"],
         "system_prompt": inst["system_prompt"], "query": inst["query"],
-        "chosen": {"text": inst["gold"].render(), "soft": soft_score(inst["gold"], inst["prefs"], kb), "verdict": vw.to_json()},
+        "chosen": {"text": y_w.render(), "soft": soft_score(y_w, inst["prefs"], kb), "verdict": vw.to_json()},
         "rejected": {"text": y_l.render(), "soft": soft_score(y_l, inst["prefs"], kb), "verdict": vl.to_json()},
         "delta_v": float(vl.delta_v),          # 正文尺度（默认；权重 1/|C_hard|，随 active 变化）
         "delta_v_norm": float(vl_norm.delta_v),  # 附录 12.3 归一化尺度（δ∈[0,1]）
@@ -280,17 +281,29 @@ def make_pair(inst: dict, rng: random.Random, kinds=EDIT_KINDS) -> dict | None:
 def rationale(inst: dict) -> str:
     """SFT 阶段附带的 reasoning trace（论文用教师生成；这里用程序化模板，见 deviation_log）。"""
     p, v, prefs = inst["profile"], inst["verdict"], inst["prefs"]
+    plan = consistent_metadata(inst["gold"], inst["kb"])
     hits = sum(1 for it in inst["gold"].items if set(inst["kb"][TYPE_TABLE[it.type]][it.db_lookup_key].get("attrs", [])) & set(prefs))
     return (f"<think>Hard constraints: budget ${p['budget']:g}, at least {p['eta']} distinct places, "
             f"transit gaps must cover travel time. This plan costs ${v.true_cost:.2f}, which is under the budget; "
-            f"it visits {len(inst['gold'].destinations_visited)} places ({', '.join(inst['gold'].destinations_visited)}); "
+            f"it visits {len(plan.destinations_visited)} places ({', '.join(plan.destinations_visited)}); "
             f"every inter-city gap covers the travel duration. Soft preference {', '.join(prefs) if prefs else 'none'}: "
             f"{hits} items match.</think>")
 
 
+def consistent_metadata(plan: Plan, kb: dict) -> Plan:
+    """Recompute both labels' redundant metadata; day trips count as visited cities too."""
+    from .verifier import item_location
+    out = copy.deepcopy(plan)
+    out.total_stated_cost = round(sum(it.stated_price for it in out.items), 2)
+    out.destinations_visited = list(dict.fromkeys(item_location(it, kb) for it in out.items
+                                                if item_location(it, kb) != kb.get("home")))
+    return out
+
+
 def sft_record(inst: dict) -> dict:
+    target = consistent_metadata(inst["gold"], inst["kb"]).render()
     return {"id": f"sft_{inst['seed']}", "system_prompt": inst["system_prompt"], "query": inst["query"],
-            "target_with_trace": rationale(inst) + "\n" + inst["gold"].render(), "target": inst["gold"].render(),
+            "target_with_trace": rationale(inst) + "\n" + target, "target": target,
             "profile": inst["profile"], "prefs": inst["prefs"]}
 
 

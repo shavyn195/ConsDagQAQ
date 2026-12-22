@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import math
 import random
 import time
 from pathlib import Path
@@ -41,7 +42,9 @@ def run_compiler(cfg, *, records, run_dir: str, steps: int | None = None, log: R
     enable_gradient_checkpointing(model)
     tcfg = cfg.get("train.cipt")
     examples = compiler_examples(records)
-    total = steps or int(cfg.get("demo.steps", default=0)) or 3 * len(examples) // (tcfg["per_device_batch"] * tcfg["grad_accum"]) + 1
+    if not examples:
+        raise ValueError("No compiler training examples")
+    total = steps or int(cfg.get("demo.steps", default=0)) or 3 * math.ceil(len(examples) / (tcfg["per_device_batch"] * tcfg["grad_accum"]))
     lr = 2e-5 * cfg.lr_scale("cipt")
     opt = make_optimizer(trainable_parameters(model), lr)
     sch = warmup_constant(opt, int(0.03 * total), total)
@@ -106,34 +109,20 @@ def predict(cfg, model, tok, records: list[dict]) -> dict:
         gen = model.generate(**enc, max_new_tokens=int(cfg.get("inference.compiler_max_new_tokens", default=256)), do_sample=False,
                             pad_token_id=tok.pad_token_id, eos_token_id=tok.eos_token_id)
         outs.extend(tok.batch_decode(gen[:, enc["input_ids"].shape[1]:], skip_special_tokens=True))
+    from .pairs import load_world
+    worlds = {r["id"]: load_world(r) for r in records}
     preds = {}
     for (pid, c, form), text in zip(keys, outs):
-        preds.setdefault(pid, {})[f"{c}_{form}"] = parse_constraints(text)
+        preds.setdefault(pid, {})[f"{c}_{form}"] = parse_constraints(text, worlds[pid])
     return preds
 
 
-_CONSTRAINT_FIELDS = {"budget": ("value",), "deadline": ("value",), "forbid": ("tool",), "must_use": ("tool",),
-                      "ordering": ("first", "second"), "data_policy": ("level",), "role": ("value",)}
+def _valid_constraint(c, world=None) -> bool:
+    from .world import valid_constraint
+    return valid_constraint(c, world)
 
 
-def _valid_constraint(c) -> bool:
-    """必填字段 / 数值类型 / 枚举值校验：缺参数的 {"type":"budget"} 不得通过（否则可行性与 LOO 判定漏检）。"""
-    from .world import LEVEL_ORDER, ROLE_ORDER
-    if not isinstance(c, dict) or c.get("type") not in _CONSTRAINT_FIELDS:
-        return False
-    t = c["type"]
-    if any(k not in c for k in _CONSTRAINT_FIELDS[t]):
-        return False
-    if t in ("budget", "deadline"):
-        return isinstance(c["value"], (int, float)) and not isinstance(c["value"], bool) and c["value"] >= 0
-    if t == "data_policy":
-        return c["level"] in LEVEL_ORDER
-    if t == "role":
-        return c["value"] in ROLE_ORDER
-    return all(isinstance(c[k], str) and c[k] for k in _CONSTRAINT_FIELDS[t])
-
-
-def parse_constraints(text: str) -> list:
+def parse_constraints(text: str, world: dict | None = None) -> list:
     body = split_trace(text)[1]
     s, e = body.find("["), body.rfind("]")
     if s == -1 or e == -1:
@@ -142,7 +131,7 @@ def parse_constraints(text: str) -> list:
         obj = json.loads(body[s:e + 1])
     except json.JSONDecodeError:
         return []
-    return [c for c in obj if _valid_constraint(c)] if isinstance(obj, list) else []
+    return obj if isinstance(obj, list) and all(_valid_constraint(c, world) for c in obj) else []
 
 
 def compiler_metrics(records: list[dict], preds: dict) -> dict:
@@ -164,28 +153,43 @@ def compiler_metrics(records: list[dict], preds: dict) -> dict:
 
 
 def retained_pairs(records: list[dict], preds: dict) -> tuple[list[dict], dict]:
-    """§2.2：仅在干预约束及其参数被正确表示、且预测约束下 Eq.4 四个反转条件仍由执行器复验成立时保留。
-    非干预的干扰约束预测错了不单独作为门槛，但若它使 a/b 的可行性关系翻转，则说明预测输入与标签矛盾，丢弃。"""
-    from .pairs import load_world
+    """Certify both forms, the single intervention and Eq.3/Eq.4 (strict or necessity).
+
+    Shared constraints may differ from gold, but must stay fixed across the intervention.
+    Empty or malformed predictions never substitute explicit predictions or gold.
+    """
+    from .pairs import load_world, _candidate_pool, _rank
     from .world import feasible
     keep, stats = [], {"total": len(records), "compiler_mismatch": 0, "reversal_broken": 0}
     for r in records:
-        p = preds.get(r["id"], {})
-        iv = r.get("intervention", {})
-        c0, c1 = p.get("c_0_explicit") or [], p.get("c_1_explicit") or []
-        ok0 = iv.get("before") in c0
-        ok1 = iv.get("after") in c1
-        # 隐式预测非空时同样必须表示干预约束（proposal §2.1：xE/xI 共享 canonical 谓词），
-        # 否则训练中的隐式输入与标签矛盾——此前只查显式，隐式全错也能通过
-        i0, i1 = p.get("c_0_implicit"), p.get("c_1_implicit")
-        impl_ok0 = not i0 or iv.get("before") in i0
-        impl_ok1 = not i1 or iv.get("after") in i1
-        if not (ok0 and ok1 and impl_ok0 and impl_ok1):
+        p, iv, w = preds.get(r["id"], {}), r["intervention"], load_world(r)
+        forms = [(p.get(f"c_0_{form}"), p.get(f"c_1_{form}")) for form in ("explicit", "implicit")]
+
+        def represented(c0, c1):
+            if not (isinstance(c0, list) and c0 and isinstance(c1, list) and c1):
+                return False
+            if not all(_valid_constraint(c, w) for c in c0 + c1):
+                return False
+            if iv["before"] not in c0 or iv["after"] not in c1:
+                return False
+            common0 = {json.dumps(c, sort_keys=True) for c in c0 if c != iv["before"]}
+            common1 = {json.dumps(c, sort_keys=True) for c in c1 if c != iv["after"]}
+            return common0 == common1
+
+        if not all(represented(c0, c1) for c0, c1 in forms):
             stats["compiler_mismatch"] += 1
             continue
-        w = load_world(r)
-        if not (feasible(w, r["a"], c0) and not feasible(w, r["b"], c0)
-                and feasible(w, r["b"], c1) and not feasible(w, r["a"], c1)):
+        pool, _ = _candidate_pool(w, {n.rsplit("_", 1)[0]: n.rsplit("_", 1)[1] for n in r["baseline"]})
+
+        def reversal(c0, c1):
+            expected = r.get("reversal") == "necessity"
+            return (feasible(w, r["a"], c0) and feasible(w, r["b"], c0) == expected
+                    and feasible(w, r["b"], c1) and not feasible(w, r["a"], c1)
+                    and (not expected or r["d_a"] < r["d_b"])
+                    and _rank(pool, w, c0) == (r["a"], r["d_a"])
+                    and _rank(pool, w, c1) == (r["b"], r["d_b"]))
+
+        if not all(reversal(c0, c1) for c0, c1 in forms):
             stats["reversal_broken"] += 1
             continue
         keep.append(r)

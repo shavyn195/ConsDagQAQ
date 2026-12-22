@@ -139,20 +139,22 @@ def test_compiler_parsing_metrics_and_retention():
     assert parse_constraints('[{"type": "hack"}]') == []
     rec = _pair(7, 11, 13, 17, 19)
     recs = [rec]
-    good = {rec["id"]: {"c_0_explicit": rec["c_0"], "c_1_explicit": rec["c_1"], "c_0_implicit": [], "c_1_implicit": []}}
+    good = {rec["id"]: {"c_0_explicit": rec["c_0"], "c_1_explicit": rec["c_1"], "c_0_implicit": rec["c_0"], "c_1_implicit": rec["c_1"]}}
     m = compiler_metrics(recs, good)
-    assert m["exact_match"]["explicit"] == [2, 2] and m["exact_match"]["implicit"] == [0, 2]
+    assert m["exact_match"]["explicit"] == [2, 2] and m["exact_match"]["implicit"] == [2, 2]
     keep, stats = retained_pairs(recs, good)
     assert len(keep) == 1 and stats["discard_rate"] == 0.0
     bad = {rec["id"]: {"c_0_explicit": [], "c_1_explicit": rec["c_1"], "c_0_implicit": [], "c_1_implicit": []}}
     keep, stats = retained_pairs(recs, bad)
     assert len(keep) == 0 and stats["compiler_mismatch"] == 1 and stats["discard_rate"] == 1.0
-    # §2.2 门槛只看干预约束：非干预的干扰约束预测错了，但干预约束（before/after）正确 → 保留
+    # Non-intervention predicates must stay fixed across the intervention.
     iv = rec["intervention"]
-    near = {rec["id"]: {"c_0_explicit": [{"type": "budget", "value": 999}] + [iv["before"]],
-                        "c_1_explicit": rec["c_1"], "c_0_implicit": [], "c_1_implicit": []}}
+    near = {rec["id"]: {f"c_{k}_{f}": [{"type": "budget", "value": 999}, iv["before" if k == "0" else "after"]]
+                         for k in ("0", "1") for f in ("explicit", "implicit")}}
     keep, stats = retained_pairs(recs, near)
     assert len(keep) == 1 and stats["compiler_mismatch"] == 0
+    missing_implicit = {rec["id"]: {"c_0_explicit": rec["c_0"], "c_1_explicit": rec["c_1"]}}
+    assert not retained_pairs(recs, missing_implicit)[0]
     # 隐式预测非空但不含干预约束 → 拒绝（此前只查显式，隐式全错也保留）
     badimpl = {rec["id"]: {"c_0_explicit": rec["c_0"], "c_1_explicit": rec["c_1"],
                            "c_0_implicit": [{"type": "forbid", "tool": "compose_b"}], "c_1_implicit": rec["c_1"]}}
@@ -222,7 +224,7 @@ def test_implicit_request_recoverable_from_world():
     for r in out["pairs"]:
         w = pairs.load_world(r)
         ws = pairs.world_summary(w)
-        assert "Workspace policy: budget=" in ws and "deadline=" in ws and "data_policy=" in ws
+        assert "Workspace policy:" in ws and "budget=" in ws and "deadline=" in ws and "data_policy=" in ws
         for key in ("request_0_implicit", "request_1_implicit"):
             txt = r[key]
             assert not re.search(r"\d", txt), txt
@@ -230,7 +232,7 @@ def test_implicit_request_recoverable_from_world():
                 assert tool not in txt, (tool, txt)
         pol = r["world"]["policy"]
         assert set(pol) >= {"deadline", "data_policy"}
-        if "budget" in pol:  # budget_tighten 记宽松基线值（收紧值隐式不可恢复，deviation C15）
+        if "budget" in pol:  # budget_tighten 的 restricted 值通过 policy_options 另行恢复
             budgets = [c["value"] for c in r["c_0"] if c["type"] == "budget"]
             assert pol["budget"] in budgets
 
@@ -239,7 +241,7 @@ def test_retained_rejects_broken_reversal():
     rec = _pair(7, 11, 13, 17, 19)
     iv = rec["intervention"]
     # 干预约束都在预测列表里，但预算预测为 0 使 a 也不可行 → Eq.4 反转不成立，必须丢弃
-    bad = {rec["id"]: {"c_0_explicit": [{"type": "budget", "value": 0}, iv["before"]],
-                       "c_1_explicit": rec["c_1"], "c_0_implicit": [], "c_1_implicit": []}}
+    bad = {rec["id"]: {f"c_{k}_{f}": [{"type": "budget", "value": 0}, iv["before" if k == "0" else "after"]]
+                       for k in ("0", "1") for f in ("explicit", "implicit")}}
     keep, stats = retained_pairs([rec], bad)
     assert not keep and stats["reversal_broken"] == 1 and stats["compiler_mismatch"] == 0

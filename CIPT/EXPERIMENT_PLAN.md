@@ -1,5 +1,7 @@
 # 实验计划（CIPT/EXPERIMENT_PLAN.md）
 
+> 2026-12-22 更新：执行口径以 [paper_alignment_v2](docs/PAPER_ALIGNMENT_V2.md) 为准。新编排隔离设备/模式/seed，CIPT 默认 predicted，生成评测与候选偏好分开报告；canonical-only 版本省略 invariance/noinv。下文中的旧路径及 evidence-conditioned 完整方法是历史计划或未来工作，不表示当前已完成。同任务移植与等预算机制对照仍是 CIPT 主比较的前置条件。
+
 > 目标硬件：A800-80GB 单卡（¥5.59/时）。本阶段只开发代码，下表 GPU 时长为**估算**，租卡后先跑 `--stage smoke`（≤30 分钟）用实测速度修正。
 > 更新：2026-12-21。
 

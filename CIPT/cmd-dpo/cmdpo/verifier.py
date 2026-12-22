@@ -57,13 +57,16 @@ def _check_item(item, kb: dict, reasons: list) -> bool:
 
 
 def verify_travel(plan: Plan, profile: dict, kb: dict, *, severity_mode: str = "raw",
-                  active: tuple | None = None) -> Verdict:
+                  active: tuple | None = None, validation: str = "paper") -> Verdict:
     """返回对 plan 的硬约束判决与严重度。
 
     severity_mode: "raw"        ΔV = Σ_j w_j · raw_j（正文 §5.1 的尺度，λ=0.01 作用在 USD/分钟量级）
                    "normalized" ΔV = Σ_j w_j · min(1, raw_j/τ_j)（附录 12.3 的字面定义）
     active: 参与判决的硬约束集合，默认 cost/time/pace（profile 可关闭某项以改变 |C_hard|）。
+    validation: paper 保持 App.12.2 检查范围；robustness 另查日期、非酒店时间和返程，属于增强口径。
     """
+    if validation not in ("paper", "robustness"):
+        raise ValueError(f"unknown validation profile: {validation}")
     active = tuple(active) if active else CONSTRAINTS
     reasons: list = []
     unknown = 0
@@ -109,18 +112,18 @@ def verify_travel(plan: Plan, profile: dict, kb: dict, *, severity_mode: str = "
     # ---- 任务完整性与逃逸防护（审计修复：日期超限 / 删时间 / 无返程此前会被误放行）----
     days = profile.get("days")
     dates_ok = days is None or all(1 <= it.day <= int(days) for it in plan.items)
-    if not dates_ok:
+    if validation == "robustness" and not dates_ok:
         reasons.append(f"day out of travel window (1..{days})")
     has_return = any(it.type == "flight" and it.db_lookup_key in kb.get("flights", {})
                      and kb["flights"][it.db_lookup_key].get("to") == kb.get("home") for it in plan.items)
-    if not has_return:
+    if validation == "robustness" and not has_return:
         reasons.append("no return flight to home")
     # flight/activity/restaurant 参与时间检查，缺时间视为时间约束失败（hotel 的时间为可选字段）
     missing_times = [it for it in plan.items if it.type != "hotel" and (it.start_time is None or it.end_time is None)]
-    if missing_times:
+    if validation == "robustness" and missing_times:
         reasons.append(f"{len(missing_times)} timed items missing start/end")
     hard = {"cost": cost_severity == 0 and unknown == 0,
-            "time": time_severity == 0 and dates_ok and has_return and not missing_times,
+            "time": time_severity == 0 and (validation == "paper" or (dates_ok and has_return and not missing_times)),
             "pace": pace_deficit == 0}
     delta = {k: min(1.0, raw[k] / TAU[k]) for k in CONSTRAINTS}
     weights = {k: (1.0 / len(active) if k in active else 0.0) for k in CONSTRAINTS}

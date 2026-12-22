@@ -5,7 +5,7 @@
       [--force] [--with-teacher] [--seed N]
 每个步骤在 runs/<stage>/seed<N>/<step>.done 记录 code_hash 与 cmd_hash（命令含设备配置、run-root 与 seed）；
 代码、设备或参数任一变化后该步骤会重新执行，避免 4060 的完成标记误跳过 A800 的运行。
-多 seed 隔离：训练输出在 runs/<line>/seed<N>/；数据划分固定以 seed=0 生成（避免多 seed 互相覆盖 data/processed）。
+训练/数据按协议、设备、demo/smoke/experiment 隔离；训练输出再按 seed 隔离，数据固定 seed=0。
 """
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ from common.preflight import code_hash  # noqa: E402
 
 ENV = {**os.environ, "PYTHONPATH": os.pathsep.join([str(ROOT), str(ROOT / "cmd-dpo"), str(ROOT / "cc-opd"), str(ROOT / "cipt")])}
 PY = sys.executable
+PROTOCOL = "paper_alignment_v2"
 DATA_SEED = 0  # 数据划分固定 seed 0；训练 seed 由 --seed 控制（多 seed 共用同一份数据切分）
 
 
@@ -31,9 +32,11 @@ def steps_for(stage: str, device: str, with_teacher: bool, seed: int) -> list[tu
     dev = f"hardware/{device}/device.yaml"
     smoke = ["--steps", "8"] if stage == "smoke" else []          # smoke：每步只跑 8 个 optimizer step
     seed_arg = ["--seed", str(seed)]
-    cmdpo_root = f"runs/cmdpo/seed{seed}"
-    ccopd_root = f"runs/ccopd/seed{seed}"
-    cipt_root = f"runs/cipt/seed{seed}"
+    mode = stage if stage in ("demo", "smoke") else "experiment"
+    suffix = f"{PROTOCOL}/{device}/{mode}"
+    cmdpo_root = f"runs/cmdpo/{suffix}/seed{seed}"
+    ccopd_root = f"runs/ccopd/{suffix}/seed{seed}"
+    cipt_root = f"runs/cipt/{suffix}/seed{seed}"
     cmdpo = [
         ("cmdpo_prepare", [PY, "cmd-dpo/scripts/prepare_data.py", "--device-config", dev, "--seed", str(DATA_SEED)]),
         ("cmdpo_sft", [PY, "cmd-dpo/scripts/run_cm_dpo.py", "--device-config", dev, "--stage", "sft",
@@ -84,17 +87,32 @@ def steps_for(stage: str, device: str, with_teacher: bool, seed: int) -> list[tu
         ("cipt_eval", [PY, "cipt/scripts/run_cipt.py", "--device-config", dev, "--stage", "eval",
                        "--run-root", cipt_root]),
     ]
+    # Canonical-only input makes wording invariance automatic (proposal §2.3).
     ablations = [(f"cipt_{label}", [PY, "cipt/scripts/run_cipt.py", "--device-config", dev, "--stage", "cipt", flag,
                                      "--label", f"cipt_{label}", "--run-root", cipt_root, *seed_arg, *smoke])
-                 for flag, label in (("--no-flip", "noflip"), ("--no-inv", "noinv"), ("--no-pair", "nopair"))]
+                 for flag, label in (("--no-flip", "noflip"), ("--no-pair", "nopair"))]
     ablation_evals = [(f"eval_cipt_{label}", [PY, "cipt/scripts/run_cipt.py", "--device-config", dev, "--stage", "eval",
                                               "--label", f"cipt_{label}", "--run-root", cipt_root])
-                      for label in ("noflip", "noinv", "nopair")]
+                      for label in ("noflip", "nopair")]
+    if with_teacher:
+        ccopd.append(("ccopd_eval_teacher", [PY, "cc-opd/scripts/run_cc_opd.py", "--device-config", dev, "--stage", "eval",
+                                            "--eval-adapter", f"{ccopd_root}/teacher", "--eval-label", "teacher",
+                                            "--eval-model-key", "cc_opd.teacher", "--run-root", ccopd_root]))
+    # Data and adapters cannot cross device/protocol/smoke boundaries. Data seed remains shared.
+    for line, commands in (("cmdpo", cmdpo), ("ccopd", ccopd), ("cipt", cipt + ablations + ablation_evals)):
+        data_dir = f"data/processed/{line}/{suffix}"
+        for name, cmd in commands:
+            cmd += ["--out" if name == "cmdpo_prepare" else "--data", data_dir]
+            if "--seed" not in cmd:
+                cmd += ["--seed", str(seed if "prepare" not in name else DATA_SEED)]
+            if line == "cipt":
+                cmd += ["--constraints", "predicted", "--no-inv"]
+    ccopd_evals = [(name, cmd) for name, cmd in ccopd if "--stage" in cmd and cmd[cmd.index("--stage") + 1] == "eval"]
     return {
         "demo": cmdpo[:4] + ccopd + cipt,             # 本机 demo：三条线端到端最小链路
         "smoke": cmdpo[:4] + ccopd + cipt,            # A800：≤30 分钟冒烟
         "cmdpo": cmdpo, "ccopd": ccopd, "cipt": cipt + ablations + ablation_evals,
-        "eval": [cmdpo[3], cmdpo[5], cipt[4], *ablation_evals],
+        "eval": [cmdpo[3], cmdpo[5], *ccopd_evals, cipt[4], *ablation_evals],
         "all": cmdpo + ccopd + cipt + ablations + ablation_evals,
     }[stage]
 

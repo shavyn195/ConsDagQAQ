@@ -38,9 +38,8 @@ def evaluate_ifeval(cfg, model, tok, rows: list[dict]) -> dict:
         truncated.extend(tok.eos_token_id not in ids for ids in gen_ids)
     n_prompt, n_pass, n_instr, n_instr_pass, unsupported = 0, 0, 0, 0, 0
     for r, text, trunc in zip(rows, out, truncated):
-        from cmdpo.schema import split_trace
         from .verifier import check_response
-        resp = split_trace(text)[1]  # 去掉 <think> 再验证（官方 eval 的 strip-thinking）
+        resp = text.rsplit("</think>", 1)[-1].strip()  # 与官方 strip-thinking 一致，含多个 closing tag 时取最后一个
         res = check_response(resp, r["ground_truth"], r["kind"])
         if res is None:
             unsupported += 1

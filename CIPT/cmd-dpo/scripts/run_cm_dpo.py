@@ -19,6 +19,7 @@ from common.device_config import load_device_config
 from common.logging_utils import RunLogger
 from common.modeling import load_causal_lm, load_peft
 from common.preflight import preflight
+from common.provenance import bind_run, fingerprint_files
 from common.runtime import set_seed
 
 
@@ -26,16 +27,16 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--device-config", required=True)
     ap.add_argument("--stage", choices=["sft", "dpo", "eval", "all"], default="all")
-    ap.add_argument("--data", default="data/processed/cmdpo")
-    ap.add_argument("--run-root", default="runs/cmdpo")
+    ap.add_argument("--data", default="data/processed/cmdpo/paper_alignment_v2")
+    ap.add_argument("--run-root", default="runs/cmdpo/paper_alignment_v2")
     ap.add_argument("--sft-dir", default=None)
     ap.add_argument("--dpo-dir", default=None)
     ap.add_argument("--steps", type=int, default=None, help="覆盖训练步数（demo 用）")
     ap.add_argument("--no-margin", action="store_true", help="消融：去掉 severity margin（退化为 DPO）")
     ap.add_argument("--no-soft", action="store_true", help="消融：去掉软约束项")
     ap.add_argument("--label", default="cm_dpo")
-    ap.add_argument("--severity-mode", choices=["raw", "normalized"], default="raw",
-                    help="ΔV 尺度：raw=正文尺度（A7 默认）；normalized=附录 12.3 归一化尺度（Table 11 对照）")
+    ap.add_argument("--severity-mode", choices=["raw", "normalized"], default="normalized",
+                    help="ΔV 尺度：normalized=Table 11 主配置（默认）；raw=原始尺度消融")
     ap.add_argument("--eval-adapter", default=None, help="仅评测：adapter 目录；'base' 表示不加载 adapter")
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
@@ -47,15 +48,22 @@ def main():
     dpo_dir = a.dpo_dir or f"{a.run_root}/{a.label}"
     if a.stage in ("sft", "all"):
         preflight(cfg, "cmdpo_sft")
+        bind_run(sft_dir, {"protocol": "paper_alignment_v2", "config": cfg.raw, "seed": a.seed,
+                           "data": fingerprint_files([Path(a.data) / "sft.jsonl"])})
         print(json.dumps(run_sft(cfg, data_path=f"{a.data}/sft.jsonl", run_dir=sft_dir, steps=steps,
                                 trace=bool(cfg.get("train.cmd_dpo_sft.trace", default=True)), seed=a.seed)))
     if a.stage in ("dpo", "all"):
         preflight(cfg, "cmdpo_dpo")
+        bind_run(dpo_dir, {"protocol": "paper_alignment_v2", "config": cfg.raw, "seed": a.seed,
+                           "data": fingerprint_files([Path(a.data) / "pairs.jsonl"]),
+                           "sft": fingerprint_files(sorted((Path(sft_dir) / "adapter").glob("*"))),
+                           "severity": a.severity_mode, "margin": not a.no_margin, "soft": not a.no_soft})
         print(json.dumps(run_dpo(cfg, data_path=f"{a.data}/pairs.jsonl", sft_dir=sft_dir, run_dir=dpo_dir, steps=steps,
                                 use_margin=not a.no_margin, use_soft=not a.no_soft, label=a.label, seed=a.seed,
                                 severity_mode=a.severity_mode)))
     if a.stage in ("eval", "all"):
         preflight(cfg, "cmdpo_eval")
+        Path(dpo_dir).mkdir(parents=True, exist_ok=True)
         evals = D.read_jsonl(f"{a.data}/eval.jsonl")
         arms = [("base", None), ("sft", sft_dir), (a.label, dpo_dir)]
         if a.eval_adapter:  # 只评一个 arm

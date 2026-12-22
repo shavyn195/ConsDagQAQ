@@ -150,13 +150,16 @@ def test_verifier_hand_made_cases():
     assert abs(soft_score(good, ["boutique"], kb) - 0.25) < 1e-9
     # 审计第 1 条反例：日期超窗 / 缺时间 / 无返程 —— 均不得误放行为可行
     day999 = plan([it("activity", 999, "AT_B_0", 10, "10:00", "11:00")])
-    v9 = verify_travel(day999, prof, kb)
+    assert verify_travel(day999, prof, kb).feasible  # App.12.2 does not check the upper date bound
+    v9 = verify_travel(day999, prof, kb, validation="robustness")
     assert not v9.feasible and any("day out of travel window" in r for r in v9.reasons)
     no_time = plan([it("activity", 1, "AT_B_0", 10), it("flight", 2, "FL_B_A", 100, "08:00", "10:30")])
-    vn = verify_travel(no_time, prof, kb)
+    assert verify_travel(no_time, prof, kb).feasible
+    vn = verify_travel(no_time, prof, kb, validation="robustness")
     assert not vn.feasible and not vn.hard["time"] and vn.reasons
     no_return = plan([it("activity", 1, "AT_B_0", 10, "10:00", "11:00")])
-    vr = verify_travel(no_return, prof, kb)
+    assert verify_travel(no_return, prof, kb).feasible
+    vr = verify_travel(no_return, prof, kb, validation="robustness")
     assert not vr.feasible and not vr.hard["time"]
 
 
@@ -222,3 +225,10 @@ def test_negative_pairs_have_consistent_stated_total():
             if y is None:
                 continue
             assert abs(y.total_stated_cost - sum(i.stated_price for i in y.items)) < 1e-6
+        pair = synthesis.make_pair(inst, rng)
+        if pair:
+            from cmdpo.verifier import item_location
+            for label in ("chosen", "rejected"):
+                plan, _ = parse_plan(pair[label]["text"])
+                actual = {item_location(it, inst["kb"]) for it in plan.items} - {inst["kb"]["home"]}
+                assert set(plan.destinations_visited) == actual
