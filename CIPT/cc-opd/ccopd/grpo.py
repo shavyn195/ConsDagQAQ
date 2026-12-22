@@ -15,7 +15,7 @@ import torch
 from common.logging_utils import RunLogger
 from common.modeling import enable_gradient_checkpointing, load_causal_lm, trainable_parameters
 from common.training import finish_step, load_checkpoint, make_optimizer, save_checkpoint, warmup_constant
-from .hir import read_jsonl
+from .hir import train_rows
 from .ppo import _student_logps, rollout
 from .reward import grpo_advantages, ppo_policy_loss
 from .verifier import verify_response
@@ -31,7 +31,7 @@ def run_grpo_teacher(cfg, *, data_path: str, run_dir: str, steps: int | None = N
     model, tok = load_causal_lm(cfg, "cc_opd.teacher", lora_train_key="cc_opd")
     model.to(device).train()
     enable_gradient_checkpointing(model)
-    rows = [r for r in read_jsonl(data_path) if r["kind"] == "ifeval_like"]  # 仅规则可验证行（deviation B3）
+    rows = [r for r in train_rows(data_path) if r["kind"] == "ifeval_like"]  # 仅规则可验证行（deviation B3），且排除 held-out
     total = steps or int(cfg.get("demo.steps", default=0)) or PAPER_TEACHER["max_steps"]
     lr = lr or PAPER_TEACHER["lr"]
     opt = make_optimizer(trainable_parameters(model), lr, weight_decay=0.0)  # Table 5 未列 weight decay → 0

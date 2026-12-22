@@ -6,14 +6,13 @@ import json
 
 import torch
 
-from .hir import read_jsonl
+from .hir import eval_rows
 from .verifier import verify_response
-
-HELDOUT = 32  # hir.jsonl 末尾 32 条 ifeval_like 行作为 held-out（训练时排除）
 
 
 def heldout_rows(data_path: str) -> list[dict]:
-    return [r for r in read_jsonl(data_path) if r["kind"] == "ifeval_like"][-HELDOUT:]
+    """评测行：读 prepare 物化的 eval.jsonl；文件缺失时按 eval_ids.json / 切分规则回退（见 hir.eval_rows）。"""
+    return eval_rows(data_path)
 
 
 @torch.no_grad()

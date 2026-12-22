@@ -118,3 +118,44 @@ def test_ifeval_verifier():
     assert verify_response("I walked through the forest.", gt, "ifeval_like") == 1.0
     assert verify_response("I walked home.", gt, "ifeval_like") == 0.0
     assert verify_response("x", {"checker": "llm"}, "llm_checker") is None
+
+
+def test_heldout_isolation():
+    """CC-OPD train/eval 隔离回归（2026-12-22 泄漏修复）。
+    此前训练侧 rows[:-32] 按位置截断，而 hir.jsonl 末 32 行全是 llm_checker，
+    评测集 32 条 ifeval_like 全在训练前缀内（32/32 泄漏）；grpo teacher 更是未做任何排除。"""
+    import json
+    import tempfile
+
+    from ccopd.evaluate import heldout_rows
+    from ccopd.hir import HELDOUT, load_hir, read_jsonl, train_rows, write_split
+
+    if not RAW.exists():
+        return
+    rows = load_hir(RAW)
+    assert len(rows) == 16968  # HIR-16K 全量（verify_data.sh 已按 sha256 固定）
+    with tempfile.TemporaryDirectory() as tmp:
+        hir_path = Path(tmp) / "hir.jsonl"
+        with open(hir_path, "w", encoding="utf-8") as f:
+            for r in rows:
+                f.write(json.dumps(r, ensure_ascii=False) + "\n")
+        # 1) 评测集恰好 HELDOUT 条，且全部 kind == "ifeval_like"
+        ev = heldout_rows(str(hir_path))
+        assert len(ev) == HELDOUT == 32
+        assert all(r["kind"] == "ifeval_like" for r in ev)
+        ev_ids = {r["id"] for r in ev}
+        # 2) 训练集 ∩ 评测集 = ∅：同时覆盖 ppo 路径（train_rows 全量）与 grpo 路径（其中 ifeval_like 子集）
+        tr = train_rows(str(hir_path))
+        assert not {r["id"] for r in tr} & ev_ids
+        grpo_tr = [r for r in tr if r["kind"] == "ifeval_like"]
+        assert not {r["id"] for r in grpo_tr} & ev_ids
+        # 3) 防回归：训练行数 = 16968 − 32；grpo 子集 = 6998 − 32
+        assert len(tr) == 16968 - HELDOUT
+        assert len(grpo_tr) == 6998 - HELDOUT
+        # 4) 物化（方案 A）：eval_ids.json 与 eval.jsonl 一致；物化切分与回退切分逐条一致
+        write_split(rows, Path(tmp))
+        mat_ev = read_jsonl(Path(tmp) / "eval.jsonl")
+        mat_ids = json.loads((Path(tmp) / "eval_ids.json").read_text(encoding="utf-8"))
+        assert [r["id"] for r in mat_ev] == mat_ids == [r["id"] for r in ev]
+        assert read_jsonl(Path(tmp) / "train.jsonl") == tr
+        assert train_rows(str(hir_path)) == tr and heldout_rows(str(hir_path)) == ev  # 物化后读文件，不再回退

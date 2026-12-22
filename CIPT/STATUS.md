@@ -1,3 +1,12 @@
+# CIPT 当前状态（2026-12-22，CC-OPD train/eval 隔离修复）
+
+- 第三轮复查确认三条线隔离状态：CM-DPO ✅ 无泄漏（实例级 1:4 分桶，构造上不可能重叠）；CIPT ✅ 无泄漏（互补切片）；CC-OPD ❌ 两处泄漏，本轮已修复。
+- **泄漏证据**：训练侧 `ppo.py` 用 `rows[:-32]` 按位置截断，评测侧按 kind 过滤取末 32 条 `ifeval_like`——两套口径不一致，且 hir.jsonl 末 32 行全是 `llm_checker`，因此评测集 32/32 全部落在训练前缀内；`grpo.py` teacher 训练用全部 `ifeval_like` 行、无任何 held-out 排除（`--with-teacher` 路径同罪）。
+- **修复（方案 A，prepare 物化切分）**：`hir.py` 成为单一事实来源（`HELDOUT`/`split_rows`/`write_split`/`train_rows`/`eval_rows`）；prepare 阶段物化 `train.jsonl`（16,936）/ `eval.jsonl`（32）/ `eval_ids.json`（32 个 id 固化，不受文件行序影响）；ppo/grpo/evaluate 一律读固化切分，物化文件缺失时回退按 id 过滤。新增回归测试 `test_heldout_isolation`（32 条全 ifeval_like、train∩eval=∅ 覆盖 ppo 与 grpo 路径、16968−32 防回归、eval_ids 与 eval.jsonl 一致），全套 42 项单测通过。
+- **修复前所有 CC-OPD 评测数字作废**（deviation B11），含 2026-12-22 上午的 eval_base（strict instr 18/186≈9.7%）与 eval_cc_opd（20/186≈10.8%）；修复后 demo 重测按用户指示暂缓（不跑 4060），下次 A800 前用 `run_stage --stage ccopd` 重测。
+- 过程风险（已登记，未改代码）：`run_stage --force` 只绕过 `.done` 标记，`load_checkpoint` 仍会从 `runs/` 旧 checkpoint 静默续训——旧 checkpoint 已达步数上限时训练被整体跳过、评测的仍是旧模型。本轮首次重跑中招（distill 11 秒即"完成"），已删除旧 run 目录解决；A800 阶段重跑任何 stage 前须先检查/清理 `runs/<line>/` 残留 checkpoint。
+- 服务器模型：`Qwen/Qwen3-4B-Instruct-2507` 已开始在数据盘下载（hf-mirror，无卡模式后台任务）；`Meta-Llama-3-8B-Instruct` 为 gated repo，需 HF token + Meta 授权后才能下载，待用户提供。
+
 # CIPT 当前状态（2026-12-22，第二轮审计修复：PPO 归一化 / Eq.3 候选排序 / GRPO Table 5 对齐）
 
 ## 2026-12-22 服务器后勤部署

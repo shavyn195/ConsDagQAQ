@@ -19,8 +19,7 @@ from common.logging_utils import RunLogger
 from common.runtime import autocast
 from common.modeling import enable_gradient_checkpointing, load_causal_lm, load_peft, no_cache, trainable_parameters
 from common.training import finish_step, load_checkpoint, make_optimizer, save_checkpoint, warmup_constant
-from .hir import build_cf_instruction, read_jsonl
-from .evaluate import HELDOUT
+from .hir import build_cf_instruction, train_rows
 from .reward import PAPER, cc_opd_reward, ppo_policy_loss
 
 
@@ -159,7 +158,7 @@ def run_cc_opd(cfg, *, data_path: str, teacher_adapter: str | None, run_dir: str
     student.to(device).train()
     enable_gradient_checkpointing(student)
     teacher.to(device).eval()
-    rows = read_jsonl(data_path)[:-HELDOUT]  # 末尾 held-out 行只用于评测
+    rows = train_rows(data_path)  # prepare 物化的 train.jsonl：held-out 32 条 ifeval_like 已按 id 排除
     total = steps or int(cfg.get("demo.steps", default=0)) or PAPER["verl_steps"]
     lr = (lr or PAPER["lr"]) * cfg.lr_scale("cc_opd")
     opt = make_optimizer(trainable_parameters(student), lr, weight_decay=PAPER["weight_decay"])

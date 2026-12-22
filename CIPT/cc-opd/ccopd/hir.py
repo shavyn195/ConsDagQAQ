@@ -79,3 +79,54 @@ def hir_stats(rows: list[dict]) -> dict:
     n = [len(r["criteria"]) for r in rows]
     return {"n": len(rows), "kinds": dict(Counter(r["kind"] for r in rows)),
             "constraints_mean": sum(n) / len(n) if n else 0, "constraints_min": min(n) if n else 0, "constraints_max": max(n) if n else 0}
+
+
+# ---------------------------------------------------------------------------
+# train/eval 切分（单一事实来源）。此前训练侧按位置 rows[:-32] 截断、评测侧按 kind 过滤取末 32 条，
+# 两套口径不一致：hir.jsonl 末 32 行全是 llm_checker，评测的 32 条 ifeval_like 全在训练前缀内（全量泄漏）。
+# 现在 prepare 阶段物化 train.jsonl / eval.jsonl / eval_ids.json，三处消费方一律读固化切分。
+# ---------------------------------------------------------------------------
+HELDOUT = 32  # 末尾 32 条 ifeval_like 行作为 held-out 评测集（训练侧排除）
+
+
+def split_rows(rows: list[dict]) -> tuple[list[dict], list[dict]]:
+    """eval = 末 HELDOUT 条 ifeval_like；train = 其余全部行（按 id 排除，id 在 HIR-16K 内唯一）。"""
+    eval_part = [r for r in rows if r["kind"] == "ifeval_like"][-HELDOUT:]
+    eval_ids = {r["id"] for r in eval_part}
+    train_part = [r for r in rows if r["id"] not in eval_ids]
+    return train_part, eval_part
+
+
+def write_split(rows: list[dict], out_dir) -> dict:
+    """物化切分（与 CM-DPO 线的 sft/pairs/eval 文件模式对齐）；返回切分统计。"""
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    train_part, eval_part = split_rows(rows)
+    for name, part in (("train.jsonl", train_part), ("eval.jsonl", eval_part)):
+        with open(out_dir / name, "w", encoding="utf-8") as f:
+            for r in part:
+                f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    ids = [r["id"] for r in eval_part]
+    (out_dir / "eval_ids.json").write_text(json.dumps(ids, ensure_ascii=False), encoding="utf-8")
+    return {"train": len(train_part), "eval": len(eval_part)}
+
+
+def train_rows(data_path) -> list[dict]:
+    """训练行（ppo / grpo 消费）：优先读 prepare 物化的 train.jsonl；缺失时按切分规则从 hir.jsonl 回退过滤。"""
+    materialized = Path(data_path).parent / "train.jsonl"
+    if materialized.exists():
+        return read_jsonl(materialized)
+    return split_rows(read_jsonl(data_path))[0]
+
+
+def eval_rows(data_path) -> list[dict]:
+    """评测行（evaluate 消费）：优先读 eval.jsonl；缺失时按 eval_ids.json 过滤（再缺失按末 HELDOUT 条 ifeval_like）。"""
+    d = Path(data_path).parent
+    if (d / "eval.jsonl").exists():
+        return read_jsonl(d / "eval.jsonl")
+    rows = read_jsonl(data_path)
+    ids_file = d / "eval_ids.json"
+    if ids_file.exists():
+        eval_ids = set(json.loads(ids_file.read_text(encoding="utf-8")))
+        return [r for r in rows if r["id"] in eval_ids]
+    return split_rows(rows)[1]

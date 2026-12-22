@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 import _bootstrap  # noqa: F401
-from ccopd.hir import hir_stats, load_hir
+from ccopd.hir import hir_stats, load_hir, write_split
 from common.device_config import load_device_config
 from common.preflight import preflight
 
@@ -44,6 +44,7 @@ def main():
             for r in rows:
                 f.write(json.dumps(r, ensure_ascii=False) + "\n")
         stats = hir_stats(rows)
+        stats["split"] = write_split(rows, PROCESSED)  # 物化 train/eval 切分：训练侧按 id 排除 held-out（防泄漏）
         (PROCESSED / "stats.json").write_text(json.dumps(stats, ensure_ascii=False, indent=2), encoding="utf-8")
         print(json.dumps(stats, ensure_ascii=False))
     data = str(PROCESSED / "hir.jsonl")

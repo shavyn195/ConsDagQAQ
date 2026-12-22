@@ -31,7 +31,7 @@
 | Table 5：PPO 各 mini-batch 的梯度尺度 | verl masked_mean（每个 ppo-batch 内按响应 token 数平均） | `grpo.py`/`ppo.py` 更新循环：`o["loss"] * n_tokens / group_tokens` | 一致（2026-12-22 修复：此前分母为全 rollout 批的 len(samples)，A800 下每个 mini-batch 有效梯度被稀释 8 倍） |
 | Table 5：自由文本约束由 DeepSeek-V3.1 判分 | `cc-opd/ccopd/verifier.py:26` `verify_response`（仅 ifeval_like 规则验证） | 偏差：无 LLM 裁判，只用规则可验证行（B3） |
 | App. A.6：T=0.6、top-p=1.0、max_tokens=4096、n=3，七个 benchmark | `cc-opd/scripts/run_cc_opd.py`（训练入口）；评测脚本未在本阶段实现 LLM 裁判 benchmark | 偏差：本阶段只提供规则验证器（B7） |
-| App. A.6：评测 T=0.6、n=3 | `cc-opd/ccopd/evaluate.py:20` `evaluate_ifeval`（greedy，held-out 32 行，官方 IFEval 检查器）；`ppo.py:151` 训练排除 held-out | 偏差：解码口径不同（deviation B10） |
+| App. A.6：评测 T=0.6、n=3 | `cc-opd/ccopd/evaluate.py:17` `heldout_rows`（读 prepare 物化的 `eval.jsonl`，缺失时按 `eval_ids.json`/切分规则回退）；训练侧 `ppo.py`/`grpo.py` 经 `hir.train_rows` 排除同一批 id | 偏差：解码口径不同（deviation B10）；2026-12-22 修复 train/eval 泄漏并加回归测试 `test_heldout_isolation`（deviation B11） |
 | Table 4 未说明旧策略 log-prob 的获取方式 | `cc-opd/ccopd/ppo.py:165`（rollout 后用同一 student 权重重算） | 论文未说明，采用重算（与 verl `compute_log_prob` 一致） |
 | 官方 `data.apply_chat_template_kwargs`（如 Qwen3 的 `enable_thinking`） | `cmd-dpo/cmdpo/data.py:22` `CHAT_KWARGS`（`ccopd/ppo.py:28` `encode_prompt`、`ccopd/evaluate.py:29`）；`inference.chat_template_kwargs` | 一致（官方同名字段） |
 | 官方 eval `--strip-thinking` | `cc-opd/ccopd/evaluate.py:40`（验证前去掉 `<think>`） | 一致 |

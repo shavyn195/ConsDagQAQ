@@ -64,9 +64,9 @@ bash run_all.sh --stage {demo|smoke|cmdpo|ccopd|cipt|eval|all} --device {rtx4060
 | CM-DPO SFT | batch 4，lr 2e-5，目标不带 trace | loss 0.41 → 0.21，~19 s/步 |
 | CM-DPO DPO | batch 4，lr 5e-7 | loss 0.77 → 0.73（30 步、lr 5e-7 下无可辨识趋势），~22 s/步 |
 | CM-DPO eval（13 题） | base / SFT / CM-DPO | PR 0 / 0.15 / 0.15；DR 0 / 0.38 / 0.38；SFT 与 CM-DPO 输出相同 |
-| CC-OPD prepare | HIR 16,968 行 | ifeval_like 6,998 / constraint_table 3,608 / llm_checker 6,362 |
+| CC-OPD prepare | HIR 16,968 行 | ifeval_like 6,998 / constraint_table 3,608 / llm_checker 6,362；2026-12-22 起物化 train/eval 切分（train.jsonl 16,936 / eval.jsonl 32 / eval_ids.json，单一事实来源在 `hir.py`） |
 | CC-OPD distill（self-distillation） | 每步 4 指令 × 2 响应 | 30 步，~12 s/步，reward_mean 首步 0.93、末步 0.64、均值 0.90（self-distillation 下 KL=0，只剩 δ 塑形项）；vanilla OPD 对照 loss 恒为 0（teacher=student 时为空操作）。2026-12-22 修复 EOS 截断与 mini-batch 分组后重跑 |
-| CC-OPD eval（held-out 32 题，IFEval + IFBench 规则检查器） | base / CC-OPD | 整题 strict 通过 0 / 0；单条指令 strict 通过 18/186（9.7%）/ 20/186（10.8%） |
+| CC-OPD eval（held-out 32 题，IFEval + IFBench 规则检查器） | base / CC-OPD | **该行数字已作废**：2026-12-22 发现训练/评测泄漏（训练侧按位置 `rows[:-32]` 截断、评测侧按 kind 取末 32 条，评测集 32/32 全在训练前缀内，见 deviation B11），修复前所有 CC-OPD 评测数字不可用，修复后待重测 |
 | CIPT prepare | 64 配对（must_use 21 / ordering 24 / forbid 19），丢弃率 0 | 2026-12-22 起 a/b 由候选池（no-op + 单编辑）按 Eq.3 排序产生；训练/评测侧 demo 数字为旧构造数据所测，待重跑 |
 | CIPT compiler | 30 步 | loss 1.54 → 0.69；精确率 0.28 / 召回率 0.30（gold 谓词级） |
 | CIPT planner SFT | 30 步 | loss 0.41 → 0.0003（目标是模板化工作流 JSON，极易拟合） |
@@ -86,11 +86,11 @@ bash run_all.sh --stage {demo|smoke|cmdpo|ccopd|cipt|eval|all} --device {rtx4060
 | CM-DPO：loss 单测 <1e-5、verifier 正反例、SFT→DPO 衔接 | 完成（`cmd-dpo/tests/test_cmdpo.py`） |
 | CM-DPO：评测脚本先行、REPRO_NUMBERS、CODE_AUDIT | 完成（评测数值待 A800 回填） |
 | CC-OPD：rollout、LOO teacher scoring、token-level shaping、PPO、LoRA 仅 student | 完成（`cc-opd/tests/test_ccopd.py`） |
-| CC-OPD：CODE_AUDIT、REPRO_NUMBERS、held-out 规则评测 | 完成（评测数值待 A800 回填；IFBench 检查器已接入） |
+| CC-OPD：CODE_AUDIT、REPRO_NUMBERS、held-out 规则评测 | 完成（评测数值待 A800 回填；IFBench 检查器已接入；train/eval 隔离有回归测试 `test_heldout_isolation`） |
 | CIPT：paired intervention DPO、flip margin、invariance、三项可独立消融、丢弃率统计 | 完成（`cipt/tests/test_cipt.py`） |
 | CIPT：CODE_AUDIT | 完成 |
 | 数据卡 + verify_data.sh | 完成，校验通过 |
 | EXPERIMENT_PLAN.md | 完成 |
 | 4060 demo | `run_stage.py --stage demo` 14 步全部通过（结果见上表与 STATUS.md） |
-| 服务器同步/安装脚本 | 已在无卡实例完成安装、代码/数据同步、41 项 CPU 单测、数据 sha256 校验与 no-GPU preflight；GPU 冒烟待租卡 |
+| 服务器同步/安装脚本 | 已在无卡实例完成安装、代码/数据同步、42 项 CPU 单测、数据 sha256 校验与 no-GPU preflight；GPU 冒烟待租卡 |
 | 待 A800 阶段 | TravelPlanner 180 题适配器、LLM 裁判评测、正式数值回填 |
