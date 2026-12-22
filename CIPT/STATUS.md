@@ -8,6 +8,13 @@
 
 ---
 
+# CIPT 当前状态（2026-12-22 23:35，容器重置；v2 归档；v3 口径修复已同步，GPU 暂未挂载）
+
+- **容器重置（~23:25）**：所有训练进程（CM-DPO v2 SFT 到 step 269 / driver）被中断，非代码报错；v2 运行与数据已归档到 `legacy_20261222_v2/`（runs / logs / data_processed / README），旧的 `legacy_20261222/` 保留；`runs/ logs/ data/processed/` 已清空重建，模型目录未修改、无 adapter。
+- **v3 修复已提交并同步**：本地提交 `840aee5`；协议 `paper_alignment_v3`（CM-DPO 正式 prepare 使用 `--target-pairs 15000 --target-eval 3000`，不足 fail-fast；CIPT 步数按 strict/necessity 较大池覆盖；新增 `hardware/local4080`；修正 target-pairs 生成时 eval 超目标数）。本地与服务器 **71 项测试全部通过**；服务器 code_hash=`3ba046a5ddef`，`.cipt_code_hash` 一致。
+- **GPU 当前不可用**：容器内无 `/dev/nvidia*`，`/usr/bin/nvidia-smi` 为 0 字节且 Permission denied，`torch.cuda.is_available()=False`；因此 **v3 实验尚未启动**，需在 AutoDL 侧确认实例以 GPU 模式运行后，再执行 CM-DPO → 正式 CC-OPD（`--with-teacher`）→ CIPT 自动接力。
+- **历史近似结果（只作玩耍记录，不可作正式数字）**：CM-DPO v1 SFT 跑到 step 300/1125（loss≈0.038），v2 SFT 跑到 step 269/1125（loss≈0.038），均未进入 DPO/eval；CC-OPD 仅旧版 1-step 探针（time 82s, loss -1.5617, reward 1.5617）；CIPT 只有旧 demo/烟测，无有效主结果。
+
 # CIPT 当前状态（2026-12-22 20:55，GPT6 对齐轮完成：旧实验归档，新协议复现实验已重启）
 
 - **旧实验归档（2026-12-22 20:51）**：停止旧版进程（run_stage 7388 / SFT 7539 / ccopd driver 7728 / eval_plain driver 11560）；旧数据只移动不删除，归档到 `legacy_20261222/`（`runs/`、`logs/`、`data_processed/`、`README.txt`，旧 code_hash=32204cfb9634）。
