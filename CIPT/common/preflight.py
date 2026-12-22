@@ -20,10 +20,11 @@ LOCK_FILE = ROOT / "env" / "requirements.lock.txt"
 def code_hash() -> str:
     h = hashlib.sha256()
     for d in CODE_DIRS:
-        for p in sorted((ROOT / d).rglob("*")):
-            if p.is_file() and "__pycache__" not in p.parts and not p.name.endswith(".pyc"):
-                h.update(str(p.relative_to(ROOT)).replace("\\", "/").encode())
-                h.update(p.read_bytes())
+        for p in sorted((p for p in (ROOT / d).rglob("*")
+                         if p.is_file() and "__pycache__" not in p.parts and not p.name.endswith(".pyc")),
+                        key=lambda p: p.relative_to(ROOT).as_posix()):
+            h.update(str(p.relative_to(ROOT)).replace("\\", "/").encode())
+            h.update(p.read_bytes())
     return h.hexdigest()[:12]
 
 
@@ -53,7 +54,10 @@ def env_lock_diff() -> list:
             want[m.group(1).lower().replace("_", "-")] = m.group(2)
     try:
         from importlib import metadata
-        have = {d.metadata["Name"].lower().replace("_", "-"): d.version for d in metadata.distributions()}
+        have = {}
+        for dist in metadata.distributions():
+            name = dist.metadata["Name"].lower().replace("_", "-")
+            have.setdefault(name, dist.version)
     except Exception:
         return []
     diffs = []

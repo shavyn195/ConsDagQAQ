@@ -6,8 +6,16 @@
 # 已完成且代码未变的步骤自动跳过；日志落 logs/<stage>/<timestamp>/，并自动启动 TensorBoard(6006)。
 set -euo pipefail
 cd "$(dirname "$0")"
-PYTHON="${PYTHON:-python}"
+if [[ -z "${PYTHON:-}" && -x /root/autodl-tmp/envs/cipt/bin/python ]]; then
+  PYTHON=/root/autodl-tmp/envs/cipt/bin/python
+else
+  PYTHON="${PYTHON:-python}"
+fi
 export PATH="/root/miniconda3/bin:$PATH"          # 服务器非登录 shell 的 conda 路径
+export HF_HOME="${HF_HOME:-/root/autodl-tmp/hf_home}"
+export PIP_CACHE_DIR="${PIP_CACHE_DIR:-/root/autodl-tmp/pip_cache}"
+export NLTK_DATA="${NLTK_DATA:-/root/autodl-tmp/nltk_data}"
+export HF_ENDPOINT="${HF_ENDPOINT:-https://hf-mirror.com}"
 STAGE="demo"; DEVICE="rtx4060"; FORCE=""; EXTRA=""; TB="yes"
 while [[ $# -gt 0 ]]; do
   case "$1" in

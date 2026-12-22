@@ -1,7 +1,8 @@
 #!/usr/bin/env python
 """Windows / 无 rsync 环境的增量同步：按大小 + 修改时间上传变化文件到 /root/autodl-tmp/CIPT，并写入代码 hash。
 
-用法：python scripts/sync_to_server.py [--dry-run]
+用法：python scripts/sync_to_server.py [--dry-run] [--include-data]
+      --include-data 同时上传 data/raw 与 TravelPlanner 快照（首次部署/数据校验用）。
 """
 from __future__ import annotations
 
@@ -19,23 +20,27 @@ from common.preflight import code_hash  # noqa: E402
 REMOTE = "/root/autodl-tmp/CIPT"
 SYNC_DIRS = ["common", "cmd-dpo", "cc-opd", "cipt", "hardware", "scripts", "docs", "env", "tests", "data", "third_party", "papers"]
 FILES = ["run_all.sh", "README.md", "EXPERIMENT_PLAN.md", "STATUS.md", ".gitignore", ".cipt_code_hash"]
-SKIP_DIRS = {"__pycache__", ".pytest_cache", "models", "runs", "logs", "archive", ".git", ".cache", "raw", "nltk_data",
+SKIP_DIRS = {"__pycache__", ".pytest_cache", "models", "runs", "logs", "archive", ".git", ".cache", "raw", "processed", "nltk_data",
              "TravelPlanner", "TravelPlannerLeaderboard_snapshot"}
 SKIP_FILES = {"server.json"}
 SKIP_EXT = (".pyc", ".incomplete", ".tar.gz")
 
 
-def local_files():
+def local_files(include_data: bool = False):
+    skip_dirs = set(SKIP_DIRS)
+    if include_data:
+        skip_dirs -= {"raw", "TravelPlanner", "TravelPlannerLeaderboard_snapshot"}
     for d in SYNC_DIRS:
         base = ROOT / d
         if not base.exists():
             continue
         for p in base.rglob("*"):
-            if p.is_file() and not (set(p.relative_to(ROOT).parts) & SKIP_DIRS) and p.name not in SKIP_FILES and not p.name.endswith(SKIP_EXT):
+            if p.is_file() and not (set(p.relative_to(ROOT).parts) & skip_dirs) and p.name not in SKIP_FILES and not p.name.endswith(SKIP_EXT):
                 yield p
-    for f in FILES:
-        if (ROOT / f).exists():
-            yield ROOT / f
+    for name in FILES:
+        p = ROOT / name
+        if p.exists() and name not in SKIP_FILES:
+            yield p
 
 
 def mkdirs(sftp, path: str) -> None:
@@ -51,13 +56,14 @@ def mkdirs(sftp, path: str) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--include-data", action="store_true", help="同时上传 data/raw 与 TravelPlanner 快照")
     a = ap.parse_args()
     (ROOT / ".cipt_code_hash").write_text(code_hash())
     c = connect()
     n, sent = 0, 0
     try:
         sftp = c.open_sftp()
-        for p in local_files():
+        for p in local_files(include_data=a.include_data):
             rel = p.relative_to(ROOT).as_posix()
             n += 1
             try:
@@ -69,8 +75,11 @@ def main() -> int:
             if a.dry_run:
                 print("would upload", rel)
                 continue
-            mkdirs(sftp, f"{REMOTE}/{rel}")
-            sftp.put(str(p), f"{REMOTE}/{rel}")
+            mkdirs(sftp, f"{REMOTE}/{Path(rel).parent.as_posix()}")
+            try:
+                sftp.put(str(p), f"{REMOTE}/{rel}")
+            except OSError as exc:
+                raise OSError(f"上传失败：{rel} -> {REMOTE}/{rel}: {exc}") from exc
             sent += 1
         sftp.close()
     finally:

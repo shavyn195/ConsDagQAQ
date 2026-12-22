@@ -1,4 +1,25 @@
-# 服务器资源盘点与磁盘预算（2026-12-21，无卡模式）
+# 服务器资源盘点与磁盘预算
+
+## 2026-12-22 本轮部署状态
+
+| 项 | 实测值 |
+|---|---|
+| 主机 | `autodl-container-8ade479c6d-aad15d62`（连接地址不入库） |
+| GPU | 无卡模式：`nvidia-smi` Permission denied，`torch.cuda.is_available()=False` |
+| 系统盘 `/` | 30 GB，已用 0.5 GB（2%） |
+| 数据盘 `/root/autodl-tmp` | 50 GB，部署前已用 16 GB（31%）、可用 31 GB；当前已用 16.7 GB、可用 33.3 GB |
+| 基础 Python | `/root/miniconda3` base：Python 3.12.3，torch 2.12.1+cu130，transformers 4.57.6，peft 0.18.1，accelerate 1.12.0，tensorboard 2.20.0 |
+| 项目环境 | `/root/autodl-tmp/envs/cipt`（venv，`--system-site-packages` 复用镜像 torch；其余依赖按 lock 强制装入 venv，已完成） |
+| 缓存/模型目录 | `HF_HOME=/root/autodl-tmp/hf_home`、`PIP_CACHE_DIR=/root/autodl-tmp/pip_cache`、`NLTK_DATA=/root/autodl-tmp/nltk_data` |
+| NLTK 数据 | `punkt` / `punkt_tab` 已从本机上传（服务器访问 raw.githubusercontent.com 被重置） |
+| spaCy 模型 | `en_core_web_sm` 未安装（GitHub 数据源不稳定）；核心单测不依赖，需要该模型的 IFBench 指令会在租卡后补装 |
+| 代码目录 | `/root/autodl-tmp/CIPT`（未删除旧文件；同步脚本已修复“把文件名当目录创建”的 bug） |
+| CPU 验证 | 41 项单元测试、数据 sha256 校验、NLTK 数据检查与 `--no-gpu` preflight 全部通过；代码 hash 本地/服务器一致，lock 无版本差异 |
+| GPU 验证 | 当前无卡，未执行 A800 冒烟或正式实验 |
+
+部署过程中发现并修复：服务器非登录 shell PATH 不完整；`remote.py bash` 在 `/tmp` 执行导致依赖脚本相对路径失效（安装时显式 `cd /root/autodl-tmp/CIPT`）；阿里云 PyPI 镜像缺 `safetensors==0.7.0`（改用官方 PyPI）；`sync_to_server.py` 原先把完整文件路径传给 `mkdirs`，且未上传根目录文件（均已修复，并新增 `--include-data`）；Windows/Linux 对 `README.md` 与 `a800/` 的大小写排序不同导致代码 hash 不一致（已改为按 POSIX 相对路径排序并补回归测试）；`system-site-packages` 的重复 distribution 元数据导致 lock 误报（已改为采用 `sys.path` 顺序中的第一个版本并补回归测试）。
+
+## 2026-12-21 旧实例盘点（无卡模式）
 
 > 盘点脚本：`python scripts/remote.py bash scripts/server_inventory.sh`（只读）。以下数据为当日实测。
 

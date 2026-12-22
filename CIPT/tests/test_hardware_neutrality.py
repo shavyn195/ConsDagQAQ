@@ -60,3 +60,53 @@ def test_device_switch_needs_only_new_directory():
         assert cfg.get("train.cmd_dpo.per_device_batch") == raw["train"]["cmd_dpo"]["per_device_batch"]
     finally:
         shutil.rmtree(demo)
+
+
+def test_code_hash_uses_platform_independent_order():
+    """Windows 与 Linux 的大小写排序不同，代码 hash 必须按 POSIX 相对路径排序。"""
+    import hashlib
+    import tempfile
+    from common import preflight
+    files = {
+        "hardware/a800/device.yaml": b"name: a800\n",
+        "hardware/README.md": b"readme\n",
+    }
+    old_root, old_dirs = preflight.ROOT, preflight.CODE_DIRS
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        for rel, content in files.items():
+            path = root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+        preflight.ROOT, preflight.CODE_DIRS = root, ["hardware"]
+        try:
+            expected = hashlib.sha256()
+            for rel in sorted(files):
+                expected.update(rel.encode())
+                expected.update(files[rel])
+            assert preflight.code_hash() == expected.hexdigest()[:12]
+        finally:
+            preflight.ROOT, preflight.CODE_DIRS = old_root, old_dirs
+
+
+def test_env_lock_diff_prefers_first_distribution():
+    """system-site-packages 会出现重复元数据，预检应采用 sys.path 顺序中的第一个版本。"""
+    import importlib.metadata as metadata
+    import tempfile
+    from common import preflight
+
+    class Dist:
+        def __init__(self, name, version):
+            self.metadata = {"Name": name}
+            self.version = version
+
+    old_lock, old_distributions = preflight.LOCK_FILE, metadata.distributions
+    with tempfile.TemporaryDirectory() as tmp:
+        lock = Path(tmp) / "requirements.lock.txt"
+        lock.write_text("numpy==1.26.4\n", encoding="utf-8")
+        preflight.LOCK_FILE = lock
+        metadata.distributions = lambda: [Dist("numpy", "1.26.4"), Dist("numpy", "2.4.6")]
+        try:
+            assert preflight.env_lock_diff() == []
+        finally:
+            preflight.LOCK_FILE, metadata.distributions = old_lock, old_distributions

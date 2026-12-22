@@ -39,8 +39,8 @@ CIPT/
 
 ```bash
 # 开发机（Windows）：直接使用现有 conda 环境 myenv（Python 3.12，torch 2.6+cu126），版本与 lock 不同只会告警
-# 服务器（A800）：按 lock 重建
-bash env/install_server.sh          # 建 cipt 环境 + 安装 lock 依赖（数据盘）
+# 服务器（A800）：在数据盘建 venv，复用镜像 torch，其余依赖按 lock 强制装入 venv
+bash env/install_server.sh          # 环境：/root/autodl-tmp/envs/cipt
 python scripts/run_tests.py all      # 单元测试（含硬件中立性、checkpoint 往返、token log-prob 对齐、混合指令验证器）
 bash data/verify_data.sh             # 数据完整性
 ```
@@ -53,7 +53,7 @@ bash run_all.sh --stage {demo|smoke|cmdpo|ccopd|cipt|eval|all} --device {rtx4060
 
 - 每条线也可单独运行：`python cmd-dpo/scripts/run_cm_dpo.py --device-config hardware/rtx4060/device.yaml --stage {sft|dpo|eval|all}`；`cc-opd/scripts/run_cc_opd.py --stage {prepare|teacher|distill|all}`；`cipt/scripts/run_cipt.py --stage {prepare|compiler|sft|cipt|eval|all}`。
 - 换卡只需新增 `hardware/<设备>/device.yaml`（见 [hardware/README.md](hardware/README.md)）；核心代码不含任何硬件常量（`tests/test_hardware_neutrality.py`）。
-- 代码同步到服务器：`python scripts/sync_to_server.py`（Windows，paramiko）或 `bash scripts/sync_to_server.sh`（rsync）。
+- 代码同步到服务器：`python scripts/sync_to_server.py`（Windows，paramiko）或 `bash scripts/sync_to_server.sh`（rsync）。首次部署/数据校验加 `--include-data`（Python 脚本）以同时上传 `data/raw` 与 TravelPlanner 快照。
 - TensorBoard：6006 端口（`run_all.sh` 自动启动；单独运行时 `tensorboard --logdir logs --port 6006`）。
 
 ## 4060 最小 demo（2026-12-21，tiny 模型 Qwen3-0.6B）
@@ -92,5 +92,5 @@ bash run_all.sh --stage {demo|smoke|cmdpo|ccopd|cipt|eval|all} --device {rtx4060
 | 数据卡 + verify_data.sh | 完成，校验通过 |
 | EXPERIMENT_PLAN.md | 完成 |
 | 4060 demo | `run_stage.py --stage demo` 14 步全部通过（结果见上表与 STATUS.md） |
-| 服务器同步/安装脚本 | 已写，待租卡后首次使用 |
+| 服务器同步/安装脚本 | 已在无卡实例完成安装、代码/数据同步、41 项 CPU 单测、数据 sha256 校验与 no-GPU preflight；GPU 冒烟待租卡 |
 | 待 A800 阶段 | TravelPlanner 180 题适配器、LLM 裁判评测、正式数值回填 |

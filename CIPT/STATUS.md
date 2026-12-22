@@ -1,5 +1,14 @@
 # CIPT 当前状态（2026-12-22，第二轮审计修复：PPO 归一化 / Eq.3 候选排序 / GRPO Table 5 对齐）
 
+## 2026-12-22 服务器后勤部署
+
+- 已在 `/root/autodl-tmp/envs/cipt` 建好数据盘 venv，复用镜像 torch 2.12.1+cu130；HF/pip/NLTK 缓存均落数据盘。非 torch 依赖已按 lock 强制装入 venv，预检无版本差异。未删除任何服务器旧文件。
+- 代码、HIR-16K、TravelPlanner 原始数据与快照已同步到 `/root/autodl-tmp/CIPT`。服务器实测 41 项 CPU 单测全部通过，数据 sha256 校验通过，NLTK `punkt`/`punkt_tab` 可加载，A800 配置 `--no-gpu` preflight 通过。
+- 修复同步脚本把完整文件路径当目录创建、根目录文件未上传、重复上传根文件的问题；新增 `--include-data` 并跳过 `data/processed`。
+- 修复跨平台代码 hash 不一致：Windows/Linux 对 `README.md` 与 `a800/` 的大小写排序不同。现按 POSIX 相对路径排序，新增回归测试；本地与服务器 hash 均为 `1939dc2611ea`。
+- 修复 `system-site-packages` 下重复 distribution 元数据导致 lock 误报：预检采用 `sys.path` 顺序中的第一个版本，新增回归测试。
+- 当前实例无 GPU（`torch.cuda.is_available()=False`），因此未执行 A800 冒烟或正式实验；spaCy `en_core_web_sm` 仍未安装，租卡后补装。
+
 - 第二轮独立审计（GLM-5.3）结论：核心算法符号级忠实、单测数值正确；本轮修复其发现的问题，**只改代码与文档，未跑 GPU**（用户指示）。单元测试 39 项全部通过。
 - **必修项 1——CC-OPD PPO loss 归一化**：分母原为全 rollout 批的 `len(samples)`（A800=1024），与 verl 的 mini-batch masked_mean 语义不符，每个 mini-batch 的有效梯度被稀释 8 倍。已改为 mini-batch 内响应 token 加权（`ppo.py`、`grpo.py` 同步），梯度尺度与 verl 一致。
 - **必修项 2——CIPT Eq.3 候选排序**：`build_pair` 重写为候选池（no-op d=0 + 单编辑变体 d=1，功能失败候选不进池）在 C_0/C_1 下按 K_C=(可行,−d) 各取最优 → (a,b)。forbid/must_use 干预下 b 恒为 no-op；ordering_swap 在 common 中加 must_use audit（ordering 约束在缺项时通过，否则 no-op 恒最优、配对全丢）。回归测试 `test_candidate_pool_and_eq3_rank`；CPU 验证 64 对丢弃率 0、kind 分布 21/24/19。
