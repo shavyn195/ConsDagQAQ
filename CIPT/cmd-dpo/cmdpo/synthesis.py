@@ -186,7 +186,8 @@ def corrupt_over_budget(inst: dict, rng: random.Random, tier: str = "any") -> Pl
     for idx, key in swaps:
         old = items[idx]
         items[idx] = _item(old.type, old.day, key, inst["kb"], old.start_time, old.end_time)
-    return Plan(items=items, total_stated_cost=inst["gold"].total_stated_cost,
+    # 编辑后重算 stated 总价：保留原 total 会与 items 之和不一致，成为模型可利用的标签捷径
+    return Plan(items=items, total_stated_cost=round(sum(it.stated_price for it in items), 2),
                 destinations_visited=list(inst["gold"].destinations_visited))
 
 
@@ -239,7 +240,9 @@ def corrupt_pace(inst: dict, rng: random.Random) -> Plan | None:
     day = max(i.day for i in keep if i.type == "hotel") + 1
     keep.append(_item("flight", day, direct, kb, "07:00", _t(420 + kb["flights"][direct]["duration"])))
     keep.sort(key=lambda i: (i.day, i.start_time or ""))
-    return Plan(items=keep, total_stated_cost=plan.total_stated_cost, destinations_visited=visits[:-1])
+    # 删除城市后条目集合已变，stated 总价随之重算（避免与 items 之和不一致的标签捷径）
+    return Plan(items=keep, total_stated_cost=round(sum(it.stated_price for it in keep), 2),
+                destinations_visited=visits[:-1])
 
 
 def make_pair(inst: dict, rng: random.Random, kinds=EDIT_KINDS) -> dict | None:

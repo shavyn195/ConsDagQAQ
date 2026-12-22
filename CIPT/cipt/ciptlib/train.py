@@ -5,7 +5,6 @@ compiler 冻结后才训练 planner；planner 的输入约束可用 gold 或 com
 from __future__ import annotations
 
 import json
-import random
 import time
 from collections import defaultdict
 from pathlib import Path
@@ -17,7 +16,7 @@ from cmdpo.objective import PAPER as CM_PAPER, sequence_logps, sft_loss
 from common.logging_utils import RunLogger
 from common.runtime import autocast
 from common.modeling import enable_gradient_checkpointing, load_causal_lm, load_peft, no_cache, trainable_parameters
-from common.training import finish_step, load_checkpoint, make_optimizer, save_checkpoint, warmup_constant
+from common.training import epoch_window, finish_step, load_checkpoint, make_optimizer, save_checkpoint, warmup_constant
 from .objective import cipt_loss
 from .pairs import planner_context
 
@@ -85,10 +84,9 @@ def run_planner_sft(cfg, *, records, run_dir: str, steps: int | None = None, log
     run_dir = Path(run_dir)
     start = load_checkpoint(run_dir, model, opt, sch)
     log = log or RunLogger("cipt_sft", cfg.path("log_dir"), {"steps": total, "device": cfg.name, "seed": seed})
-    order, step, t0 = list(range(len(examples))), start, time.time()
+    step, t0 = start, time.time()
     while step < total:
-        random.Random(step + seed * 1_000_003).shuffle(order)
-        window = [order[((step - start) * per * accum + i) % len(order)] for i in range(per * accum)]
+        window = epoch_window(len(examples), step, per * accum, seed)
         losses = []
         for mb in range(accum):
             loss = _sft_batch_loss(cfg, model, tok, device, [examples[i] for i in window[mb * per:(mb + 1) * per]], tcfg["max_len"], accum)
@@ -110,7 +108,10 @@ def pair_specs(r: dict, constraints: str) -> list[tuple[str, str]]:
     隐式请求在 constraints=predicted 时使用 c_*_implicit 预测（缺失回退 gold）。"""
     pred = r.get("pred", {}) if constraints == "predicted" else {}
     c0, c1 = pred.get("c_0_explicit") or r["c_0"], pred.get("c_1_explicit") or r["c_1"]
-    i0, i1 = pred.get("c_0_implicit") or r["c_0"], pred.get("c_1_implicit") or r["c_1"]
+    # predicted 模式下隐式预测缺失时回退到显式预测（xE/xI 共享 canonical 谓词，同为 compiler 输出），
+    # 不再回退 gold——gold 泄漏由 retained_pairs 前置过滤兜底（显式/隐式预测都必须表示干预约束）
+    i0 = pred.get("c_0_implicit") or pred.get("c_0_explicit") or r["c_0"]
+    i1 = pred.get("c_1_implicit") or pred.get("c_1_explicit") or r["c_1"]
     a, b = json.dumps(r["a"]), json.dumps(r["b"])
     return [(planner_context(r, "0", r["request_0_explicit"], c0), a), (planner_context(r, "0", r["request_0_explicit"], c0), b),
             (planner_context(r, "1", r["request_1_explicit"], c1), a), (planner_context(r, "1", r["request_1_explicit"], c1), b),
@@ -154,10 +155,9 @@ def run_cipt(cfg, *, records, sft_dir: str, run_dir: str, steps: int | None = No
                                                                    "beta": kw.get("beta", DEFAULTS["beta"]), "mu": kw.get("mu", DEFAULTS["mu"]),
                                                                    "lam_flip": kw.get("lam_flip", DEFAULTS["lam_flip"]),
                                                                    "lam_inv": kw.get("lam_inv", DEFAULTS["lam_inv"])})
-    order, step, t0 = list(range(len(records))), start, time.time()
+    step, t0 = start, time.time()
     while step < total:
-        random.Random(step + seed * 1_000_003).shuffle(order)
-        window = [order[((step - start) * per * accum + i) % len(order)] for i in range(per * accum)]
+        window = epoch_window(len(records), step, per * accum, seed)
         agg, n_samples, n_mb = defaultdict(float), 0, 0
         for mb in range(accum):
             batch = [records[i] for i in window[mb * per:(mb + 1) * per]]
@@ -167,7 +167,7 @@ def run_cipt(cfg, *, records, sft_dir: str, run_dir: str, steps: int | None = No
             with torch.no_grad():
                 ref_lp = _logps(cfg, reference, tok, device, ref_specs, max_len)
             pol_lp = _logps(cfg, policy, tok, device, specs, max_len)
-            for bi, r in enumerate(batch):
+            for bi in range(len(batch)):
                 k = 8 * bi
                 pa0, pb0, pa1, pb1, pa0i, pb0i, pa1i, pb1i = pol_lp[k:k + 8]
                 ra0, rb0, ra1, rb1 = ref_lp[4 * bi:4 * bi + 4]
@@ -203,7 +203,7 @@ def evaluate_planner(cfg, model, tok, records, constraints: str = "gold", strict
     跳过该样本并计入 n_fallback（分母只含被评测的样本）。"""
     device = cfg.resolve_device()
     model.eval()
-    stats = {"acc_0": 0, "acc_1": 0, "both": 0, "n": 0, "n_fallback": 0}
+    stats = {"acc_0": 0, "acc_1": 0, "both": 0, "n": 0, "n_fallback": 0, "n_total": len(records)}
     for r in records:
         a, b = json.dumps(r["a"]), json.dumps(r["b"])
         pred = r.get("pred", {}) if constraints == "predicted" else {}
@@ -227,5 +227,9 @@ def evaluate_planner(cfg, model, tok, records, constraints: str = "gold", strict
         stats["both"] += int(ok0 and ok1)
         stats["n"] += 1
     n = max(1, stats["n"])
+    # 端到端主指标用全量分母（compiler 失败/回退计失败）；coverage 与条件成功率一并报告，
+    # 避免 strict 模式跳过编译失败样本后 both=1.0 的虚高（审计第 4 条）
     return {"acc_0": stats["acc_0"] / n, "acc_1": stats["acc_1"] / n, "both": stats["both"] / n,
-            "n": stats["n"], "n_fallback": stats["n_fallback"]}
+            "n": stats["n"], "n_fallback": stats["n_fallback"], "n_total": stats["n_total"],
+            "compile_coverage": stats["n"] / max(1, stats["n_total"]),
+            "both_all": stats["both"] / max(1, stats["n_total"])}

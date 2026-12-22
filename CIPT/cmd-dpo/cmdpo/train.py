@@ -15,7 +15,7 @@ import torch
 from common.logging_utils import RunLogger
 from common.runtime import autocast
 from common.modeling import enable_gradient_checkpointing, load_causal_lm, load_peft, no_cache, trainable_parameters
-from common.training import finish_step, load_checkpoint, make_optimizer, save_checkpoint, warmup_constant
+from common.training import epoch_window, finish_step, load_checkpoint, make_optimizer, save_checkpoint, warmup_constant
 from . import data as D
 from .objective import PAPER, cm_dpo_loss, sequence_logps, sft_loss
 
@@ -43,13 +43,10 @@ def run_sft(cfg, *, data_path: str, run_dir: str, steps: int | None = None, epoc
     start = load_checkpoint(run_dir, model, opt, sch)
     log = log or RunLogger("cmdpo_sft", cfg.path("log_dir"), {"steps": total, "lr": lr, "eff_batch": per * accum,
                                                                "device": cfg.name, "seed": seed})
-    order = list(range(len(records)))
     step, t0 = start, time.time()
     while step < total:
-        random.Random(step + seed * 1_000_003).shuffle(order)
         losses = []
-        offset = (step - start) * per * accum % max(1, len(records))
-        window = [order[(offset + i) % len(order)] for i in range(per * accum)]
+        window = epoch_window(len(records), step, per * accum, seed)
         for mb in range(accum):
             examples = []
             for idx in window[mb * per:(mb + 1) * per]:
@@ -107,11 +104,9 @@ def run_dpo(cfg, *, data_path: str, sft_dir: str, run_dir: str, steps: int | Non
                                                                    "device": cfg.name, "use_margin": use_margin,
                                                                    "use_soft": use_soft, "seed": seed,
                                                                    "severity_mode": severity_mode})
-    order = list(range(len(pairs)))
     step, t0, out = start, time.time(), {"loss": torch.tensor(0.0)}
     while step < total:
-        random.Random(step + seed * 1_000_003).shuffle(order)
-        window = [order[((step - start) * per * accum + i) % len(order)] for i in range(per * accum)]
+        window = epoch_window(len(pairs), step, per * accum, seed)
         n_mb = 0
         agg = {"loss": 0.0, "l_hard": 0.0, "l_soft": 0.0, "accuracies": 0.0}
         df = "delta_v_norm" if severity_mode == "normalized" else delta_field

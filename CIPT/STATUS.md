@@ -1,3 +1,11 @@
+# CIPT 当前状态（2026-12-22 深夜，第四轮 GPT6 审计：逐条斟酌后修真实缺陷）
+
+- **GPT6 14 条建议逐条处置（代码+文档，本地 52 项单测全过）**：
+  - **已修代码**：①CM-DPO verifier 误放行（日期窗 / 非 hotel 缺时间判失败 / 必须返程，审计"第 999 天单活动判可行"反例已封堵，deviation A23）；②负例 `total_stated_cost` 标签捷径（编辑后重算，A24——A800 运行中数据未重生成，解读时注意）；③CIPT predicted 模式去掉隐式 gold 回退（缺失回退显式预测）+ retained 校验显式与隐式预测都须含干预约束（此前隐式全错也能保留）；④`evaluate_planner` 报 `both_all`（全量分母，编译失败计失败）/`compile_coverage`/条件 `both` 三口径（此前 strict 跳过后 both=1.0 虚高）；⑥`feasible` 始终合并 `world.policy` 检查、`parse_constraints` 按类型校验必填字段/数值/枚举（`{"type":"budget"}` 不再通过）；⑦离线训练改真 epoch 遍历（`common.training.epoch_window`，旧"每步重洗+滑窗"一轮仅覆盖 ~63% 样本；CM-DPO SFT/DPO、CIPT 三处全部切换，deviation C15）；⑧run_stage 补 `cmdpo_eval_plain`（普通 DPO 此前训练后无评测）与 with_teacher 时的 `ccopd_eval_opd`；⑪CIPT necessity 语义修正（= feasible(b, C_0)，不再恒 True）并新增 `budget_tighten` 必要性反转干预（C3）；⑫CC-OPD rollout 强制 `max_prompt_len` 过滤（超长行整体跳过）。
+  - **登记不改（论文级缺口或会打断运行中实验）**：⑤CIPT 生成/编辑/执行闭环（G0、编辑脚本格式，C16）；⑨独立 benchmark（TravelPlanner 180 题 / IFEval 全量 / MulDimIF，A13/B7 已登记）；⑩三线同任务移植与机制对照数据组（C17）；⑫GRPO teacher 训练与 `T=0.6,n=3` 评测协议（B2/B4/B10）；⑬checkpoint 整组原子+指纹（marker 机制已含 code_hash，进一步加固登记）；⑭severity 双臂已支持 `--severity-mode`（A7）、`λs=0` 已登记（C7）、偏好阶段 LoRA dropout 噪声记为实验注意事项（不改已定配置）。
+  - **对运行中 A800 实验的影响**：CM-DPO SFT 进程（旧 epoch 采样，3 epoch 覆盖 ~95%）继续跑完；DPO 子进程将用新采样器与 `severity_mode=raw`；eval 将用新 verifier（口径变严，PR 只会更真实）；负例捷径仍在旧数据中（A24）。当前这轮 run_stage（旧步骤列表，止于 dpo_plain 无 eval_plain）结束后，已排队第三棒 driver 自动补跑 `cmdpo_eval_plain`。
+  - GPT6 报告的"47 过 2 挂（缺 spaCy）"是其环境；本地与服务器（带 `NLTK_DATA`）均 52 项全过。
+
 # CIPT 当前状态（2026-12-22 晚，第三轮外部审计修复：只修真实不一致，不盲目改）
 
 - **审计对照两篇论文后的修复（代码+文档，单测 49 项全过）**：

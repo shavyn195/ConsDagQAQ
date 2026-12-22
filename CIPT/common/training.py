@@ -3,9 +3,27 @@ from __future__ import annotations
 
 import math
 import os
+import random
 from pathlib import Path
 
 import torch
+
+
+def epoch_window(n_items: int, step: int, span: int, seed: int = 0) -> list[int]:
+    """第 step 步（绝对步号）的样本索引：每个 epoch 只洗一次牌并顺序遍历，跨 epoch 无缝衔接。
+    排列由 (epoch, seed) 确定性生成，可从 step 重建，checkpoint 恢复后无需额外状态。
+    旧实现"每步重洗+滑窗"一轮只能覆盖约 63% 样本（泊松近似），此为修复。"""
+    epoch, pos = divmod(step * span, n_items)
+
+    def perm(e):
+        order = list(range(n_items))
+        random.Random(e + seed * 1_000_003).shuffle(order)
+        return order
+
+    idx = perm(epoch)[pos:pos + span]
+    if len(idx) < span:
+        idx += perm(epoch + 1)[:span - len(idx)]
+    return idx
 
 
 def make_optimizer(params, lr: float, weight_decay: float = 0.0, betas=(0.9, 0.999)) -> torch.optim.Optimizer:

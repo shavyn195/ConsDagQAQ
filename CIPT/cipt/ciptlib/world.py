@@ -88,8 +88,17 @@ def constraint_ok(world: dict, workflow: list[str], c: dict) -> bool:
 
 
 def feasible(world: dict, workflow: list[str], constraints: list[dict]) -> bool:
-    """G ∈ F_w(g,C) 当且仅当功能可行且满足全部约束。"""
-    return execute(world, workflow) and all(constraint_ok(world, workflow, c) for c in constraints)
+    """G ∈ F_w(g,C) 当且仅当功能可行且满足全部约束。
+    可信策略（world["policy"]，§2.1 mandatory system policies）始终参与检查：与请求约束合并判定，
+    不因调用方只传请求约束而失效。"""
+    cs = list(constraints)
+    pol = world.get("policy") or {}
+    for k, v in pol.items():
+        if k == "data_policy":
+            cs.append({"type": "data_policy", "level": v})
+        elif k in ("budget", "deadline"):
+            cs.append({"type": k, "value": v})
+    return execute(world, workflow) and all(constraint_ok(world, workflow, c) for c in cs)
 
 
 def base_workflow(world: dict, tag: str = "a") -> list[str]:

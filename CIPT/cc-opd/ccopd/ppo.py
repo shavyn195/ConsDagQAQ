@@ -74,10 +74,15 @@ def rollout(cfg, student, tok, rows: list[dict], n: int, *, temperature: float =
     student.eval()
     tok.padding_side = "left"
     max_new = int(max_new_tokens or cfg.get("train.cc_opd.max_response_len"))
+    max_prompt = int(cfg.get("train.cc_opd.max_prompt_len", default=10**9))
     out, bs = [], int(cfg.get("inference.decode.eval_batch", default=4))
     device = cfg.resolve_device()
     for i in range(0, len(rows), bs):
         chunk = rows[i:i + bs]
+        # Table 4 的 max prompt length：超长行整体跳过（full/LOO 上下文同源截断会破坏语义，宁缺毋滥）
+        chunk = [r for r in chunk if len(encode_prompt(tok, r["prompt"])) <= max_prompt]
+        if not chunk:
+            continue
         prompts = [encode_prompt(tok, r["prompt"]) for r in chunk]
         enc = tok.pad({"input_ids": prompts}, padding=True, return_tensors="pt")
         enc = {k: v.to(device) for k, v in enc.items()}

@@ -18,7 +18,7 @@ from cmdpo.objective import sft_loss
 from cmdpo.schema import split_trace
 from common.logging_utils import RunLogger
 from common.modeling import enable_gradient_checkpointing, load_causal_lm, no_cache, trainable_parameters
-from common.training import finish_step, load_checkpoint, make_optimizer, save_checkpoint, warmup_constant
+from common.training import epoch_window, finish_step, load_checkpoint, make_optimizer, save_checkpoint, warmup_constant
 from .pairs import compiler_context
 from common.runtime import autocast
 from .train import COMPILER_SYSTEM, encode
@@ -49,10 +49,9 @@ def run_compiler(cfg, *, records, run_dir: str, steps: int | None = None, log: R
     start = load_checkpoint(run_dir, model, opt, sch)
     log = log or RunLogger("cipt_compiler", cfg.path("log_dir"), {"steps": total, "device": cfg.name, "seed": seed})
     per, accum = int(tcfg["per_device_batch"]), int(tcfg["grad_accum"])
-    order, step, t0 = list(range(len(examples))), start, time.time()
+    step, t0 = start, time.time()
     while step < total:
-        random.Random(step + seed * 1_000_003).shuffle(order)
-        window = [order[((step - start) * per * accum + i) % len(order)] for i in range(per * accum)]
+        window = epoch_window(len(examples), step, per * accum, seed)
         losses, n_mb = [], 0
         for mb in range(accum):
             batch = []
@@ -113,6 +112,27 @@ def predict(cfg, model, tok, records: list[dict]) -> dict:
     return preds
 
 
+_CONSTRAINT_FIELDS = {"budget": ("value",), "deadline": ("value",), "forbid": ("tool",), "must_use": ("tool",),
+                      "ordering": ("first", "second"), "data_policy": ("level",), "role": ("value",)}
+
+
+def _valid_constraint(c) -> bool:
+    """必填字段 / 数值类型 / 枚举值校验：缺参数的 {"type":"budget"} 不得通过（否则可行性与 LOO 判定漏检）。"""
+    from .world import LEVEL_ORDER, ROLE_ORDER
+    if not isinstance(c, dict) or c.get("type") not in _CONSTRAINT_FIELDS:
+        return False
+    t = c["type"]
+    if any(k not in c for k in _CONSTRAINT_FIELDS[t]):
+        return False
+    if t in ("budget", "deadline"):
+        return isinstance(c["value"], (int, float)) and not isinstance(c["value"], bool) and c["value"] >= 0
+    if t == "data_policy":
+        return c["level"] in LEVEL_ORDER
+    if t == "role":
+        return c["value"] in ROLE_ORDER
+    return all(isinstance(c[k], str) and c[k] for k in _CONSTRAINT_FIELDS[t])
+
+
 def parse_constraints(text: str) -> list:
     body = split_trace(text)[1]
     s, e = body.find("["), body.rfind("]")
@@ -122,7 +142,7 @@ def parse_constraints(text: str) -> list:
         obj = json.loads(body[s:e + 1])
     except json.JSONDecodeError:
         return []
-    return [c for c in obj if isinstance(c, dict) and "type" in c] if isinstance(obj, list) else []
+    return [c for c in obj if _valid_constraint(c)] if isinstance(obj, list) else []
 
 
 def compiler_metrics(records: list[dict], preds: dict) -> dict:
@@ -155,7 +175,12 @@ def retained_pairs(records: list[dict], preds: dict) -> tuple[list[dict], dict]:
         c0, c1 = p.get("c_0_explicit") or [], p.get("c_1_explicit") or []
         ok0 = iv.get("before") in c0
         ok1 = iv.get("after") in c1
-        if not (ok0 and ok1):
+        # 隐式预测非空时同样必须表示干预约束（proposal §2.1：xE/xI 共享 canonical 谓词），
+        # 否则训练中的隐式输入与标签矛盾——此前只查显式，隐式全错也能通过
+        i0, i1 = p.get("c_0_implicit"), p.get("c_1_implicit")
+        impl_ok0 = not i0 or iv.get("before") in i0
+        impl_ok1 = not i1 or iv.get("after") in i1
+        if not (ok0 and ok1 and impl_ok0 and impl_ok1):
             stats["compiler_mismatch"] += 1
             continue
         w = load_world(r)

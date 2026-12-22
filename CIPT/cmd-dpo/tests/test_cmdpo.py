@@ -133,8 +133,10 @@ def test_verifier_hand_made_cases():
     assert not over.hard["cost"] and abs(over.raw_severity["cost"] - 10.0) < 1e-9
     assert abs(over.delta["cost"] - min(1.0, 10.0 / TAU["cost"])) < 1e-9
     # 时间：B 的活动 11:00 结束后直接去 C 的活动，gap=60 ≥ travel(B|C)=60 → 合法；提前到 11:30 开始 → 合法（gap=30 < 60）违反
-    ok_time = plan([it("activity", 1, "AT_B_0", 10, "10:00", "11:00"), it("activity", 1, "AT_C_0", 10, "12:00", "13:00")])
-    bad_time = plan([it("activity", 1, "AT_B_0", 10, "10:00", "11:00"), it("activity", 1, "AT_C_0", 10, "11:30", "12:30")])
+    ok_time = plan([it("activity", 1, "AT_B_0", 10, "10:00", "11:00"), it("activity", 1, "AT_C_0", 10, "12:00", "13:00"),
+                    it("flight", 2, "FL_B_A", 100, "08:00", "10:30")])
+    bad_time = plan([it("activity", 1, "AT_B_0", 10, "10:00", "11:00"), it("activity", 1, "AT_C_0", 10, "11:30", "12:30"),
+                     it("flight", 2, "FL_B_A", 100, "08:00", "10:30")])
     assert verify_travel(ok_time, prof, kb).feasible
     vt = verify_travel(bad_time, prof, kb)
     assert not vt.hard["time"] and abs(vt.raw_severity["time"] - 30.0) < 1e-9   # 60 − 30 = 30 分钟不足
@@ -146,6 +148,16 @@ def test_verifier_hand_made_cases():
     assert not verify_travel(ghost, prof, kb).feasible
     # 软约束分：S_attr = 命中属性条目 / 总条目
     assert abs(soft_score(good, ["boutique"], kb) - 0.25) < 1e-9
+    # 审计第 1 条反例：日期超窗 / 缺时间 / 无返程 —— 均不得误放行为可行
+    day999 = plan([it("activity", 999, "AT_B_0", 10, "10:00", "11:00")])
+    v9 = verify_travel(day999, prof, kb)
+    assert not v9.feasible and any("day out of travel window" in r for r in v9.reasons)
+    no_time = plan([it("activity", 1, "AT_B_0", 10), it("flight", 2, "FL_B_A", 100, "08:00", "10:30")])
+    vn = verify_travel(no_time, prof, kb)
+    assert not vn.feasible and not vn.hard["time"] and vn.reasons
+    no_return = plan([it("activity", 1, "AT_B_0", 10, "10:00", "11:00")])
+    vr = verify_travel(no_return, prof, kb)
+    assert not vr.feasible and not vr.hard["time"]
 
 
 # ---------------- Schema ----------------
@@ -197,3 +209,16 @@ def test_pairs_follow_algorithm1():
             vl_n = verify_travel(wl, pr["profile"], inst["kb"], severity_mode="normalized", active=pr["profile"].get("active"))
             assert abs(pr["delta_v"] - vl.delta_v) < 1e-9 and abs(pr["delta_v_norm"] - vl_n.delta_v) < 1e-9
     assert n >= 10
+
+
+def test_negative_pairs_have_consistent_stated_total():
+    # 审计第 2 条：编辑后 stated 总价必须与 items 之和一致，否则成为模型可利用的标签捷径
+    for inst in _instances(range(90400, 90410)):
+        rng = random.Random(inst["seed"])
+        gold = inst["gold"]
+        assert abs(gold.total_stated_cost - sum(i.stated_price for i in gold.items)) < 1e-6
+        for fn in (corrupt_over_budget, corrupt_pace):
+            y = fn(inst, rng)
+            if y is None:
+                continue
+            assert abs(y.total_stated_cost - sum(i.stated_price for i in y.items)) < 1e-6

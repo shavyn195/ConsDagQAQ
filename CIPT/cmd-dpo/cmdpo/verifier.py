@@ -106,8 +106,21 @@ def verify_travel(plan: Plan, profile: dict, kb: dict, *, severity_mode: str = "
     pace_deficit = max(0, int(profile["eta"]) - len(locs))
 
     raw = {"cost": cost_severity, "time": time_severity, "pace": float(pace_deficit)}
+    # ---- 任务完整性与逃逸防护（审计修复：日期超限 / 删时间 / 无返程此前会被误放行）----
+    days = profile.get("days")
+    dates_ok = days is None or all(1 <= it.day <= int(days) for it in plan.items)
+    if not dates_ok:
+        reasons.append(f"day out of travel window (1..{days})")
+    has_return = any(it.type == "flight" and it.db_lookup_key in kb.get("flights", {})
+                     and kb["flights"][it.db_lookup_key].get("to") == kb.get("home") for it in plan.items)
+    if not has_return:
+        reasons.append("no return flight to home")
+    # flight/activity/restaurant 参与时间检查，缺时间视为时间约束失败（hotel 的时间为可选字段）
+    missing_times = [it for it in plan.items if it.type != "hotel" and (it.start_time is None or it.end_time is None)]
+    if missing_times:
+        reasons.append(f"{len(missing_times)} timed items missing start/end")
     hard = {"cost": cost_severity == 0 and unknown == 0,
-            "time": time_severity == 0,
+            "time": time_severity == 0 and dates_ok and has_return and not missing_times,
             "pace": pace_deficit == 0}
     delta = {k: min(1.0, raw[k] / TAU[k]) for k in CONSTRAINTS}
     weights = {k: (1.0 / len(active) if k in active else 0.0) for k in CONSTRAINTS}

@@ -5,17 +5,18 @@
 C_1 由 C_0 做单约束干预得到，四条件 G_a∈F(C_0), G_b∉F(C_0), G_b∈F(C_1), G_a∉F(C_1) 由执行器复验（Eq.4）。
 不满足的"假反事实"直接丢弃并统计丢弃率。
 
-已知限制（deviation C3/C11）：单约束干预下 necessity = feasible(a, C_common) 恒为 True（a∈F(C_0) ⊹ a 满足共同
-约束），非必要反转需要多约束联合干预，当前不构造；proposal §2.3 的必要性分池加权因此未生效。
+已知限制（deviation C3/C11）：strict feasibility 反转（forbid/must_use/ordering，Eq.4 四条件）与 necessity
+反转（budget_tighten：C_0 宽松预算下 no-op 最优，C_1 收紧后省钱修复才可行——repair 在 C_0 下本就可行，
+只是不必要）分别构造并标注 reversal 字段；deadline/data_policy 的参数收紧型干预与提案的 evidence spans、
+scope、审批状态、DAG 依赖语义尚未实现（deviation C10/C15）。
 """
 from __future__ import annotations
 
-import json
 import random
 
-from .world import STAGES, base_workflow, constraint_ok, execute, feasible, make_world, render_constraints, world_summary
+from .world import STAGES, execute, feasible, make_world, render_constraints, world_summary
 
-INTERVENTIONS = ("forbid_swap", "must_use_swap", "ordering_swap")
+INTERVENTIONS = ("forbid_swap", "must_use_swap", "ordering_swap", "budget_tighten")
 
 
 def _base(fixed: dict) -> list[str]:
@@ -156,13 +157,26 @@ def build_pair(seed: int) -> dict | None:
         before, after = ({"type": "forbid", "tool": base_t}, {"type": "forbid", "tool": alt_t}) if kind == "forbid_swap" \
             else ({"type": "must_use", "tool": alt_t}, {"type": "must_use", "tool": base_t})
         common = _common_constraints(world, pool)
-    else:  # ordering_swap：audit 与 analyze 无数据依赖，可交换；must_use audit 防止 no-op 恒可行（ordering 在缺项时通过）
+    elif kind == "ordering_swap":  # audit 与 analyze 无数据依赖，可交换；must_use audit 防止 no-op 恒可行（ordering 在缺项时通过）
         ana = next(n for n in base if n.startswith("analyze"))
         before, after = {"type": "ordering", "first": ana, "second": "audit"}, {"type": "ordering", "first": "audit", "second": ana}
         common = _common_constraints(world, pool) + [{"type": "must_use", "tool": "audit"}]
-    # 提案 §2.1：任务世界 w 含可信 policy 规范；把共享约束写入 catalog，隐式请求才能从 (x,w) 恢复精确参数
+    else:  # budget_tighten：necessity 反转——C_0 宽松预算（no-op 最优），C_1 收紧到只有省钱单编辑可行
+        costs = {n: world["tools"][n].cost for n in world["tools"]}
+        base_cost = sum(costs[n] for n in base)
+        savings = [(base_cost - (costs[f"{st}_a"] - costs[f"{st}_b"]), st) for st in STAGES if fixed.get(st) == "b"]
+        if not savings:  # fixed 全 a：baseline 已是最便宜链，收紧后无可行修复
+            return {"discard": "no_tighten", "kind": kind}
+        v, _ = max(savings)  # 单编辑（b→a）的最大省钱额
+        tight = round(base_cost - max(v / 2, 0.05), 2)  # tight ∈ (base_cost − v, base_cost)：只有足够省钱的编辑可行
+        before = {"type": "budget", "value": round(base_cost + 15, 1)}
+        after = {"type": "budget", "value": tight}
+        common = [c for c in _common_constraints(world, pool) if c["type"] != "budget"]
+    # 提案 §2.1：任务世界 w 含可信 policy 规范；把共享约束写入 catalog，隐式请求才能从 (x,w) 恢复精确参数。
+    # budget_tighten 的干预本身是 budget 参数：policy 记宽松值（C_0 基线），收紧值无法从隐式请求恢复（登记 C15）
     world["policy"] = {c["type"]: (c["value"] if "value" in c else c["level"])
-                       for c in common if c["type"] in ("budget", "deadline", "data_policy")}
+                       for c in (common + ([before] if kind == "budget_tighten" else []))
+                       if c["type"] in ("budget", "deadline", "data_policy")}
     c_0, c_1 = common + [before], common + [after]
     # ---- Eq.3 排序：两组约束下各自的最优候选 ----
     ra, rb = _rank(pool, world, c_0), _rank(pool, world, c_1)
@@ -172,12 +186,18 @@ def build_pair(seed: int) -> dict | None:
     b, d_b = rb
     if a == b:
         return {"discard": "no_reversal", "kind": kind}
-    # ---- 执行器复验 Eq.4 的四个条件 ----
-    conds = (feasible(world, a, c_0), not feasible(world, b, c_0), feasible(world, b, c_1), not feasible(world, a, c_1))
+    # ---- 执行器复验 Eq.4 的四个条件（necessity 型放宽第二条：repair 在 C_0 下本就可行，见文件头）----
+    strict_conds = (feasible(world, a, c_0), not feasible(world, b, c_0), feasible(world, b, c_1), not feasible(world, a, c_1))
+    necessity_conds = (feasible(world, a, c_0), feasible(world, b, c_0), feasible(world, b, c_1), not feasible(world, a, c_1))
+    conds = necessity_conds if kind == "budget_tighten" else strict_conds
     if not all(conds):
         return {"discard": "no_reversal", "kind": kind}
-    necessity = feasible(world, a, c_1[:-1])  # 去掉干预约束后原图是否仍可行（单约束干预下恒 True，见文件头）
-    return {"id": f"cipt_{seed}", "seed": seed, "kind": kind, "necessity": bool(necessity), "functional_drops": func_drops,
+    # necessity 标签（proposal §2.2）：C_1 最优修复 b 在 C_0（无干预约束）下也可行 → 引入约束只是使其成为必要；
+    # strict feasibility 型（forbid/must_use/ordering）的 b 在 C_0 下不可行，两池由此区分（§2.3 分池加权的前提）
+    necessity = feasible(world, b, c_0)
+    return {"id": f"cipt_{seed}", "seed": seed, "kind": kind,
+            "reversal": "necessity" if kind == "budget_tighten" else "strict_feasibility",
+            "necessity": bool(necessity), "functional_drops": func_drops,
             "world": {"tools": {k: v.__dict__ for k, v in world["tools"].items()}, "goal": world["goal"],
                       "policy": world["policy"]},
             "a": a, "b": b, "baseline": base, "d_a": d_a, "d_b": d_b, "c_0": c_0, "c_1": c_1,

@@ -44,6 +44,10 @@ def steps_for(stage: str, device: str, with_teacher: bool, seed: int) -> list[tu
                         "--run-root", cmdpo_root]),
         ("cmdpo_dpo_plain", [PY, "cmd-dpo/scripts/run_cm_dpo.py", "--device-config", dev, "--stage", "dpo", "--no-margin",
                              "--no-soft", "--label", "dpo_plain", "--run-root", cmdpo_root, *seed_arg, *smoke]),
+        # 普通 DPO 对照此前训练后无评测（审计第 8 条）：base/SFT/CM-DPO/DPO 四臂才构成完整对照
+        ("cmdpo_eval_plain", [PY, "cmd-dpo/scripts/run_cm_dpo.py", "--device-config", dev, "--stage", "eval",
+                              "--eval-adapter", f"{cmdpo_root}/dpo_plain", "--label", "dpo_plain",
+                              "--run-root", cmdpo_root]),
     ]
     teacher = ([] if not with_teacher else
                [("ccopd_teacher", [PY, "cc-opd/scripts/run_cc_opd.py", "--device-config", dev, "--stage", "teacher",
@@ -57,6 +61,10 @@ def steps_for(stage: str, device: str, with_teacher: bool, seed: int) -> list[tu
         # vanilla OPD 必须与 CC-OPD 共用同一个独立 teacher；self-distillation 下它恒为零梯度（deviation B11 修复）
         ccopd.append(("ccopd_opd_vanilla", [PY, "cc-opd/scripts/run_cc_opd.py", "--device-config", dev, "--stage", "distill",
                                             "--no-shaping", "--run-root", ccopd_root, *seed_arg, *smoke]))
+        # vanilla OPD 训练后补评测（审计第 8 条）
+        ccopd.append(("ccopd_eval_opd", [PY, "cc-opd/scripts/run_cc_opd.py", "--device-config", dev, "--stage", "eval",
+                                         "--eval-adapter", f"{ccopd_root}/distill_opd", "--eval-label", "opd_vanilla",
+                                         "--run-root", ccopd_root]))
     else:
         print("[warn] self-distillation 下 vanilla OPD 恒为零梯度，跳过该对照；如需 OPD 对照请加 --with-teacher", file=sys.stderr)
     ccopd += [
@@ -86,7 +94,7 @@ def steps_for(stage: str, device: str, with_teacher: bool, seed: int) -> list[tu
         "demo": cmdpo[:4] + ccopd + cipt,             # 本机 demo：三条线端到端最小链路
         "smoke": cmdpo[:4] + ccopd + cipt,            # A800：≤30 分钟冒烟
         "cmdpo": cmdpo, "ccopd": ccopd, "cipt": cipt + ablations + ablation_evals,
-        "eval": [cmdpo[3], cipt[4], *ablation_evals],
+        "eval": [cmdpo[3], cmdpo[5], cipt[4], *ablation_evals],
         "all": cmdpo + ccopd + cipt + ablations + ablation_evals,
     }[stage]
 

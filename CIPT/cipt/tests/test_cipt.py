@@ -85,19 +85,23 @@ def test_pairs_satisfy_strict_reversal():
     for r in out["pairs"]:
         w = pairs.load_world(r)
         assert execute(w, r["a"]) and execute(w, r["b"])                      # 功能均可行
-        assert feasible(w, r["a"], r["c_0"]) and not feasible(w, r["b"], r["c_0"])
-        assert feasible(w, r["b"], r["c_1"]) and not feasible(w, r["a"], r["c_1"])   # Eq.4 四条件
+        assert feasible(w, r["a"], r["c_0"]) and feasible(w, r["b"], r["c_1"]) and not feasible(w, r["a"], r["c_1"])
         assert r["c_0"][:-1] == r["c_1"][:-1] and r["intervention"]["index"] == len(r["c_0"]) - 1   # 单约束干预
-        assert r["necessity"] == feasible(w, r["a"], r["c_1"][:-1])         # 必要性反转标签
-        assert r["kind"] in ("forbid_swap", "must_use_swap", "ordering_swap")
+        assert r["necessity"] == feasible(w, r["b"], r["c_0"])             # 必要性标签：修复在 C_0 下是否本就可行
+        assert r["kind"] in ("forbid_swap", "must_use_swap", "ordering_swap", "budget_tighten")
+        assert r["reversal"] == ("necessity" if r["kind"] == "budget_tighten" else "strict_feasibility")
         # §2.2 候选枚举：a/b 都是候选池成员（no-op d=0 或单编辑 d=1）
         assert r["d_a"] in (0, 1) and r["d_b"] in (0, 1)
         if r["kind"] in ("forbid_swap", "must_use_swap"):
+            assert not feasible(w, r["b"], r["c_0"])                          # strict：b 在 C_0 不可行
             # C_1（干预后）下 no-op 可行且 d=0 最优 → b 是 no-op；a 是 C_0 下唯一可行的单编辑
             assert r["b"] == r["baseline"] and r["d_b"] == 0
             assert r["a"] != r["baseline"] and r["d_a"] == 1
-        else:  # ordering_swap：common 含 must_use audit，no-op 不可行，a/b 是 audit 位置变体
-            assert "audit" in r["a"] and "audit" in r["b"] and r["a"] != r["b"]
+        elif r["kind"] == "ordering_swap":  # common 含 must_use audit，no-op 不可行，a/b 是 audit 位置变体
+            assert not feasible(w, r["b"], r["c_0"]) and "audit" in r["a"] and "audit" in r["b"] and r["a"] != r["b"]
+        else:  # budget_tighten：necessity 反转——b 在 C_0 下本就可行，收紧后才成为必要
+            assert feasible(w, r["b"], r["c_0"]) and r["necessity"] is True
+            assert r["a"] == r["baseline"] and r["d_a"] == 0
     assert set(out["stats"]["by_kind"]) >= {"forbid_swap", "must_use_swap"}
     assert out["stats"]["discard_rate"] < 0.5
 
@@ -127,8 +131,13 @@ def test_candidate_pool_and_eq3_rank():
 def test_compiler_parsing_metrics_and_retention():
     assert parse_constraints('x [ {"type": "forbid", "tool": "ingest_b"} ] y') == [{"type": "forbid", "tool": "ingest_b"}]
     assert parse_constraints("no json here") == [] and parse_constraints("[1, 2]") == []
-    rec = pairs.build_pair(7)
-    rec = {k: v for k, v in rec.items() if k != "discard"}
+    # 缺必填字段 / 非法枚举 / 非数值的预测必须判编译失败（此前 {"type":"budget"} 也能通过）
+    assert parse_constraints('[{"type": "budget"}]') == []
+    assert parse_constraints('[{"type": "budget", "value": "200"}]') == []
+    assert parse_constraints('[{"type": "data_policy", "level": "top_secret"}]') == []
+    assert parse_constraints('[{"type": "ordering", "first": "analyze_a"}]') == []
+    assert parse_constraints('[{"type": "hack"}]') == []
+    rec = _pair(7, 11, 13, 17, 19)
     recs = [rec]
     good = {rec["id"]: {"c_0_explicit": rec["c_0"], "c_1_explicit": rec["c_1"], "c_0_implicit": [], "c_1_implicit": []}}
     m = compiler_metrics(recs, good)
@@ -144,11 +153,57 @@ def test_compiler_parsing_metrics_and_retention():
                         "c_1_explicit": rec["c_1"], "c_0_implicit": [], "c_1_implicit": []}}
     keep, stats = retained_pairs(recs, near)
     assert len(keep) == 1 and stats["compiler_mismatch"] == 0
+    # 隐式预测非空但不含干预约束 → 拒绝（此前只查显式，隐式全错也保留）
+    badimpl = {rec["id"]: {"c_0_explicit": rec["c_0"], "c_1_explicit": rec["c_1"],
+                           "c_0_implicit": [{"type": "forbid", "tool": "compose_b"}], "c_1_implicit": rec["c_1"]}}
+    keep, stats = retained_pairs(recs, badimpl)
+    assert len(keep) == 0 and stats["compiler_mismatch"] == 1
+
+
+def test_policy_always_enforced():
+    w = make_world(3)
+    base = [f"{s}_a" for s in ["ingest", "clean", "analyze", "compose", "deliver"]]
+    cost = sum(w["tools"][n].cost for n in base)
+    w["policy"] = {"budget": round(cost - 1, 1)}
+    assert execute(w, base)                                              # 功能可行
+    assert feasible(w, base, []) is False                                # policy 独立生效（不传请求约束也不可行）
+    assert feasible(w, base, [{"type": "budget", "value": cost}]) is False  # 请求约束宽松不能豁免 policy
+    w["policy"] = {"budget": round(cost + 1, 1)}
+    assert feasible(w, base, [])
+
+
+def test_epoch_window_full_coverage():
+    from common.training import epoch_window
+    n, span = 119, 10
+    seen = set()
+    for step in range(-(-n // span)):
+        seen |= set(epoch_window(n, step, span, seed=0))
+    assert seen == set(range(n))                       # 一轮训练覆盖全部样本（旧滑窗实现只覆盖 ~63%）
+    w = epoch_window(n, 3, span, seed=0)
+    assert len(w) == span and len(set(w)) == span      # 窗口内无重复
+    w2 = epoch_window(25, 4, 10, seed=1)               # 跨 epoch 边界衔接
+    assert len(w2) == 10 and len(set(w2)) == 10
+
+
+def _pair(*seeds):
+    """取第一个构造成功的配对样本（budget_tighten 引入后部分 seed 会 discard）。"""
+    for s in seeds:
+        r = pairs.build_pair(s)
+        if "c_0" in r:
+            return r
+    raise AssertionError(f"seeds {seeds} 全部 discard")
 
 
 # ---------------- batch_specs：reference 配对索引（回归：旧实现对展平列表截前缀，batch>1 时错配） ----------------
 def test_batch_specs_reference_alignment():
-    rs = [{k: v for k, v in pairs.build_pair(s).items() if k != "discard"} for s in (7, 11)]
+    rs = []
+    for s in (7, 11, 13, 17, 19, 23, 29, 31):
+        r = pairs.build_pair(s)
+        if "c_0" in r:
+            rs.append(r)
+        if len(rs) == 2:
+            break
+    assert len(rs) == 2
     all_specs, ref_specs = batch_specs(rs, "gold")
     assert len(all_specs) == 16 and len(ref_specs) == 8
     # reference 必须是"每样本前 4 项"：样本 0 的 [0:4] + 样本 1 的 [8:12]，而不是展平列表的前 8 项
@@ -173,12 +228,15 @@ def test_implicit_request_recoverable_from_world():
             assert not re.search(r"\d", txt), txt
             for tool in w["tools"]:
                 assert tool not in txt, (tool, txt)
-        assert r["world"]["policy"] == {c["type"]: (c["value"] if "value" in c else c["level"])
-                                        for c in r["c_0"][:-1] if c["type"] in ("budget", "deadline", "data_policy")}
+        pol = r["world"]["policy"]
+        assert set(pol) >= {"deadline", "data_policy"}
+        if "budget" in pol:  # budget_tighten 记宽松基线值（收紧值隐式不可恢复，deviation C15）
+            budgets = [c["value"] for c in r["c_0"] if c["type"] == "budget"]
+            assert pol["budget"] in budgets
 
 
 def test_retained_rejects_broken_reversal():
-    rec = {k: v for k, v in pairs.build_pair(7).items() if k != "discard"}
+    rec = _pair(7, 11, 13, 17, 19)
     iv = rec["intervention"]
     # 干预约束都在预测列表里，但预算预测为 0 使 a 也不可行 → Eq.4 反转不成立，必须丢弃
     bad = {rec["id"]: {"c_0_explicit": [{"type": "budget", "value": 0}, iv["before"]],
