@@ -24,7 +24,8 @@ from common.preflight import code_hash  # noqa: E402
 
 ENV = {**os.environ, "PYTHONPATH": os.pathsep.join([str(ROOT), str(ROOT / "cmd-dpo"), str(ROOT / "cc-opd"), str(ROOT / "cipt")])}
 PY = sys.executable
-PROTOCOL = "paper_alignment_v3"
+PROTOCOL = "table_teacher_v4"
+CMDPO_PROTOCOL = "dual_domain_v4"
 DATA_SEED = 0  # 数据划分固定 seed 0；训练 seed 由 --seed 控制（多 seed 共用同一份数据切分）
 
 
@@ -35,14 +36,15 @@ def steps_for(stage: str, device: str, with_teacher: bool, seed: int) -> list[tu
     seed_arg = ["--seed", str(seed)]
     mode = stage if stage in ("demo", "smoke") else "experiment"
     suffix = f"{PROTOCOL}/{device}/{mode}"
-    cmdpo_root = f"runs/cmdpo/{suffix}/seed{seed}"
-    ccopd_root = f"runs/ccopd/shuffled_epochs_v3/{device}/{mode}/seed{seed}"
-    cipt_root = f"runs/cipt/compiled_sft_v5/{device}/{mode}/seed{seed}"
-    cmdpo_data_size = (["--n", "64"] if mode in ("demo", "smoke") else
+    cmdpo_root = f"runs/cmdpo/{CMDPO_PROTOCOL}/{device}/{mode}/seed{seed}"
+    ccopd_root = f"runs/ccopd/table_teacher_v4/{device}/{mode}/seed{seed}"
+    cipt_root = f"runs/cipt/compiled_sft_v6/{device}/{mode}/seed{seed}"
+    cmdpo_data_size = (["--target-pairs", "48", "--target-eval", "16"] if mode in ("demo", "smoke") else
                        ["--target-pairs", "15000", "--target-eval", "3000"])
+    retail_demo = ["--retail-world", '{"products_per_category":4}'] if mode in ("demo", "smoke") else []
     cmdpo = [
         ("cmdpo_prepare", [PY, "cmd-dpo/scripts/prepare_data.py", "--device-config", dev,
-                            *cmdpo_data_size, "--seed", str(DATA_SEED)]),
+                            *cmdpo_data_size, *retail_demo, "--domains", "mixed", "--seed", str(DATA_SEED)]),
         ("cmdpo_sft", [PY, "cmd-dpo/scripts/run_cm_dpo.py", "--device-config", dev, "--stage", "sft",
                        "--run-root", cmdpo_root, *seed_arg, *smoke]),
         ("cmdpo_dpo", [PY, "cmd-dpo/scripts/run_cm_dpo.py", "--device-config", dev, "--stage", "dpo",
@@ -56,6 +58,14 @@ def steps_for(stage: str, device: str, with_teacher: bool, seed: int) -> list[tu
                               "--eval-adapter", f"{cmdpo_root}/dpo_plain", "--label", "dpo_plain",
                               "--run-root", cmdpo_root]),
     ]
+    if mode == "experiment":
+        for label, options in (("cm_dpo_raw", ["--severity-mode", "raw"]), ("cm_dpo_nosoft", ["--no-soft"])):
+            cmdpo += [
+                (f"cmdpo_{label}", [PY, "cmd-dpo/scripts/run_cm_dpo.py", "--device-config", dev, "--stage", "dpo",
+                                    "--label", label, *options, "--run-root", cmdpo_root, *seed_arg]),
+                (f"cmdpo_eval_{label}", [PY, "cmd-dpo/scripts/run_cm_dpo.py", "--device-config", dev, "--stage", "eval",
+                                         "--eval-adapter", f"{cmdpo_root}/{label}", "--label", label, "--run-root", cmdpo_root]),
+            ]
     teacher = ([] if not with_teacher else
                [("ccopd_teacher", [PY, "cc-opd/scripts/run_cc_opd.py", "--device-config", dev, "--stage", "teacher",
                                    "--run-root", ccopd_root, *seed_arg, *smoke])])
@@ -67,11 +77,23 @@ def steps_for(stage: str, device: str, with_teacher: bool, seed: int) -> list[tu
     if with_teacher:
         # vanilla OPD 必须与 CC-OPD 共用同一个独立 teacher；self-distillation 下它恒为零梯度（deviation B11 修复）
         ccopd.append(("ccopd_opd_vanilla", [PY, "cc-opd/scripts/run_cc_opd.py", "--device-config", dev, "--stage", "distill",
-                                            "--no-shaping", "--run-root", ccopd_root, *seed_arg, *smoke]))
+                                            "--no-shaping", "--run-root", ccopd_root, *seed_arg,
+                                            *(smoke if mode != "experiment" else ["--steps", "3000"])]))
+        if mode == "experiment":
+            ccopd.append(("ccopd_snapshot_opd3000", [PY, "scripts/snapshot_adapter.py", "--source", f"{ccopd_root}/distill_opd",
+                                                   "--out", f"{ccopd_root}/distill_opd_3000", "--step", "3000"]))
         # vanilla OPD 训练后补评测（审计第 8 条）
         ccopd.append(("ccopd_eval_opd", [PY, "cc-opd/scripts/run_cc_opd.py", "--device-config", dev, "--stage", "eval",
-                                         "--eval-adapter", f"{ccopd_root}/distill_opd", "--eval-label", "opd_vanilla",
+                                         "--eval-adapter", f"{ccopd_root}/distill_opd_3000" if mode == "experiment" else f"{ccopd_root}/distill_opd", "--eval-label", "opd_vanilla",
                                          "--run-root", ccopd_root]))
+        if mode == "experiment":
+            ccopd += [
+                ("ccopd_opd_saturate", [PY, "cc-opd/scripts/run_cc_opd.py", "--device-config", dev, "--stage", "distill",
+                                        "--no-shaping", "--run-root", ccopd_root, *seed_arg, "--steps", "6000"]),
+                ("ccopd_eval_opd_6000", [PY, "cc-opd/scripts/run_cc_opd.py", "--device-config", dev, "--stage", "eval",
+                                         "--eval-adapter", f"{ccopd_root}/distill_opd", "--eval-label", "opd_vanilla_6000",
+                                         "--run-root", ccopd_root]),
+            ]
     else:
         print("[warn] self-distillation 下 vanilla OPD 恒为零梯度，跳过该对照；如需 OPD 对照请加 --with-teacher", file=sys.stderr)
     ccopd += [
@@ -81,7 +103,8 @@ def steps_for(stage: str, device: str, with_teacher: bool, seed: int) -> list[tu
                         "--eval-adapter", f"{ccopd_root}/distill_cc_opd", "--eval-label", "cc_opd", "--run-root", ccopd_root]),
     ]
     cipt = [
-        ("cipt_prepare", [PY, "cipt/scripts/run_cipt.py", "--device-config", dev, "--stage", "prepare", "--seed", str(DATA_SEED)]),
+        ("cipt_prepare", [PY, "cipt/scripts/run_cipt.py", "--device-config", dev, "--stage", "prepare", "--seed", str(DATA_SEED),
+                          *(["--n", "15000"] if mode == "experiment" else [])]),
         ("cipt_compiler", [PY, "cipt/scripts/run_cipt.py", "--device-config", dev, "--stage", "compiler",
                            "--run-root", cipt_root, *seed_arg, *compiler_smoke]),
         ("cipt_sft", [PY, "cipt/scripts/run_cipt.py", "--device-config", dev, "--stage", "sft",
@@ -104,9 +127,12 @@ def steps_for(stage: str, device: str, with_teacher: bool, seed: int) -> list[tu
                                             "--eval-model-key", "cc_opd.teacher", "--run-root", ccopd_root]))
     # Data and adapters cannot cross device/protocol/smoke boundaries. Data seed remains shared.
     for line, commands in (("cmdpo", cmdpo), ("ccopd", ccopd), ("cipt", cipt + ablations + ablation_evals)):
-        data_dir = (f"data/processed/cipt/bounded_edits_v3/{device}/{mode}" if line == "cipt"
-                    else f"data/processed/{line}/{suffix}")
+        data_dir = (f"data/processed/cipt/bounded_edits_v4/{device}/{mode}" if line == "cipt" else
+                    f"data/processed/cmdpo/{CMDPO_PROTOCOL}/{device}/{mode}" if line == "cmdpo" else
+                    f"data/processed/{line}/{suffix}")
         for name, cmd in commands:
+            if name == "ccopd_snapshot_opd3000":
+                continue
             cmd += ["--out" if name == "cmdpo_prepare" else "--data", data_dir]
             if "--seed" not in cmd:
                 cmd += ["--seed", str(seed if "prepare" not in name else DATA_SEED)]
@@ -115,9 +141,9 @@ def steps_for(stage: str, device: str, with_teacher: bool, seed: int) -> list[tu
     ccopd_evals = [(name, cmd) for name, cmd in ccopd if "--stage" in cmd and cmd[cmd.index("--stage") + 1] == "eval"]
     return {
         "demo": cmdpo[:4] + ccopd + cipt,             # 本机 demo：三条线端到端最小链路
-        "smoke": cmdpo[:4] + ccopd + cipt,            # A800：≤30 分钟冒烟
+        "smoke": cmdpo[:4] + ccopd + cipt,            # 冒烟耗时取决于 compiler 收敛与硬件
         "cmdpo": cmdpo, "ccopd": ccopd, "cipt": cipt + ablations + ablation_evals,
-        "eval": [cmdpo[3], cmdpo[5], *ccopd_evals, cipt[4], *ablation_evals],
+        "eval": [(name, cmd) for name, cmd in cmdpo if name.startswith("cmdpo_eval")] + ccopd_evals + [cipt[4]] + ablation_evals,
         "all": cmdpo + ccopd + cipt + ablations + ablation_evals,
     }[stage]
 

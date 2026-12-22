@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import random
+from datetime import date, timedelta
 
 from . import dccg
 from .schema import Plan, PlanItem
@@ -122,6 +123,8 @@ def build_instance(seed: int, world_kwargs: dict | None = None) -> dict | None:
     slack = rng.choice([0.08, 0.15, 0.25])
     budget = round(verdict.true_cost * (1 + slack), 2)
     profile = dccg.make_profile(budget=budget, days=max(i.day for i in plan.items), eta=n_visits)
+    start = date(2027, 1, 1) + timedelta(days=seed % 365)
+    profile.update(start_date=start.isoformat(), end_date=(start + timedelta(days=profile["days"] - 1)).isoformat())
     plan.total_stated_cost = verdict.true_cost
     final = verify_travel(plan, profile, kb)
     from .schema import parse_plan
@@ -309,13 +312,21 @@ def sft_record(inst: dict) -> dict:
 
 def synthesize(n: int | None = None, seed: int = 0, world_kwargs: dict | None = None, kinds=EDIT_KINDS,
                pair_tries: int = 6, target_pairs: int | None = None, target_eval: int | None = None,
-               max_instances: int | None = None) -> dict:
+               max_instances: int | None = None, domain: str = "travel") -> dict:
     """返回 SFT、verified pairs 和 held-out 评测样本。
 
     ``n`` 保留旧协议的“原始实例数”语义。论文报告的是 verified pairs，
     因而新协议可传 ``target_pairs``，循环合成直到达到精确 pair 数（随后截断
     到目标数）。两种模式互斥；旧调用不受影响。
     """
+    if domain not in ("travel", "retail"):
+        raise ValueError(f"unknown domain: {domain}")
+    build, make, to_sft = build_instance, make_pair, sft_record
+    if domain == "retail":
+        from . import retail
+        build, make, to_sft = retail.build_instance, retail.make_pair, retail.sft_record
+        if kinds == EDIT_KINDS:
+            kinds = retail.EDIT_KINDS
     if (n is None) == (target_pairs is None):
         raise ValueError("synthesize requires exactly one of n or target_pairs")
     if target_pairs is not None and target_pairs < 1:
@@ -335,22 +346,25 @@ def synthesize(n: int | None = None, seed: int = 0, world_kwargs: dict | None = 
         return ((len(sft) + len(evals) >= n) if n is not None else
                 (len(pairs) >= target_pairs and len(evals) >= target_eval))
     while not done() and s < seed + limit:
-        inst = build_instance(s, world_kwargs)
+        inst = build(s, world_kwargs)
         s += 1
         if inst is None:
             stats["failed_instances"] += 1
             continue
         stats["instances"] += 1
         if len(evals) * 4 <= len(sft):  # 1:4 留出
-            evals.append({"id": f"eval_{inst['seed']}", "system_prompt": inst["system_prompt"], "query": inst["query"],
+            evals.append({"domain": domain, "seed": inst["seed"], "id": f"{domain}_eval_{inst['seed']}", "system_prompt": inst["system_prompt"], "query": inst["query"],
                           "profile": inst["profile"], "prefs": inst["prefs"], "kb": inst["kb"]})
             continue
-        sft.append(sft_record(inst))
+        sr = to_sft(inst)
+        sr.update(domain=domain, seed=inst["seed"])
+        sft.append(sr)
         rng = random.Random(10_000 + inst["seed"])
         for _ in range(pair_tries):
             stats["pair_candidates"] += 1
-            pr = make_pair(inst, rng, kinds)
+            pr = make(inst, rng, kinds)
             if pr:
+                pr["domain"] = domain
                 pairs.append(pr)
                 stats["pair_accepted"] += 1
                 stats["by_kind"][pr["edit_kind"]] = stats["by_kind"].get(pr["edit_kind"], 0) + 1
@@ -365,3 +379,32 @@ def synthesize(n: int | None = None, seed: int = 0, world_kwargs: dict | None = 
     if target_pairs is not None and not stats["target_reached"]:
         raise RuntimeError(f"Unable to synthesize target_pairs={target_pairs}, target_eval={target_eval}; got pairs={len(pairs)}, eval={len(evals)} after {stats['instances']} instances")
     return {"sft": sft, "pairs": pairs, "eval": evals, "stats": stats}
+
+
+def synthesize_mixed(*, target_pairs: int = 15000, target_eval: int = 3000, seed: int = 0,
+                     world_kwargs=None, retail_world_kwargs=None, max_instances=None) -> dict:
+    """Table 2's 56:44 domain ratio; SFT contains only verified pair winners.
+
+    Benchmark labels are never used. Internal held-out worlds are disjoint by
+    (domain, seed). Shuffling is deterministic and shared by all training arms.
+    """
+    if target_pairs < 2 or target_eval < 2:
+        raise ValueError("mixed synthesis requires at least two pairs and two eval worlds")
+    travel_n = max(1, min(target_pairs - 1, (target_pairs * 56 + 50) // 100))
+    travel_eval = max(1, min(target_eval - 1, (target_eval * 56 + 50) // 100))
+    out = {"sft": [], "pairs": [], "eval": [], "stats": {"protocol": "dual_domain_v4", "domains": {}}}
+    for domain, count, ev in (("travel", travel_n, travel_eval), ("retail", target_pairs - travel_n, target_eval - travel_eval)):
+        part = synthesize(seed=seed, target_pairs=count, target_eval=ev, domain=domain,
+                          world_kwargs=world_kwargs if domain == "travel" else retail_world_kwargs, max_instances=max_instances)
+        winners = {p["seed"] for p in part["pairs"]}
+        part["sft"] = [r for r in part["sft"] if r["seed"] in winners]
+        if len(part["sft"]) != count:
+            raise RuntimeError(f"{domain}: SFT winners and verified pairs disagree")
+        for key in ("sft", "pairs", "eval"):
+            out[key].extend(part[key])
+        out["stats"]["domains"][domain] = {**part["stats"], "sft": len(part["sft"]), "pairs": count, "eval": ev}
+    for index, key in enumerate(("sft", "pairs", "eval")):
+        random.Random(seed + 90_001 + index).shuffle(out[key])
+    out["stats"].update(target_pairs=target_pairs, target_eval=target_eval, target_reached=True,
+                        sft=len(out["sft"]), pairs=len(out["pairs"]), eval=len(out["eval"]))
+    return out

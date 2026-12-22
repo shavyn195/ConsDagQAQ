@@ -1,12 +1,13 @@
 """GRPO-IR teacher 训练（论文 Table 5）：reward = 1 当且仅当全部约束满足；组内 mean/std 归一化优势。
 
 官方 teacher checkpoint 未公开，因此提供两条路径：
-  (a) 自训 GRPO-IR teacher（本模块，只用规则可验证的 ifeval_like 行）；
+  (a) 自训 GRPO-IR teacher（本模块，IFEval/IFBench + MulDimIF 表格规则行）；
   (b) 降级为 self-distillation：teacher = 冻结的 student 初始权重（论文 Table 1 的 self-CC-OPD 对照）。
 """
 from __future__ import annotations
 
 import time
+from collections import Counter
 from pathlib import Path
 
 import torch
@@ -17,11 +18,24 @@ from common.training import epoch_window, finish_step, load_checkpoint, make_opt
 from .hir import train_rows
 from .ppo import _student_logps, eligible_rows, rollout
 from .reward import grpo_advantages, ppo_policy_loss
-from .verifier import verify_response
+from .verifier import check_response, verify_response
 
 PAPER_TEACHER = {"lr": 1e-6, "group_size": 8, "rollout_batch": 64, "ppo_batch": 256, "warmup_steps": 20,
                  "temperature": 0.99, "top_p": 0.99, "top_k": 100, "clip_low": 0.2, "clip_high": 0.27, "max_steps": 500,
                  "max_prompt_len": 2048, "max_response_len": 2048}  # Table 5：prompt/response 2048/2048
+
+
+def supported_teacher_rows(rows):
+    """Resolve scorer support before sampling. Unsupported labels are not failed answers."""
+    kept, counts = [], Counter()
+    for row in rows:
+        supported = check_response("", row["ground_truth"], row["kind"], prompt=row["prompt"]) is not None
+        counts[row["kind"] + ("/supported" if supported else "/unsupported")] += 1
+        if supported:
+            kept.append(row)
+    if not kept:
+        raise ValueError("No supported teacher rows")
+    return kept, dict(counts)
 
 
 def run_grpo_teacher(cfg, *, data_path: str, run_dir: str, steps: int | None = None, lr: float | None = None,
@@ -31,7 +45,7 @@ def run_grpo_teacher(cfg, *, data_path: str, run_dir: str, steps: int | None = N
     model, tok = load_causal_lm(cfg, "cc_opd.teacher", lora_train_key="cc_opd")
     model.to(device).train()
     enable_gradient_checkpointing(model)
-    rows = [r for r in train_rows(data_path) if r["kind"] == "ifeval_like"]  # 仅规则可验证行（deviation B3），且排除 held-out
+    rows, verifier_coverage = supported_teacher_rows(train_rows(data_path))
     rows, coverage = eligible_rows(cfg, tok, rows)
     total = steps or int(cfg.get("demo.steps", default=0)) or PAPER_TEACHER["max_steps"]
     lr = lr or PAPER_TEACHER["lr"]
@@ -40,7 +54,7 @@ def run_grpo_teacher(cfg, *, data_path: str, run_dir: str, steps: int | None = N
     run_dir = Path(run_dir)
     start = load_checkpoint(run_dir, model, opt, sch)
     log = log or RunLogger("grpo_teacher", cfg.path("log_dir"), {"steps": total, "lr": lr, "device": cfg.name, "seed": seed,
-                                                                 "sampling": "shuffled_epochs_v3", **coverage})
+                                                                 "sampling": "table_teacher_v4", "verifier_coverage": verifier_coverage, **coverage})
     micro, pad = int(tcfg["micro_batch"]), tok.pad_token_id
     group = int(tcfg["rollouts_per_prompt"])  # 正式实验按 Table 5 设为 8
     step, t0 = start, time.time()
@@ -49,7 +63,8 @@ def run_grpo_teacher(cfg, *, data_path: str, run_dir: str, steps: int | None = N
         samples = rollout(cfg, model, tok, batch_rows, group, temperature=PAPER_TEACHER["temperature"],
                           top_p=PAPER_TEACHER["top_p"], top_k=PAPER_TEACHER["top_k"],
                           max_new_tokens=PAPER_TEACHER["max_response_len"])
-        rewards = [verify_response(tok.decode(s["response_ids"], skip_special_tokens=True), s["row"]["ground_truth"], s["row"]["kind"]) for s in samples]
+        rewards = [verify_response(tok.decode(s["response_ids"], skip_special_tokens=True), s["row"]["ground_truth"],
+                                   s["row"]["kind"], prompt=s["row"]["prompt"]) for s in samples]
         # 过滤前先记下每条样本所属 prompt 组号，避免过滤后 k//group 重新编号导致跨组错配
         sample_groups = [k // group for k in range(len(samples))]
         keep = [i for i, r in enumerate(rewards) if r is not None and samples[i]["response_ids"]]

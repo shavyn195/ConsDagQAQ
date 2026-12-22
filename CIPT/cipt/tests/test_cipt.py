@@ -88,10 +88,10 @@ def test_pairs_satisfy_strict_reversal():
         assert feasible(w, r["a"], r["c_0"]) and feasible(w, r["b"], r["c_1"]) and not feasible(w, r["a"], r["c_1"])
         assert r["c_0"][:-1] == r["c_1"][:-1] and r["intervention"]["index"] == len(r["c_0"]) - 1   # 单约束干预
         assert r["necessity"] == feasible(w, r["b"], r["c_0"])             # 必要性标签：修复在 C_0 下是否本就可行
-        assert r["kind"] in ("forbid_swap", "must_use_swap", "ordering_swap", "budget_tighten")
-        assert r["reversal"] == ("necessity" if r["kind"] == "budget_tighten" else "strict_feasibility")
+        assert r["kind"] in pairs.INTERVENTIONS
+        assert r["reversal"] == ("necessity" if r["kind"].endswith("_tighten") else "strict_feasibility")
         # §2.2 候选枚举：a/b 都是候选池成员（no-op d=0 或单编辑 d=1）
-        assert r["d_a"] in (0, 1) and r["d_b"] in (0, 1)
+        assert r["d_a"] in (0, 1, 2) and r["d_b"] in (0, 1, 2)
         if r["kind"] in ("forbid_swap", "must_use_swap"):
             assert not feasible(w, r["b"], r["c_0"])                          # strict：b 在 C_0 不可行
             # C_1（干预后）下 no-op 可行且 d=0 最优 → b 是 no-op；a 是 C_0 下唯一可行的单编辑
@@ -103,7 +103,10 @@ def test_pairs_satisfy_strict_reversal():
             assert feasible(w, r["b"], r["c_0"]) and r["necessity"] is True
             assert r["a"] == r["baseline"] and r["d_a"] == 0
     assert set(out["stats"]["by_kind"]) >= {"forbid_swap", "must_use_swap"}
-    assert out["stats"]["discard_rate"] < 0.5
+    # Equal retained quotas deliberately resample rare data-policy reversals;
+    # candidate rejection rate is not a validity/quality acceptance threshold.
+    assert set(out["stats"]["by_kind"].values()) == {5}
+    assert 0 <= out["stats"]["discard_rate"] < 1
 
 
 def test_candidate_pool_and_eq3_rank():
@@ -118,7 +121,7 @@ def test_candidate_pool_and_eq3_rank():
     base = [f"{st}_a" for st in ("ingest", "clean", "analyze", "compose", "deliver")]
     assert pairs.execute(w, base[:1] + ["audit"] + base[1:]) is False
     audits = [g for g, _ in pool if "audit" in g]
-    assert audits and all(g.index("audit") > g.index("clean_a") for g in audits)
+    assert audits and all(g.index("audit") > next(i for i, n in enumerate(g) if n.startswith("clean_")) for g in audits)
     assert all(pairs.execute(w, g) for g, _ in pool)
     # Eq.3：K_C(a) = (可行优先, −d 次之)。禁掉 no-op 用到的 ingest_a → 唯一可行是换 ingest 的单编辑
     a, d = _rank(pool, w, [{"type": "forbid", "tool": "ingest_a"}])

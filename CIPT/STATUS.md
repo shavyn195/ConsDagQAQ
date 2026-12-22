@@ -1,3 +1,15 @@
+# 当前生效状态：双域 v4 / CIPT v6（2026-12-23）
+
+retail 已实现并物化：CM-DPO 8,400 travel + 6,600 retail verified pairs，15,000 SFT winners，3,000 disjoint held-out；全量审计 0 错误。CC-OPD 已接 3,608 table 行，teacher 可用监督增至 10,347（长度过滤前）。新增四套官方数据/评分入口：IFEval 541、IFBench 294、MulDimIF 1,200、NaturalPlan 本地固定选集 200。
+
+CIPT 新增 deadline/data-policy necessity、d≤2、compiler xN；正式 15,000 对六类等配额，使用新数据/训练根。三 seed 与消融/外部评测的 204 步计划已生成，**不代表训练完成**。
+
+retail 已用真实 Qwen3-0.6B+LoRA 完成 1 步 SFT + 1 步 DPO + 三臂生成评分功能冒烟。服务器已归档旧 CM-DPO v3 目录，并完成 v4 CM/CIPT CPU prepare 与 Qwen3-4B tokenizer 审计（0 超长、0 结构错误）；GPU 访问仍被拒绝，没有启动正式训练。**不能封笔，也不能声称两篇论文绝对分数或 CIPT 主比较已完成。**
+
+完整证据、范围、剩余问题和命令见 [v4 验收页](docs/PAPER_ALIGNMENT_V4.md)。下面均是历史快照，与本节冲突时以本节为准。
+
+---
+
 # 当前生效状态：paper_alignment_v2（2026-12-22）
 
 已修复剩余 gold 回退、隐式预测漏认证、necessity 预算公式与过滤、全量指标分母；补齐 G0/稳定节点/单编辑脚本及生成执行验证闭环。CM-DPO 默认回到论文 verifier 范围，增强检查可选；severity 默认 normalized。Qwen + LoRA 保留。

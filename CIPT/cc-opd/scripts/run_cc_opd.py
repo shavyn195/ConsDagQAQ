@@ -18,7 +18,7 @@ from common.runtime import set_seed
 
 ROOT = Path(__file__).resolve().parents[2]
 RAW = ROOT / "data" / "raw" / "cc_opd" / "hir" / "HIR_trainv1.jsonl"
-PROCESSED = ROOT / "data" / "processed" / "ccopd" / "paper_alignment_v2"
+PROCESSED = ROOT / "data" / "processed" / "ccopd" / "table_teacher_v4"
 
 
 def main():
@@ -48,7 +48,7 @@ def main():
     if a.stage in ("prepare", "all"):
         preflight(cfg, "ccopd_prepare", require_gpu=False)
         rows = load_hir(RAW)
-        with open(processed / "hir.jsonl", "w", encoding="utf-8") as f:
+        with open(processed / "hir.jsonl", "w", encoding="utf-8", newline="\n") as f:
             for r in rows:
                 f.write(json.dumps(r, ensure_ascii=False) + "\n")
         stats = hir_stats(rows)
@@ -58,7 +58,7 @@ def main():
     data = str(processed / "hir.jsonl")
     if a.stage in ("teacher", "all") and not a.skip_teacher:
         preflight(cfg, "ccopd_teacher")
-        bind_run(Path(a.run_root) / "teacher", {"protocol": "shuffled_epochs_v3", "config": cfg.raw, "seed": a.seed,
+        bind_run(Path(a.run_root) / "teacher", {"protocol": "table_teacher_v4", "config": cfg.raw, "seed": a.seed,
                                                "data": fingerprint_files([Path(data), processed / "eval_ids.json"])})
         from ccopd.grpo import run_grpo_teacher
         print(json.dumps(run_grpo_teacher(cfg, data_path=data, run_dir=f"{a.run_root}/teacher", steps=a.steps, seed=a.seed)))
@@ -73,7 +73,7 @@ def main():
         teacher_adapter = str(teacher_path) if not a.skip_teacher else None
         kw = {k: v for k, v in {"lam": a.lam, "c": a.c, "rho": a.rho, "rollout_batch": a.rollout_batch}.items() if v is not None}
         label = "opd" if a.no_shaping else "cc_opd"
-        bind_run(Path(a.run_root) / f"distill_{label}", {"protocol": "shuffled_epochs_v3", "config": cfg.raw, "seed": a.seed,
+        bind_run(Path(a.run_root) / f"distill_{label}", {"protocol": "table_teacher_v4", "config": cfg.raw, "seed": a.seed,
                   "data": fingerprint_files([Path(data), processed / "eval_ids.json"]), "options": kw,
                   "shaping": not a.no_shaping, "self_teacher": a.skip_teacher,
                   "teacher": fingerprint_files(sorted(teacher_path.glob("*"))) if teacher_adapter else None})

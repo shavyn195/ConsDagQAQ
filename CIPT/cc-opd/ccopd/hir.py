@@ -120,7 +120,7 @@ def write_split(rows: list[dict], out_dir) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     train_part, eval_part = split_rows(rows)
     for name, part in (("train.jsonl", train_part), ("eval.jsonl", eval_part)):
-        with open(out_dir / name, "w", encoding="utf-8") as f:
+        with open(out_dir / name, "w", encoding="utf-8", newline="\n") as f:
             for r in part:
                 f.write(json.dumps(r, ensure_ascii=False) + "\n")
     ids = [r["id"] for r in eval_part]

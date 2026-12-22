@@ -19,6 +19,7 @@ PY="$VENV/bin/python"
 grep -vE '^(torch|torchvision|torchaudio|triton)==' env/requirements.lock.txt > "$DATA_ROOT/requirements.server.txt"
 "$PY" -m pip install -r "$DATA_ROOT/requirements.server.txt"
 "$PY" -m pip install --no-deps --ignore-installed -r "$DATA_ROOT/requirements.server.txt"
+"$PY" -m pip install -r env/requirements.scorers.txt
 if [[ ! -f "$NLTK_DATA/tokenizers/punkt_tab.zip" || ! -f "$NLTK_DATA/tokenizers/punkt.zip" ]]; then
   timeout 120 "$PY" -c "import nltk; nltk.download('punkt_tab', download_dir='$NLTK_DATA'); nltk.download('punkt', download_dir='$NLTK_DATA')" \
     || echo "警告：NLTK 数据下载失败；请从可信环境手动补齐到 $NLTK_DATA/tokenizers/"

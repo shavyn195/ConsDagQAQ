@@ -26,9 +26,10 @@ def test_necessity_is_present_and_certified_in_both_forms():
     kept, stats = retained_pairs(rs, {r["id"]: _pred(r) for r in rs})
     assert len(kept) == len(rs) and stats["discard_rate"] == 0
     for r in ns:
-        assert r["d_a"] == 0 and r["d_b"] == 1
-        assert "restricted budget" in r["request_1_implicit"]
-        assert r["world"]["policy_options"]["restricted_budget"] == r["intervention"]["after"]["value"]
+        assert r["d_a"] == 0 and r["d_b"] in (1, 2)
+        after = r["intervention"]["after"]
+        assert "restricted" in r["request_1_implicit"]
+        assert r["world"]["policy_options"]["restricted_" + after["type"]] == after.get("value", after.get("level"))
 
 
 def test_compiler_malformed_items_fail_the_whole_prediction():
@@ -100,7 +101,7 @@ def test_implicit_ordering_names_the_analyze_variant():
 
 
 def test_planner_context_hides_intervention_only_policy_options():
-    r = next(r for r in pairs.synthesize(40, seed=3)["pairs"] if r["reversal"] == "necessity")
+    r = next(r for r in pairs.synthesize(40, seed=3)["pairs"] if r["kind"] == "budget_tighten")
     option = str(r["world"]["policy_options"]["restricted_budget"])
     assert "Workspace policy options" in compiler_context(r, r["request_1_implicit"])
     for constraints in (r["c_0"], r["c_1"], []):

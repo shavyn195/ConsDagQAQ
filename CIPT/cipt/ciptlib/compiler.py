@@ -31,6 +31,8 @@ def compiler_examples(records: list[dict]) -> list[dict]:
         for key in ("request_0_explicit", "request_1_explicit", "request_0_implicit", "request_1_implicit"):
             cs = r["c_0"] if key.startswith("request_0") else r["c_1"]
             out.append({"prompt": compiler_context(r, r[key]), "target": json.dumps(cs), "pair_id": r["id"]})
+        if "request_N" in r:
+            out.append({"prompt": compiler_context(r, r["request_N"]), "target": "[]", "pair_id": r["id"]})
     return out
 
 
@@ -100,6 +102,9 @@ def predict(cfg, model, tok, records: list[dict]) -> dict:
                        ("request_0_implicit", "c_0"), ("request_1_implicit", "c_1")):
             keys.append((r["id"], c, "implicit" if "implicit" in key else "explicit"))
             enc_list.append(prompt_ids(tok, "You are the constraint compiler.", compiler_context(r, r[key])))
+        if "request_N" in r:
+            keys.append((r["id"], "c_N", "unconstrained"))
+            enc_list.append(prompt_ids(tok, COMPILER_SYSTEM, compiler_context(r, r["request_N"])))
     bs = int(cfg.get("inference.decode.eval_batch", default=4))
     outs = []
     tok.padding_side = "left"
@@ -113,7 +118,9 @@ def predict(cfg, model, tok, records: list[dict]) -> dict:
     worlds = {r["id"]: load_world(r) for r in records}
     preds = {}
     for (pid, c, form), text in zip(keys, outs):
-        preds.setdefault(pid, {})[f"{c}_{form}"] = parse_constraints(text, worlds[pid])
+        value, valid = parse_constraint_result(text, worlds[pid])
+        preds.setdefault(pid, {})[f"{c}_{form}"] = value
+        preds[pid][f"{c}_{form}_valid"] = valid
     return preds
 
 
@@ -123,15 +130,20 @@ def _valid_constraint(c, world=None) -> bool:
 
 
 def parse_constraints(text: str, world: dict | None = None) -> list:
+    return parse_constraint_result(text, world)[0]
+
+
+def parse_constraint_result(text: str, world: dict | None = None) -> tuple[list, bool]:
     body = split_trace(text)[1]
     s, e = body.find("["), body.rfind("]")
     if s == -1 or e == -1:
-        return []
+        return [], False
     try:
         obj = json.loads(body[s:e + 1])
     except json.JSONDecodeError:
-        return []
-    return obj if isinstance(obj, list) and all(_valid_constraint(c, world) for c in obj) else []
+        return [], False
+    valid = isinstance(obj, list) and all(_valid_constraint(c, world) for c in obj)
+    return (obj, True) if valid else ([], False)
 
 
 def compiler_metrics(records: list[dict], preds: dict) -> dict:
@@ -149,7 +161,10 @@ def compiler_metrics(records: list[dict], preds: dict) -> dict:
             fn += len(gold_set - pred_set)
             exact[form][0] += int(gold_set == pred_set)
             exact[form][1] += 1
-    return {"precision": tp / max(1, tp + fp), "recall": tp / max(1, tp + fn), "exact_match": exact}
+    controls = [preds.get(r["id"], {}) for r in records if "request_N" in r]
+    n_correct = sum(p.get("c_N_unconstrained_valid", False) and p.get("c_N_unconstrained") == [] for p in controls)
+    return {"precision": tp / max(1, tp + fp), "recall": tp / max(1, tp + fn), "exact_match": exact,
+            "unconstrained": {"n": len(controls), "valid_empty": n_correct, "accuracy_all": n_correct / max(1, len(controls))}}
 
 
 def retained_pairs(records: list[dict], preds: dict) -> tuple[list[dict], dict]:

@@ -27,8 +27,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--device-config", required=True)
     ap.add_argument("--stage", choices=["sft", "dpo", "eval", "all"], default="all")
-    ap.add_argument("--data", default="data/processed/cmdpo/paper_alignment_v2")
-    ap.add_argument("--run-root", default="runs/cmdpo/paper_alignment_v2")
+    ap.add_argument("--data", default="data/processed/cmdpo/dual_domain_v4")
+    ap.add_argument("--run-root", default="runs/cmdpo/dual_domain_v4")
     ap.add_argument("--sft-dir", default=None)
     ap.add_argument("--dpo-dir", default=None)
     ap.add_argument("--steps", type=int, default=None, help="覆盖训练步数（demo 用）")
@@ -48,13 +48,13 @@ def main():
     dpo_dir = a.dpo_dir or f"{a.run_root}/{a.label}"
     if a.stage in ("sft", "all"):
         preflight(cfg, "cmdpo_sft")
-        bind_run(sft_dir, {"protocol": "paper_alignment_v2", "config": cfg.raw, "seed": a.seed,
+        bind_run(sft_dir, {"protocol": "dual_domain_v4", "config": cfg.raw, "seed": a.seed,
                            "data": fingerprint_files([Path(a.data) / "sft.jsonl"])})
         print(json.dumps(run_sft(cfg, data_path=f"{a.data}/sft.jsonl", run_dir=sft_dir, steps=steps,
                                 trace=bool(cfg.get("train.cmd_dpo_sft.trace", default=True)), seed=a.seed)))
     if a.stage in ("dpo", "all"):
         preflight(cfg, "cmdpo_dpo")
-        bind_run(dpo_dir, {"protocol": "paper_alignment_v2", "config": cfg.raw, "seed": a.seed,
+        bind_run(dpo_dir, {"protocol": "dual_domain_v4", "config": cfg.raw, "seed": a.seed,
                            "data": fingerprint_files([Path(a.data) / "pairs.jsonl"]),
                            "sft": fingerprint_files(sorted((Path(sft_dir) / "adapter").glob("*"))),
                            "severity": a.severity_mode, "margin": not a.no_margin, "soft": not a.no_soft})

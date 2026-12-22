@@ -40,7 +40,7 @@ def evaluate_ifeval(cfg, model, tok, rows: list[dict]) -> dict:
     for r, text, trunc in zip(rows, out, truncated):
         from .verifier import check_response
         resp = text.rsplit("</think>", 1)[-1].strip()  # 与官方 strip-thinking 一致，含多个 closing tag 时取最后一个
-        res = check_response(resp, r["ground_truth"], r["kind"])
+        res = check_response(resp, r["ground_truth"], r["kind"], prompt=r["prompt"])
         if res is None:
             unsupported += 1
             continue

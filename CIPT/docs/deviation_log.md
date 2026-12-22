@@ -1,3 +1,21 @@
+# 当前生效修订：v4（2026-12-23，优先于下方历史状态）
+
+详见 [v4 实现、数据审计与未完成项](PAPER_ALIGNMENT_V4.md)。
+
+- **A21 已补**：不是单 travel，正式 verified pairs=8,400 travel+6,600 retail；SFT=15,000 winners，内部 eval=3,000。retail 已有独立 schema/verifier/生成/训练/分域评测；原始 LLM 生成分布仍未复刻。
+- **A22 已补**：prompt 提供 home/cities/travel_time/真实旅行日期。
+- **B3 部分补齐**：3,608 table 行进入规则 teacher 支持集，prompt 长度过滤前可用 10,347 条；仍有 6,362 LLM-judge 行和 227 不兼容规则行未覆盖。
+- **B7/B10 部分补齐**：新增 IFEval 541、IFBench 294、MulDimIF 1,200 官方评分及论文采样协议入口；32 题只保留内部诊断。四个 LLM judge benchmark 仍缺。
+- **C2/C3/C11 补齐当前有界空间**：d≤2；budget/deadline/data_policy 三类 necessity。正式数据目标 15,000、六类等 retained 配额；这是实验设计，不是 proposal 硬性样本量。
+- **compiler xN 已补**：五视图训练及合法空约束指标，解析失败不能当正确空预测。
+- **三 seed/消融已有执行计划，尚无正式结果**。CC vanilla OPD 保留 3,000 reporting snapshot 再到 6,000 saturation。scope/evidence/审批/一般 DAG、CIPT 同工作流基线与三组机制对照仍缺。
+- 新根：CM `dual_domain_v4`；CC `table_teacher_v4`；CIPT 数据 `bounded_edits_v4`、训练 `compiled_sft_v6`。旧 checkpoint 不复用。
+- 不变的已接受适配：Qwen+LoRA+单卡；CM verifier 默认 paper，不额外照 robustness 强化。near-miss 强制分档/教师 API 生成仍登记差异，不能写成完全一致复现。
+
+以下是历史记录；与本节冲突的状态以本节及 v4 验收页为准。
+
+---
+
 # 偏差记录（deviation_log）
 
 > 记录所有与论文不一致之处。每条偏差都在对应方法的 `docs/CODE_AUDIT.md` 中标为"偏差"。论文未说明而自行决策的项单独标注。

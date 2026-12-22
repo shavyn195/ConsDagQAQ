@@ -1,3 +1,11 @@
+# 当前执行口径（2026-12-23）
+
+正式数据与运行根已升级，请先阅读 [v4 验收与命令](docs/PAPER_ALIGNMENT_V4.md)。`scripts/run_reproduction.py` 生成 seeds 0/1/2 的训练、消融及已接外部评测计划；`--execute` 才执行。服务器 GPU 尚不可用，不应把计划当作结果。CIPT 同工作流主比较/机制三组对照及其余 LLM judge benchmarks 尚未完成。
+
+以下为历史实验计划，旧数据规模/路径不再生效。
+
+---
+
 # 实验计划（CIPT/EXPERIMENT_PLAN.md）
 
 > 2026-12-22 更新：执行口径以 [paper_alignment_v2](docs/PAPER_ALIGNMENT_V2.md) 为准。新编排隔离设备/模式/seed，CIPT 默认 predicted，生成评测与候选偏好分开报告；canonical-only 版本省略 invariance/noinv。下文中的旧路径及 evidence-conditioned 完整方法是历史计划或未来工作，不表示当前已完成。同任务移植与等预算机制对照仍是 CIPT 主比较的前置条件。

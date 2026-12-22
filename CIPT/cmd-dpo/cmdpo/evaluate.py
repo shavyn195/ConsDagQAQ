@@ -13,27 +13,45 @@ from .verifier import CONSTRAINTS, soft_score, verify_travel
 
 def score_outputs(records: list[dict], outputs: list[str]) -> dict:
     """每个输出严格按 schema 解析；解析失败计入 PR 分母（视为违反硬约束），不做 LLM 重解析。"""
+    if len(records) != len(outputs):
+        raise ValueError(f"expected {len(records)} outputs, got {len(outputs)}")
     n = len(records)
     parsed = feasible = 0
     softs, viol = [], {k: 0 for k in CONSTRAINTS}
     rows = []
     for rec, text in zip(records, outputs):
-        plan, err = parse_plan(strip_trace(text))
-        row = {"id": rec["id"], "decoded": plan is not None, "error": err}
+        domain = rec.get("domain", "travel")
+        parser, verifier, scorer, constraints = parse_plan, verify_travel, soft_score, CONSTRAINTS
+        if domain == "retail":
+            from . import retail
+            parser, verifier, scorer, constraints = retail.parse_plan, retail.verify_retail, retail.soft_score, retail.CONSTRAINTS
+        elif domain != "travel":
+            raise ValueError(f"unknown evaluation domain: {domain}")
+        for k in constraints:
+            viol.setdefault(k, 0)
+        plan, err = parser(strip_trace(text))
+        row = {"id": rec["id"], "domain": domain, "decoded": plan is not None, "error": err}
         if plan is None:
             row.update(feasible=False, soft=None)
         else:
-            v = verify_travel(plan, rec["profile"], rec["kb"], active=rec["profile"].get("active"))
-            s = soft_score(plan, rec["prefs"], rec["kb"])
+            v = verifier(plan, rec["profile"], rec["kb"], active=rec["profile"].get("active"))
+            s = scorer(plan, rec["prefs"], rec["kb"])
             feasible += int(v.feasible)
             parsed += 1
             if v.feasible:
                 softs.append(s)
-            for k in CONSTRAINTS:
+            for k in constraints:
                 viol[k] += int(not v.hard[k])
             row.update(feasible=v.feasible, soft=s, hard=v.hard, cost=v.true_cost)
         rows.append(row)
-    return {"n": n, "pr": feasible / n if n else 0.0, "dr": parsed / n if n else 0.0,
+    by_domain = {}
+    for domain in sorted({r["domain"] for r in rows}):
+        group = [r for r in rows if r["domain"] == domain]
+        passed_soft = [r["soft"] for r in group if r["feasible"]]
+        by_domain[domain] = {"n": len(group), "pr": sum(r["feasible"] for r in group) / len(group),
+                             "dr": sum(r["decoded"] for r in group) / len(group),
+                             "soft_mean": sum(passed_soft) / len(passed_soft) if passed_soft else None}
+    return {"n": n, "pr": feasible / n if n else 0.0, "dr": parsed / n if n else 0.0, "by_domain": by_domain,
             "soft_mean": sum(softs) / len(softs) if softs else None, "violations": viol,
             "parse_failure": n - parsed, "rows": rows}
 

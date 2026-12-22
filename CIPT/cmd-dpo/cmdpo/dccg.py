@@ -84,14 +84,16 @@ def soft_attrs(kb: dict, prefs: list[str]) -> list[str]:
 
 def system_prompt(profile: dict, kb: dict, prefs: list[str]) -> str:
     """App.13.1 System Prompt Projection：硬约束为绝对要求，软约束为偏好，附 ground-truth DB。"""
-    kb_json = json.dumps({k: v for k, v in kb.items() if k not in ("travel_time", "cities", "home")},
+    kb_json = json.dumps({k: v for k, v in kb.items() if k != "travel_time"},
                          ensure_ascii=False, separators=(",", ":"))
     tt = {k: v for k, v in kb["travel_time"].items() if k.split("|")[0] != k.split("|")[1]}
     return (
         "You are a travel planning assistant.\n"
         "=== HARD CONSTRAINTS (must be satisfied) ===\n"
         f"- Total budget MUST NOT exceed ${profile['budget']:g}\n"
-        f"- Travel dates: Day 1 to Day {profile['days']}\n"
+        f"- Travel dates: {profile.get('start_date', 'Day 1')} to {profile.get('end_date', 'Day ' + str(profile['days']))}; "
+        f"day numbers 1..{profile['days']} are offsets from the start date\n"
+        f"- Home city: {kb['home']}; available cities: {', '.join(kb['cities'])}\n"
         f"- Visit at least {profile['eta']} distinct cities/attractions\n"
         "- All transit gaps (next.start - current.end) must be at least the travel duration from the database\n"
         "=== SOFT PREFERENCES (best-effort) ===\n"

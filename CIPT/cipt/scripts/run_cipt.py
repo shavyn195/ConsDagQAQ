@@ -53,7 +53,7 @@ def planner_data(cfg, run_root, data_path, records, train, held, constraints):
 
 def bind_planner_sft(run_root, constraints, compiler_id, kept):
     """Reject legacy gold warmup and changed retained sets, including stage=cipt."""
-    bind_run(run_root / "planner_sft", {"protocol": "compiled_sft_v5", "constraints": constraints,
+    bind_run(run_root / "planner_sft", {"protocol": "compiled_sft_v6", "constraints": constraints,
              "compiler": compiler_id, "retained_ids": [r["id"] for r in kept], "planner_input": "canonical_only"})
 
 
@@ -61,8 +61,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--device-config", required=True)
     ap.add_argument("--stage", choices=["prepare", "compiler", "sft", "cipt", "eval", "all"], default="all")
-    ap.add_argument("--run-root", default="runs/cipt/compiled_sft_v5")
-    ap.add_argument("--data", default="data/processed/cipt/bounded_edits_v3")
+    ap.add_argument("--run-root", default="runs/cipt/compiled_sft_v6")
+    ap.add_argument("--data", default="data/processed/cipt/bounded_edits_v4")
     ap.add_argument("--steps", type=int, default=None)
     ap.add_argument("--n", type=int, default=None)
     ap.add_argument("--no-pair", action="store_true")
@@ -87,16 +87,16 @@ def main():
     run_root = Path(a.run_root)
     if a.stage in ("prepare", "all"):
         preflight(cfg, "cipt_prepare", require_gpu=False)
-        n = a.n or int(cfg.get("demo.examples", default=1500))
+        n = a.n or int(cfg.get("demo.examples", default=15000))
         out = pairs.synthesize(n, seed=a.seed)
         write_jsonl(f"{a.data}/pairs.jsonl", out["pairs"])
         write_jsonl(f"{a.data}/stats.json", [out["stats"]])
         print(json.dumps(out["stats"], ensure_ascii=False))
     records = read_jsonl(f"{a.data}/pairs.jsonl") if Path(f"{a.data}/pairs.jsonl").exists() else []
-    if not records or any(r.get("protocol") != "bounded_edits_v3" for r in records):
-        raise SystemExit("需要 bounded_edits_v3 数据；先用新的 --data 目录执行 --stage prepare")
+    if not records or any(r.get("protocol") != pairs.PROTOCOL for r in records):
+        raise SystemExit(f"需要 {pairs.PROTOCOL} 数据；先用新的 --data 目录执行 --stage prepare")
     if a.stage != "prepare":
-        bind_run(run_root, {"protocol": "compiled_sft_v5", "config": cfg.raw,
+        bind_run(run_root, {"protocol": "compiled_sft_v6", "config": cfg.raw,
                             "data": fingerprint_files([Path(a.data) / "pairs.jsonl"]), "seed": a.seed})
     split = max(1, len(records) // 5)
     train, held = records[split:], records[:split]

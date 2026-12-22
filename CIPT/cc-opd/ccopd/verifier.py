@@ -1,7 +1,7 @@
 """HIR 规则验证器：ifeval_like 行用官方 IFEval 指令检查器做 instruction-level 判定。
 
 只用于 GRPO-IR teacher 训练与 ifeval_like 行评测（IFBench 指令集）；CC-OPD 蒸馏本身不使用验证器（官方 env 对蒸馏返回中性 reward 0）。
-constraint_table / llm_checker 两类需要表格检查器或 LLM 裁判，这里标注为 unsupported（见 deviation_log）。
+constraint_table 使用已发布 MulDimIF 检查器；llm_checker 仍需要外部 LLM 裁判。
 """
 from __future__ import annotations
 
@@ -23,17 +23,20 @@ def _reg():
     return _registry
 
 
-def check_response(response: str, ground_truth: dict, kind: str) -> dict | None:
+def check_response(response: str, ground_truth: dict, kind: str, *, prompt: str | None = None) -> dict | None:
     """逐条检查并汇总：{"pass_all": 0/1, "n_instr": k, "n_pass": m}；无法用规则检查的行返回 None（调用方应跳过）。
 
     HIR 的 ifeval_like 行用的是 IFBench 指令集（count:conjunctions 等），不是原版 IFEval 的 25 条指令，
     因此这里用 Rubrics-To-Tokens 仓库 Benchmark/IFBench 的检查器（third_party/IFBench）。
     """
+    if kind == "constraint_table":
+        from common.official_benchmarks import table_score
+        return table_score(ground_truth, response)
     if kind != "ifeval_like":
         return None
     ids = ground_truth.get("instruction_id_list", [])
     kwargs_list = ground_truth.get("kwargs", [])
-    if not ids:
+    if not ids or len(ids) != len(kwargs_list):
         return None
     # HIR 的 ifeval_like 行混用两套指令：原版 IFEval 25 条（如 keywords:existence）与 IFBench 新增指令（如 count:conjunctions）
     reg = _reg()
@@ -45,22 +48,27 @@ def check_response(response: str, ground_truth: dict, kind: str) -> dict | None:
             return None
         ins = cls(iid)
         try:
-            ins.build_description(**kw)
+            ins.build_description(**{k: v for k, v in kw.items() if v is not None})
+            args = ins.get_instruction_args()
+            if args and "prompt" in args:
+                if prompt is None:
+                    return None
+                ins.build_description(prompt=prompt)
         except Exception:  # 个别 kwargs（如某些语言代码）在检查器中不支持，整行按"无法检查"处理
             return None
         checkers.append(ins)
     n_pass = 0
     for ins in checkers:
         try:
-            n_pass += int(bool(ins.check_following(response)))
+            n_pass += int(bool(response.strip()) and bool(ins.check_following(response)))
         except Exception:
             pass
     return {"pass_all": int(n_pass == len(ids) and response.strip() != ""), "n_instr": len(ids), "n_pass": n_pass}
 
 
-def verify_response(response: str, ground_truth: dict, kind: str) -> float | None:
+def verify_response(response: str, ground_truth: dict, kind: str, *, prompt: str | None = None) -> float | None:
     """全部约束通过返回 1.0，否则 0.0；无法用规则检查的行返回 None（调用方应跳过）。"""
-    r = check_response(response, ground_truth, kind)
+    r = check_response(response, ground_truth, kind, prompt=prompt)
     return None if r is None else float(r["pass_all"])
 
 
