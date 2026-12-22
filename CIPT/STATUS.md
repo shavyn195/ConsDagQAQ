@@ -8,6 +8,7 @@
   - **与论文核对后纠正审计的两条误判**：① CC-OPD Table 4 学生 max response 是 **1024**（2048 是 Table 5 GRPO teacher，审计把两者混了，已按表分别设置）；② CC-OPD 没有 vLLM 子进程，B8 已按代码事实改写（vLLM 仅 CM-DPO 评测子进程使用）。
   - **登记但不改（会打断 A800 运行中实验或属论文级缺口）**：CM-DPO 数据规模/域（A21：15,000 实例→12k sft/11,903 pairs/3k eval，travel-only，无 retail/NaturalPlan/PlanBench/SR）、系统 prompt 省略 home 与真实日期（A22）、near-miss tier 未强制（A3）、CIPT 未生成 xN 与 run_stage 无 predicted 自动臂（C13）、CC-OPD teacher LoRA/基座与 max_prompt_len 未强制（B4/B13）。
   - 详见 `docs/deviation_log.md` 的 A3/A7/A8/A18/A21/A22、B3/B4/B5/B8/B10/B13/B14、C4/C12/C13/C14。
+- **A800 运行中同步说明（2026-12-22 18:50）**：修复代码在 CM-DPO SFT 运行期间同步到服务器（`code_hash=28ae6f52bb68`），**未重启实验**。正在跑的 SFT 进程加载的是同步前代码，但 SFT 路径唯一改动是 shuffle 种子 `step → step + seed*1_000_003`，seed=0 下完全等价；其余改动（`load_peft` 严格校验、DPO 梯度归一化/severity 开关、eval 4096 等）只作用于后续由 run_stage 新起的 DPO/eval/dpo_plain 子进程。同步时 `runs/cmdpo/seed0/` 仅有 `cmdpo_prepare.done`，无旧 SFT/DPO checkpoint，不存在错误续训；DPO 目录尚未创建，将从 step 1 使用新代码。服务器 49 项单测（带 `NLTK_DATA`）通过。
 
 # CIPT 当前状态（2026-12-22，A800 实验启动：先做 CM-DPO / CC-OPD 论文复现）
 
