@@ -36,7 +36,7 @@ def steps_for(stage: str, device: str, with_teacher: bool, seed: int) -> list[tu
     suffix = f"{PROTOCOL}/{device}/{mode}"
     cmdpo_root = f"runs/cmdpo/{suffix}/seed{seed}"
     ccopd_root = f"runs/ccopd/shuffled_epochs_v3/{device}/{mode}/seed{seed}"
-    cipt_root = f"runs/cipt/compiled_sft_v3/{device}/{mode}/seed{seed}"
+    cipt_root = f"runs/cipt/compiled_sft_v4/{device}/{mode}/seed{seed}"
     cmdpo = [
         ("cmdpo_prepare", [PY, "cmd-dpo/scripts/prepare_data.py", "--device-config", dev, "--seed", str(DATA_SEED)]),
         ("cmdpo_sft", [PY, "cmd-dpo/scripts/run_cm_dpo.py", "--device-config", dev, "--stage", "sft",
@@ -100,7 +100,8 @@ def steps_for(stage: str, device: str, with_teacher: bool, seed: int) -> list[tu
                                             "--eval-model-key", "cc_opd.teacher", "--run-root", ccopd_root]))
     # Data and adapters cannot cross device/protocol/smoke boundaries. Data seed remains shared.
     for line, commands in (("cmdpo", cmdpo), ("ccopd", ccopd), ("cipt", cipt + ablations + ablation_evals)):
-        data_dir = f"data/processed/{line}/{suffix}"
+        data_dir = (f"data/processed/cipt/bounded_edits_v3/{device}/{mode}" if line == "cipt"
+                    else f"data/processed/{line}/{suffix}")
         for name, cmd in commands:
             cmd += ["--out" if name == "cmdpo_prepare" else "--data", data_dir]
             if "--seed" not in cmd:

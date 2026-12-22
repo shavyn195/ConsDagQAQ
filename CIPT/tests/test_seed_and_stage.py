@@ -52,7 +52,8 @@ def test_stage_seed_isolation_and_vanilla_opd_teacher():
     assert "--seed" in cmdpo["cmdpo_sft"] and "1" in cmdpo["cmdpo_sft"]
 
     cipt = {step: cmd for step, cmd in rs.steps_for("cipt", "a800", with_teacher=False, seed=1)}
-    assert "eval_cipt_noflip" in cipt and "runs/cipt/compiled_sft_v3/a800/experiment/seed1" in " ".join(cipt["cipt_noflip"])
+    assert "eval_cipt_noflip" in cipt and "runs/cipt/compiled_sft_v4/a800/experiment/seed1" in " ".join(cipt["cipt_noflip"])
+    assert "data/processed/cipt/bounded_edits_v3/a800/experiment" in " ".join(cipt["cipt_prepare"])
 
 
 def test_keep_constraint_stable_across_pythonhashseed():

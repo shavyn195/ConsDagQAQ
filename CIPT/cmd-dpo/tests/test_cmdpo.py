@@ -5,7 +5,7 @@ import random
 import torch
 
 from cmdpo import dccg, synthesis
-from cmdpo.evaluate import score_outputs
+from cmdpo.evaluate import _generate_vllm, score_outputs
 from cmdpo.objective import PAPER, cm_dpo_loss, sequence_logps, sft_loss
 from cmdpo.schema import parse_plan
 from cmdpo.synthesis import build_instance, corrupt_over_budget, corrupt_pace, corrupt_time_shift
@@ -191,6 +191,16 @@ def test_score_outputs_golden():
     assert abs(m["soft_mean"] - (soft_score(insts[0]["gold"], insts[0]["prefs"], insts[0]["kb"]) +
                                 soft_score(insts[2]["gold"], insts[2]["prefs"], insts[2]["kb"])) / 2) < 1e-9
     assert m["rows"][1]["decoded"] is False and m["rows"][1]["feasible"] is False
+
+
+def test_in_process_vllm_rejects_unresolved_adapter():
+    # Direct evaluate() must fail like the subprocess path rather than silently score the base model.
+    try:
+        _generate_vllm(None, [], 8, adapter="missing-adapter-for-test")
+    except FileNotFoundError:
+        pass
+    else:
+        raise AssertionError("Unresolved adapter silently fell back to base model")
 
 
 def test_pairs_follow_algorithm1():

@@ -6,6 +6,7 @@ from unittest.mock import patch
 import torch
 
 from ciptlib import pairs
+from ciptlib.pairs import compiler_context, planner_context
 from ciptlib.compiler import parse_constraints, retained_pairs
 from ciptlib.edits import apply_edits, canonical_script, script_text
 from ciptlib.inference import select_verified, evaluate_generated
@@ -80,6 +81,35 @@ def test_planner_sft_uses_compiled_views_and_fails_before_loading_on_missing_pre
                 pass
             else:
                 raise AssertionError("Unusable predicted SFT silently accepted")
+
+
+def test_implicit_ordering_names_the_analyze_variant():
+    # In this generated world, variant a is defined as cheaper/slower and b as pricier/faster.
+    rows = [r for r in pairs.synthesize(400, seed=0)["pairs"] if r["kind"] == "ordering_swap"]
+    assert rows
+    for r in rows:
+        tool0 = r["c_0"][-1]["first"]
+        tool1 = r["c_1"][-1]["second"]
+        prop0 = "cheaper, slower" if tool0.endswith("_a") else "pricier, faster"
+        prop1 = "cheaper, slower" if tool1.endswith("_a") else "pricier, faster"
+        assert prop0 in r["request_0_implicit"]
+        assert prop1 in r["request_1_implicit"]
+        for k, form, tool in (("0", "implicit", tool0), ("1", "implicit", tool1)):
+            ctx = compiler_context(r, r[f"request_{k}_{form}"])
+            assert tool in ctx and "optional extra verification" in ctx
+
+
+def test_planner_context_hides_intervention_only_policy_options():
+    r = next(r for r in pairs.synthesize(40, seed=3)["pairs"] if r["reversal"] == "necessity")
+    option = str(r["world"]["policy_options"]["restricted_budget"])
+    assert "Workspace policy options" in compiler_context(r, r["request_1_implicit"])
+    for constraints in (r["c_0"], r["c_1"], []):
+        prompt = planner_context(r, "0", "ignored raw request", constraints)
+        assert "Workspace policy options" not in prompt
+        if constraints == r["c_1"]:
+            assert f"budget <= {float(option):g}" in prompt
+        else:
+            assert option not in prompt
 
 
 def test_preference_primary_denominator_counts_compilation_failures():

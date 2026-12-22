@@ -121,9 +121,13 @@ def _request(constraints: list[dict], *, explicit: bool, rng: random.Random, res
                              else "include the optional extra verification step")
         elif t == "ordering":
             if c["second"] == "audit":
-                parts.append("finish the analysis stage before the optional extra verification step")
+                _, tag = _stage_of(c["first"])
+                prop = {"a": "cheaper, slower", "b": "pricier, faster"}.get(tag)
+                parts.append(f"finish the {prop} analysis option before the optional extra verification step")
             elif c["first"] == "audit":
-                parts.append("run the optional extra verification step before the analysis stage")
+                _, tag = _stage_of(c["second"])
+                prop = {"a": "cheaper, slower", "b": "pricier, faster"}.get(tag)
+                parts.append(f"run the optional extra verification step before the {prop} analysis option")
             else:
                 f0, _ = _stage_of(c["first"])
                 f1, _ = _stage_of(c["second"])
@@ -198,7 +202,7 @@ def build_pair(seed: int) -> dict | None:
     # necessity 标签（proposal §2.2）：C_1 最优修复 b 在 C_0（无干预约束）下也可行 → 引入约束只是使其成为必要；
     # strict feasibility 型（forbid/must_use/ordering）的 b 在 C_0 下不可行，两池由此区分（§2.3 分池加权的前提）
     necessity = feasible(world, b, c_0)
-    return {"id": f"cipt_{seed}", "protocol": "bounded_edits_v2", "seed": seed, "kind": kind,
+    return {"id": f"cipt_{seed}", "protocol": "bounded_edits_v3", "seed": seed, "kind": kind,
             "reversal": "necessity" if kind == "budget_tighten" else "strict_feasibility",
             "necessity": bool(necessity), "functional_drops": func_drops,
             "world": {"tools": {k: v.__dict__ for k, v in world["tools"].items()}, "goal": world["goal"],
@@ -240,7 +244,7 @@ def planner_context(rec: dict, which: str, request: str, constraints: list[dict]
     """
     from .edits import baseline_nodes
     cs = constraints if constraints is not None else rec[f"c_{which}"]
-    return (f"=== TOOL CATALOG ===\n{world_summary(load_world(rec))}\n=== GOAL ===\n{rec['world']['goal']}\n"
+    return (f"=== TOOL CATALOG ===\n{world_summary(load_world(rec), include_policy_options=False)}\n=== GOAL ===\n{rec['world']['goal']}\n"
             f"=== BASELINE G0 ===\n{json.dumps(baseline_nodes(rec['baseline']), sort_keys=True)}\n"
             f"=== COMPILED CONSTRAINTS ===\n{render_constraints(cs)}\n"
             'Output only a JSON edit list (at most one edit). No change: []. '

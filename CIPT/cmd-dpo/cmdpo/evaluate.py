@@ -113,6 +113,9 @@ def _generate_vllm_subprocess(cfg, records, max_new: int, adapter: str | None = 
 
 
 def _generate_vllm(cfg, records, max_new: int, adapter: str | None = None) -> list[str]:
+    resolved = _resolve_adapter_dir(adapter)
+    if adapter and resolved is None:
+        raise FileNotFoundError(f"未找到 adapter_config.json: {adapter}")
     from transformers import AutoTokenizer
     from vllm import LLM, SamplingParams
     source = cfg.model_path("cmd_dpo.backbone")
@@ -123,7 +126,6 @@ def _generate_vllm(cfg, records, max_new: int, adapter: str | None = None) -> li
     llm_kwargs = dict(model=source, gpu_memory_utilization=float(cfg.get("inference.vllm.gpu_memory_utilization")),
                       max_model_len=int(cfg.get("inference.vllm.max_model_len")))
     lora = None
-    resolved = _resolve_adapter_dir(adapter)
     if resolved:
         import json
         from pathlib import Path

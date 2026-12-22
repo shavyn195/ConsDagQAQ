@@ -143,13 +143,13 @@ def render_constraints(constraints: list[dict]) -> str:
     return "\n".join(out) if out else "- none"
 
 
-def world_summary(world: dict) -> str:
+def world_summary(world: dict, *, include_policy_options: bool = True) -> str:
     lines = [f"- {t.name}: stage={t.stage}, cost=${t.cost:g}, duration={t.duration}min, data={t.data_level}, role={t.role}"
              for t in world["tools"].values()]
     policy = world.get("policy")
     if policy:
         lines.append("Workspace policy: " + ", ".join(f"{k}={v}" for k, v in policy.items()))
-    if world.get("policy_options"):
+    if include_policy_options and world.get("policy_options"):
         lines.append("Workspace policy options (apply only when requested): " +
                      ", ".join(f"{k}={v}" for k, v in world["policy_options"].items()))
     return "\n".join(lines)

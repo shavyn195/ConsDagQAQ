@@ -1,6 +1,6 @@
 # CM-DPO / CC-OPD / CIPT：当前复现边界与修复验收
 
-日期：2026-12-22。基于 `f81fa6c` 并在本次审计中加入 `compiled_sft_v3` / `shuffled_epochs_v3`。采用 Qwen + LoRA，不要求 Meta 权重或论文绝对数值一致。
+日期：2026-12-22。当前状态基于 `f392528`；ordering 语义修正使用 `bounded_edits_v3` / `compiled_sft_v4`，CC-OPD 使用 `shuffled_epochs_v3`。采用 Qwen + LoRA，不要求 Meta 权重或论文绝对数值一致。
 
 ## 已修复的实际问题
 
@@ -14,6 +14,9 @@
 | necessity 省钱额公式错误 | 使用 `cost(b)-cost(a)`；C0 no-op、C1 单替换修复；隐式收紧预算引用世界中的具名 policy option | CIPT §2.2；选项仅被请求时启用，不能覆盖 mandatory policy |
 | 编译失败从指标分母消失 | `both`/`both_all` 均用全部 held-out pair；另报 `conditional_both`、coverage 和失败数，explicit/implicit 分列 | 端到端统计有效性；旧 `strict` 参数仅兼容，不再开启回退 |
 | predicted planner SFT 偷用 gold 约束 | 先用训练后的 compiler 预测全部 pair；通过四路预测与 reversal 认证的同一训练集合用于 predicted SFT 和 CIPT。SFT source、compiler fingerprint、retained IDs 独立绑定；旧 gold SFT 无法续接 | CIPT §2.3：planner context 应包含编译后的约束 |
+| implicit ordering 未区分 analyze 变体 | 现在请求说明 analyze 工具是 cheaper/slower 还是 pricier/faster，compiler 可映射到工具目录中的唯一工具；新数据 ID 为 `bounded_edits_v3` | 可辨识输入才能导出一致的编译标签 |
+| planner 能看到未来 restricted-budget option | `world_summary` 对 compiler 保留选项；`planner_context` 隐藏该字段，只显示当前编译约束 | C0 / xN 不应看到 C1 干预值 |
+| 进程内 vLLM adapter 解析失败时回退 base | 传入 adapter 但找不到 adapter 配置时立即抛 `FileNotFoundError`，与子进程行为一致 | 防止把 base 结果记成 adapter 结果 |
 | CC-OPD / GRPO 每步重洗后取前缀 | 按绝对 step 可重建的 shuffled epoch stream 遍历；先按 `max_prompt_len` 固定过滤 eligible prompts，并记录总数、合格数和过滤数；GRPO 过滤非空且可验证的 response | 可复现与完整覆盖的 sampling protocol choice，不代表原论文错误 |
 | 基线训完没有评测 | 编排补普通 DPO、独立 teacher 下的 vanilla OPD、teacher；eval 阶段包含 CC-OPD | 复现对照完整性；self 模式仍跳过零梯度 vanilla OPD |
 | smoke/设备/正式训练混用旧 checkpoint | 编排按协议、设备、模式、seed 隔离；三线训练入口绑定数据/配置/seed/训练选项和初始化 adapter，compiler 缓存绑定数据及 adapter 内容 | 工程防错；未实现整组 checkpoint 原子发布 |
@@ -26,7 +29,7 @@ Planner 的真实训练目标现在是相对 G0 的 JSON 编辑：空列表表�
 
 生成评测中的 `success_all` 用 gold 约束验收，分母包括编译失败和拒绝；候选筛选只使用编译约束，不能查看 gold。`acceptance_all` 仅表示通过编译谓词检查，不能代替真实成功率。另报无请求约束的 xN 控制，仍执行 mandatory policy；这是 planner 的 xN 控制，尚不代表完整的 compiler xN 抽取实验。
 
-采用提案 §2.3 明确允许的 **canonical-only** 接口。相同谓词的显式/隐式输入相同，因此不使用 invariance loss，也不再自动跑无效的 no-invariance 消融。两种 compiler 输入产生不同有效谓词时分别训练 pair/flip，原 pair 的总权重不变；相同上下文去重。strict/necessity 两池独立遍历，以固定 1:1 权重采样（只存在一个池时使用该池）；默认步数是与数据规模相当的平衡预算，不声称遍历一轮混合数据。保留 no-pair/no-flip。不得将该配置写成 evidence-conditioned/full CIPT。
+采用提案 §2.3 明确允许的 **canonical-only** 接口。相同谓词的显式/隐式输入相同，因此不使用 invariance loss，也不再自动跑无效的 no-invariance 消融。两种 compiler 输入产生不同有效谓词时分别训练 pair/flip，原 pair 的总权重不变；相同上下文去重。strict/necessity 两池独立遍历，以固定 1:1 权重采样（只存在一个池时使用该池）。每轮步数仍由 pair 总数和有效 batch 算出，故严格池可能只覆盖其约三分之二，necessity 池可能重复；这是等权预算协议，并非两个池各完整一轮。保留 no-pair/no-flip。不得将该配置写成 evidence-conditioned/full CIPT。
 
 G0 仍是固定的程序化 proposal，不是冻结语言模型 proposal；世界仍是五阶段顺序工具链和可选 audit。这个方法范围有意保留，不能描述为完整 DAG 提案复现。
 
@@ -47,9 +50,9 @@ python scripts/run_stage.py --stage ccopd --device a800 --seed 0 --with-teacher
 python scripts/run_stage.py --stage cipt --device a800 --seed 0
 ```
 
-以上是待执行命令，本次没有启动远程实验。CM-DPO 写入 `runs/cmdpo/paper_alignment_v2/<device>/<mode>/seed<N>`；CC-OPD 使用 `runs/ccopd/shuffled_epochs_v3/<device>/<mode>/seed<N>`，CIPT 使用 `runs/cipt/compiled_sft_v3/<device>/<mode>/seed<N>`。数据固定 seed 0、按数据协议/设备/模式隔离。CIPT 主臂默认 predicted，gold 只作 oracle 分析，顺序为 prepare → compiler → predicted SFT → CIPT。单独调用 `--stage sft` 或 `--stage cipt` 前必须已有匹配数据和 compiler adapter；缓存指纹不符时会重新预测，不能用 gold 补位。`--stage cipt` 含 no-pair/no-flip；`--stage eval` 指正式 experiment 目录，评已有独立 teacher 时同样传 `--with-teacher`。
+以上是待执行命令，本次没有启动远程实验。CM-DPO 写入 `runs/cmdpo/paper_alignment_v2/<device>/<mode>/seed<N>`；CC-OPD 使用 `runs/ccopd/shuffled_epochs_v3/<device>/<mode>/seed<N>`，CIPT 使用 `runs/cipt/compiled_sft_v4/<device>/<mode>/seed<N>`，数据位于 `data/processed/cipt/bounded_edits_v3/<device>/<mode>`。数据固定 seed 0、按数据协议/设备/模式隔离。CIPT 主臂默认 predicted，gold 只作 oracle 分析，顺序为 prepare → compiler → predicted SFT → CIPT。单独调用 `--stage sft` 或 `--stage cipt` 前必须已有匹配数据和 compiler adapter；缓存指纹不符时会重新预测，不能用 gold 补位。`--stage cipt` 含 no-pair/no-flip；`--stage eval` 指正式 experiment 目录，评已有独立 teacher 时同样传 `--with-teacher`。
 
-旧 adapter/数字保留为历史，不可直接接续 compiled-SFT 或与新 sampling 口径混报。已有 `bounded_edits_v2` 数据可以按文件指纹复用；需从新协议根目录重新训练 compiler、planner SFT 和 CIPT。若 compiler 没有留下任何训练对，程序停止并提示检查 retention，不能改用 gold 假装端到端已跑通。
+旧 adapter/数字保留为历史，不可直接接续 compiled-SFT 或与新 sampling 口径混报。旧 `bounded_edits_v2` ordering 文本有歧义，CIPT 必须用 `bounded_edits_v3` 重新生成数据，并从新协议根目录重训 compiler、planner SFT 和 CIPT。若 compiler 没有留下任何训练对，程序停止并提示检查 retention，不能改用 gold 假装端到端已跑通。
 
 ## 仍需实验或另行实现的范围
 
@@ -60,7 +63,7 @@ python scripts/run_stage.py --stage cipt --device a800 --seed 0
 
 ## 本地验收
 
-66 项回归测试全部通过。独立测试环境使用已有 PyTorch 2.12.0+cu126、Transformers 4.57.6、PEFT 0.19.1，加装锁文件要求的 spaCy 3.8.21/emoji 2.16.0/syllapy 0.8.0；不修改原 Python 环境。覆盖公式手算、解析失败、两种反转、gold 隔离、全量分母、编辑执行/拒绝、checkpoint 往返、pipeline 顺序/缓存/身份及 epoch 覆盖。
+截至 `f392528` 的 66 项回归测试全部通过。后续 ordering、planner prompt 和 vLLM 检查已新增针对性回归，需在新提交验证。独立测试环境使用已有 PyTorch 2.12.0+cu126、Transformers 4.57.6、PEFT 0.19.1，加装锁文件要求的 spaCy 3.8.21/emoji 2.16.0/syllapy 0.8.0；不修改原 Python 环境。覆盖公式手算、解析失败、两种反转、gold 隔离、全量分母、编辑执行/拒绝、checkpoint 往返、pipeline 顺序/缓存/身份及 epoch 覆盖。
 
 本机 Qwen3-0.6B + LoRA 另完成 predicted planner SFT 20 步、CIPT 20 步；使用受控的已认证 compiler predictions，loss/梯度有限，仅作为真实训练路径烟测，不是 compiler 质量或科学结果。
 

@@ -3,7 +3,7 @@
 > 记录所有与论文不一致之处。每条偏差都在对应方法的 `docs/CODE_AUDIT.md` 中标为"偏差"。论文未说明而自行决策的项单独标注。
 > 日期：2026-12-22（第三轮外部审计更新）。
 
-## 当前生效修订（paper_alignment_v2；覆盖下方历史行的冲突描述）
+## 当前生效修订（各线协议隔离；覆盖下方历史行的冲突描述）
 
 详见 [完整修复与范围说明](PAPER_ALIGNMENT_V2.md)。下表明确区分实际修复、提案方法补齐和预算/范围选择；并不表示原论文要求全部增强功能。
 
@@ -15,9 +15,13 @@
 | C3/C4 | 预算 necessity 修正省钱额、增加可从世界恢复的 restricted budget；实际存在 necessity 池，不再被 strict 过滤 | 真 bug 修复 + 提案方法 |
 | C5/C9/C12/C13 | 四路预测无 gold/显式回退；两种形式认证，验证单干预共享条件及 Eq.3；全量分母分别报告两种形式 | 真 bug 修复 |
 | C2/C11/C16 | 输入 G0/稳定节点，输出 canonical 单替换或 audit 插入；真实生成后执行/验证/选择或拒绝；xN 为无请求约束的 planner 控制 | 提案方法补齐（有界顺序世界） |
-| C1/C7 | canonical-only 接口依 §2.3 省略 invariance（λi=0）；λs=0、保留 SFT 预热；两个不同 compiler view 的 pair/flip 均训练；strict/necessity 独立流以 1:1 权重采样 | 方法范围选择，非完整 evidence-conditioned 配置 |
+| C1/C7 | canonical-only 接口依 §2.3 省略 invariance（λi=0）；λs=0、保留 SFT 预热；两个不同 compiler view 的 pair/flip 均训练；strict/necessity 独立流以 1:1 权重采样，默认 budget 不保证每池各完整遍历一轮 | 方法范围选择，非完整 evidence-conditioned 配置 |
 | C15 | 离线遍历可跨任意多个小数据 epoch；尾部保持固定 batch 衔接；不再每步重洗 | 真 bug 修复 |
 | C17 | 尚无同工作流 CM-DPO/CC-OPD 移植与普通偏好/随机扰动/认证干预等预算数据对照 | 待实现实验，不可声称主比较完成 |
+| C18 | implicit ordering 请求区分 cheaper/slower 与 pricier/faster analyze variant；`bounded_edits_v3` 重建数据 | 真 bug 修复；旧 ordering 标签不可复用 |
+| C19 | planner prompt 隐藏只供 compiler 解释请求的 `policy_options`；显式/隐式预测约束仍照常提供 | 防止 C0/xN 暴露 C1 干预值 |
+| A25 | 进程内 vLLM 对无效 adapter 抛错，不再静默回退 base | 工程正确性修复 |
+| B14 | GRPO 无一条可验证 response 时保留 fail-fast，避免将空更新计成完成 step | 训练完整性选择；出现时应查 prompt/verifier/预算 |
 | B10/B13 | CC-OPD rollout prompt 预算强制执行；评测取最后一个 closing think tag 后回答；greedy 协议保留 | 功能修复 / 协议选择 |
 | B2/B12 | 编排补独立 teacher、vanilla OPD 评测；self 模式仍跳过零梯度 vanilla；本轮未开训 teacher | 预算选择，非本次必跑 |
 | 工程 | 新运行/数据按协议/设备/模式隔离；三线 CLI 数据/配置/seed/选项/初始化权重绑定，CIPT 缓存绑定 compiler 内容；未实现整组原子 checkpoint/RNG 快照 | 工程改进，非科学方法要求 |
