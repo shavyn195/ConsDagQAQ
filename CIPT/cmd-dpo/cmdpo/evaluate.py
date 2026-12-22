@@ -36,11 +36,14 @@ def score_outputs(records: list[dict], outputs: list[str]) -> dict:
 
 
 def generate(cfg, model, tok, records: list[dict], max_new_tokens: int | None = None) -> list[str]:
-    """greedy 解码（论文：T=0）。按设备配置选择 HF generate 或 vLLM。"""
+    """greedy 解码（论文：T=0）。按设备配置选择 HF generate 或 vLLM；vLLM 不可用时退回 HF。"""
     import torch
     max_new = max_new_tokens or cfg.get("inference.decode.max_new_tokens")
     if cfg.get("inference.engine") == "vllm" and cfg.get("inference.vllm.enabled", default=False):
-        return _generate_vllm(cfg, records, max_new)
+        try:
+            return _generate_vllm(cfg, records, max_new)
+        except ImportError:
+            pass  # 未安装 vLLM（CUDA 13 镜像无兼容 wheel）→ 退回 HF generate（deviation B8）
     prompts = [prompt_ids(tok, r["system_prompt"], r["query"]) for r in records]
     tok.padding_side = "left"
     outs, bs = [], int(cfg.get("inference.decode.eval_batch", default=4))
