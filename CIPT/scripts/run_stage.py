@@ -30,7 +30,8 @@ DATA_SEED = 0  # 数据划分固定 seed 0；训练 seed 由 --seed 控制（多
 
 def steps_for(stage: str, device: str, with_teacher: bool, seed: int) -> list[tuple[str, list[str]]]:
     dev = f"hardware/{device}/device.yaml"
-    smoke = ["--steps", "8"] if stage == "smoke" else []          # smoke：每步只跑 8 个 optimizer step
+    smoke = ["--steps", "8"] if stage == "smoke" else []          # smoke：planner/偏好阶段只跑 8 个 optimizer step
+    compiler_smoke = ["--steps", "120"] if stage == "smoke" else []
     seed_arg = ["--seed", str(seed)]
     mode = stage if stage in ("demo", "smoke") else "experiment"
     suffix = f"{PROTOCOL}/{device}/{mode}"
@@ -79,7 +80,7 @@ def steps_for(stage: str, device: str, with_teacher: bool, seed: int) -> list[tu
     cipt = [
         ("cipt_prepare", [PY, "cipt/scripts/run_cipt.py", "--device-config", dev, "--stage", "prepare", "--seed", str(DATA_SEED)]),
         ("cipt_compiler", [PY, "cipt/scripts/run_cipt.py", "--device-config", dev, "--stage", "compiler",
-                           "--run-root", cipt_root, *seed_arg, *smoke]),
+                           "--run-root", cipt_root, *seed_arg, *compiler_smoke]),
         ("cipt_sft", [PY, "cipt/scripts/run_cipt.py", "--device-config", dev, "--stage", "sft",
                       "--run-root", cipt_root, *seed_arg, *smoke]),
         ("cipt_train", [PY, "cipt/scripts/run_cipt.py", "--device-config", dev, "--stage", "cipt",
