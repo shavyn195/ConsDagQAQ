@@ -63,7 +63,7 @@ python scripts/run_stage.py --stage cipt --device a800 --seed 0
 
 ## 本地验收
 
-截至 `f392528` 的 66 项回归测试全部通过。后续 ordering、planner prompt 和 vLLM 检查已新增针对性回归，需在新提交验证。独立测试环境使用已有 PyTorch 2.12.0+cu126、Transformers 4.57.6、PEFT 0.19.1，加装锁文件要求的 spaCy 3.8.21/emoji 2.16.0/syllapy 0.8.0；不修改原 Python 环境。覆盖公式手算、解析失败、两种反转、gold 隔离、全量分母、编辑执行/拒绝、checkpoint 往返、pipeline 顺序/缓存/身份及 epoch 覆盖。
+当前全量回归共 69 项，全部通过。独立测试环境使用已有 PyTorch 2.12.0+cu126、Transformers 4.57.6、PEFT 0.19.1，加装锁文件要求的 spaCy 3.8.21/emoji 2.16.0/syllapy 0.8.0；不修改原 Python 环境。覆盖公式手算、解析失败、两种反转、gold 隔离、全量分母、编辑执行/拒绝、checkpoint 往返、pipeline 顺序/缓存/身份、epoch 覆盖、ordering 语义、planner policy 隔离及无效 adapter 拒绝。
 
 本机 Qwen3-0.6B + LoRA 另完成 predicted planner SFT 20 步、CIPT 20 步；使用受控的已认证 compiler predictions，loss/梯度有限，仅作为真实训练路径烟测，不是 compiler 质量或科学结果。
 
