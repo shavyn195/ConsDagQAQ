@@ -31,6 +31,8 @@ def main():
     ap.add_argument("--no-flip", action="store_true")
     ap.add_argument("--no-inv", action="store_true")
     ap.add_argument("--constraints", choices=["gold", "predicted"], default="gold")
+    ap.add_argument("--strict", action="store_true",
+                    help="评测 predicted 约束时不回退 gold：compiler 未预测出的样本计入 n_fallback 而非冒充 gold 结果")
     ap.add_argument("--label", default="cipt")
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
@@ -78,7 +80,7 @@ def main():
             model, tok = load_peft(cfg, "cipt.planner", run_root / name / "adapter", trainable=False)
             model.to(cfg.resolve_device())
             for c in ("gold", a.constraints):
-                m = evaluate_planner(cfg, model, tok, held, constraints=c)
+                m = evaluate_planner(cfg, model, tok, held, constraints=c, strict=a.strict)
                 print(json.dumps({"arm": name, "constraints": c, **m}))
             del model
     return 0

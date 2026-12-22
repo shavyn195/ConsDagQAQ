@@ -103,6 +103,15 @@ def pair_specs(r: dict, constraints: str) -> list[tuple[str, str]]:
             (planner_context(r, "0", r["request_0_implicit"], c0), a), (planner_context(r, "0", r["request_0_implicit"], c0), b)]
 
 
+def batch_specs(batch: list[dict], constraints: str) -> tuple[list, list]:
+    """一个 mini-batch 的 (all_specs, ref_specs)。all_specs：每样本 6 项展平；
+    ref_specs：每样本的前 4 项（显式 z_0/z_1 的 a、b）按样本对齐展平——
+    reference 只参与 Eq.5/Eq.6 的四项，隐式请求的两项（第 5、6 项）不需要 reference。
+    注意不能对展平后的 all_specs 截前缀 4×len(batch)：batch>1 时前缀会跨样本混入隐式项。"""
+    per_sample = [pair_specs(r, constraints) for r in batch]
+    return [s for ss in per_sample for s in ss], [s for ss in per_sample for s in ss[:4]]
+
+
 def run_cipt(cfg, *, records, sft_dir: str, run_dir: str, steps: int | None = None, use_pair: bool = True, use_flip: bool = True,
              use_inv: bool = True, constraints: str = "gold", label: str = "cipt", log: RunLogger | None = None) -> dict:
     """Stage 2：CIPT（Eq.5–7）。use_pair / use_flip / use_inv 三项可独立关闭（消融开关）。"""
@@ -128,9 +137,9 @@ def run_cipt(cfg, *, records, sft_dir: str, run_dir: str, steps: int | None = No
         agg, n_samples = defaultdict(float), 0
         for mb in range(accum):
             batch = [records[i] for i in window[mb * per:(mb + 1) * per]]
-            specs = [s for r in batch for s in pair_specs(r, constraints)]
+            specs, ref_specs = batch_specs(batch, constraints)
             with torch.no_grad():
-                ref_lp = _logps(cfg, reference, tok, device, specs[:4 * len(batch)], max_len)
+                ref_lp = _logps(cfg, reference, tok, device, ref_specs, max_len)
             pol_lp = _logps(cfg, policy, tok, device, specs, max_len)
             for bi, r in enumerate(batch):
                 k = 6 * bi
@@ -151,15 +160,28 @@ def run_cipt(cfg, *, records, sft_dir: str, run_dir: str, steps: int | None = No
     return {"steps": step, "run_dir": str(run_dir)}
 
 
-def evaluate_planner(cfg, model, tok, records, constraints: str = "gold") -> dict:
-    """held-out 配对上的翻转准确率：C_0 下偏好 a、C_1 下偏好 b（按序列 log-prob 比较）。"""
+def evaluate_planner(cfg, model, tok, records, constraints: str = "gold", strict: bool = False) -> dict:
+    """held-out 配对上的翻转准确率：C_0 下偏好 a、C_1 下偏好 b（按序列 log-prob 比较）。
+
+    constraints="predicted" 且 compiler 未预测出约束时：strict=False 回退 gold 并计入 fallback
+    （此时结果只反映"小型候选计划偏好翻转链路"，不能证明 compiler→planner 全链路）；strict=True
+    跳过该样本并计入 n_fallback（分母只含被评测的样本）。"""
     device = cfg.resolve_device()
     model.eval()
-    stats = {"acc_0": 0, "acc_1": 0, "both": 0, "n": 0}
+    stats = {"acc_0": 0, "acc_1": 0, "both": 0, "n": 0, "n_fallback": 0}
     for r in records:
         a, b = json.dumps(r["a"]), json.dumps(r["b"])
         pred = r.get("pred", {}) if constraints == "predicted" else {}
-        c0, c1 = pred.get("c_0_explicit") or r["c_0"], pred.get("c_1_explicit") or r["c_1"]
+        if constraints == "predicted" and strict and not (pred.get("c_0_explicit") and pred.get("c_1_explicit")):
+            stats["n_fallback"] += 1
+            continue
+        if pred.get("c_0_explicit") and pred.get("c_1_explicit"):
+            c0, c1 = pred["c_0_explicit"], pred["c_1_explicit"]
+        elif constraints == "predicted":
+            stats["n_fallback"] += 1
+            c0, c1 = r["c_0"], r["c_1"]  # 非 strict：回退 gold
+        else:
+            c0, c1 = r["c_0"], r["c_1"]
         specs = [(planner_context(r, "0", r["request_0_explicit"], c0), a), (planner_context(r, "0", r["request_0_explicit"], c0), b),
                  (planner_context(r, "1", r["request_1_explicit"], c1), a), (planner_context(r, "1", r["request_1_explicit"], c1), b)]
         with torch.no_grad():
@@ -170,4 +192,5 @@ def evaluate_planner(cfg, model, tok, records, constraints: str = "gold") -> dic
         stats["both"] += int(ok0 and ok1)
         stats["n"] += 1
     n = max(1, stats["n"])
-    return {"acc_0": stats["acc_0"] / n, "acc_1": stats["acc_1"] / n, "both": stats["both"] / n, "n": stats["n"]}
+    return {"acc_0": stats["acc_0"] / n, "acc_1": stats["acc_1"] / n, "both": stats["both"] / n,
+            "n": stats["n"], "n_fallback": stats["n_fallback"]}

@@ -1,13 +1,15 @@
 #!/usr/bin/env python
-"""阶段编排：把 --stage 映射为具体命令序列，幂等（已完成且代码未变的步骤自动跳过）。
+"""阶段编排：把 --stage 映射为具体命令序列，幂等（已完成且代码与运行参数都未变的步骤自动跳过）。
 
 用法：python scripts/run_stage.py --stage demo|smoke|cmdpo|ccopd|cipt|eval|all --device rtx4060|a800
       [--force] [--with-teacher] [--seed N]
-每个步骤在 runs/<stage>/<step>.done 记录完成时的代码 hash；代码变化后该步骤会重新执行。
+每个步骤在 runs/<stage>/<step>.done 记录 code_hash 与 cmd_hash（命令含设备配置与 seed）；
+代码、设备或参数任一变化后该步骤会重新执行，避免 4060 的完成标记误跳过 A800 的运行。
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -64,11 +66,17 @@ def steps_for(stage: str, device: str, with_teacher: bool, seed: int) -> list[tu
     }[stage]
 
 
+def _cmd_hash(cmd: list[str]) -> str:
+    """命令指纹（去掉解释器路径：4060 与服务器不同）——涵盖 device-config 与 seed 等全部参数。"""
+    return hashlib.sha256(" ".join(cmd[1:]).encode()).hexdigest()[:16]
+
+
 def run(step: str, cmd: list[str], stage: str, log_dir: Path, force: bool) -> bool:
     marker = ROOT / "runs" / stage / f"{step}.done"
-    h = code_hash()
-    if marker.exists() and not force and json.loads(marker.read_text()).get("code_hash") == h:
-        print(f"[skip] {step}（已完成且代码未变）")
+    h, ch = code_hash(), _cmd_hash(cmd)
+    if marker.exists() and not force and json.loads(marker.read_text()).get("code_hash") == h \
+            and json.loads(marker.read_text()).get("cmd_hash") == ch:
+        print(f"[skip] {step}（已完成且代码与运行参数均未变）")
         return True
     marker.parent.mkdir(parents=True, exist_ok=True)
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -82,7 +90,7 @@ def run(step: str, cmd: list[str], stage: str, log_dir: Path, force: bool) -> bo
         print((log_dir / f"{step}.log").read_text(encoding="utf-8", errors="replace")[-3000:])
         print(f"[FAIL] {step} 退出码 {rc}（fail-fast：后续步骤不再执行）", file=sys.stderr)
         return False
-    marker.write_text(json.dumps({"code_hash": h, "time": time.time(), "seconds": round(time.time() - t0, 1)}))
+    marker.write_text(json.dumps({"code_hash": h, "cmd_hash": ch, "time": time.time(), "seconds": round(time.time() - t0, 1)}))
     print(f"[done] {step}  {round(time.time() - t0, 1)}s")
     return True
 

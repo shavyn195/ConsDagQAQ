@@ -1,3 +1,14 @@
+# CIPT 当前状态（2026-12-22，外部复查修复 + demo 复跑）
+
+- 外部复查（独立于开发者的代码审阅）发现 4 个问题，当日全部修复并补回归测试，单元测试 37 项全部通过：
+  1. **CIPT reference 配对索引错**：`run_cipt` 对展平的 6×batch spec 列表截前 `4×batch` 项作 reference，batch>1 时跨样本错配（batch=1 时恰好无害）。已改为 `batch_specs()` 按样本取前 4 项，回归测试 `test_batch_specs_reference_alignment`。
+  2. **CC-OPD 把 EOS 后 padding 算进训练**：rollout 保留整段批量生成结果且 mask 全一。已在 rollout 处 `_cut_at_eos` 截断（回归测试 `test_rollout_cuts_at_eos`）；同时 `mini_batch` 真正用于分组更新：A800 下 1024 轨迹 / 128 = 8 次 optimizer step（对齐 verl 语义，此前整批只更新一次）。
+  3. **`run_stage.py` 跨设备误跳过**：`.done` 标记只比对 code_hash。已加入 cmd_hash（涵盖 device-config、seed、全部参数），任一变化即重跑。
+  4. **CIPT 评测口径**：gold 约束 + 预测缺失回退 gold，1.00 只证明"候选计划偏好翻转链路"。`evaluate_planner` 现在统计 `n_fallback`，新增 `--strict`（predicted 模式下不回退、跳过未预测样本）。全链路结论必须看 `--constraints predicted --strict` 且 `n_fallback` 低（deviation C9）。
+- CM-DPO 的两处适配差异维持既有记录：程序构造正确计划再反向破坏，替代论文"学生生成 + RT-MED"（deviation A3/A4）；severity 默认原始量（A7，`normalized` 保留为开关）。
+- 受改动影响的两条 demo 已在 4060 重跑（CIPT train/eval、CC-OPD distill/eval、vanilla OPD 对照），CM-DPO 线未受改动影响、未重跑。重跑结果：CIPT 曲线与修复前一致（batch=1 下新旧 ref 索引等价，both 1.00、n_fallback=0）；CC-OPD reward_mean 均值 0.90、vanilla loss 仍恒为 0；held-out 单条指令 strict 通过率 base 9.7% / CC-OPD 10.8%（EOS 截断改变了训练响应集合，数字较修复前 9.7%/11.8% 有小幅变化）。
+- **三条线仍未达到正式 baseline 复现标准**：demo 只证明链路可运行；正式结论等 A800 阶段（论文规模训练 + 官方 benchmark 评测）。
+
 # CIPT 当前状态（2026-12-21，代码库重构 + 4060 demo 跑通）
 
 - 目录已规整（papers / third_party / data / models / common / hardware / env / cmd-dpo / cc-opd / cipt / scripts / tests / docs / archive），旧的 GPT 代码与历史产物移入 `archive/`。入口与运行手册见 `README.md`，实验计划见 `EXPERIMENT_PLAN.md`。

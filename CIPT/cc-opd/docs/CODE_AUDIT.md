@@ -7,7 +7,8 @@
 |---|---|---|
 | §2.1：查询 q 与约束集 C={c_1..c_N} 内联成单条指令 inst(q,C) | `cc-opd/ccopd/hir.py:32` `render_instruction`（`prompt + "\n\nConstraints:\n- …"`，与官方 `prepare_hir16k.py` 一致） | 一致 |
 | §5.1：HIR-16K 16,968 条，\|C\| 5–17，三类验证器 | `cc-opd/ccopd/hir.py:19` `classify_ground_truth`；`data/DATACARD.md` 实测 16,968 / 5–17 / 6998+3608+6362 | 一致 |
-| §3.1 / Alg.1：student rollout，T=1.0、top-p=1.0 | `cc-opd/ccopd/ppo.py:59` `rollout`（`temperature=1.0, top_p=1.0`） | 一致 |
+| §3.1 / Alg.1：student rollout，T=1.0、top-p=1.0 | `cc-opd/ccopd/ppo.py:69` `rollout`（`temperature=1.0, top_p=1.0`） | 一致 |
+| Alg.1：rollout 以 EOS 终止（EOS 后的 padding 不是轨迹） | `cc-opd/ccopd/ppo.py:61-64` `_cut_at_eos`（截到首个 EOS 含 EOS；回归测试 `test_rollout_cuts_at_eos`） | 一致（官方 verl 由 `response_mask` 在 EOS 处截断，本实现因全一 mask 改在 rollout 处截断，语义等价） |
 | Table 4：128 prompts × 8 rollouts = 1024 轨迹/step；prompt/response 2048/1024 | `hardware/a800/device.yaml` `train.cc_opd`（rollout_batch 128、rollouts_per_prompt 8、max_prompt_len 2048、max_response_len 1024） | 一致（A800）；4060 demo 为缩减配置（deviation B9） |
 | §3.1：同一 roll-out 在全部 \|C\|+1 个 teacher 上下文间共享，只有 prompt 变化 | `cc-opd/ccopd/ppo.py:83-122` `teacher_signal`（`s["response_ids"]` 在 full 与各留一上下文中复用） | 一致 |
 | Eq.3：ℓ(A;t) = log P_T(y_t \| q, A, y_<t) | `cc-opd/ccopd/ppo.py:86-95`（teacher 对 `prompt_ids + response_ids` 前向，取响应 token 的 log-prob） | 一致 |
@@ -22,7 +23,7 @@
 | 官方 `core_algos.compute_opd_advantage`：advantages = token_level_rewards · mask，不做白化 | `cc-opd/ccopd/reward.py:35`（`advantages = rewards·mask`） | 一致 |
 | Table 4：无 critic、无 GAE | `cc-opd/ccopd/ppo.py:167-173`（直接以 token reward 为 advantage） | 一致 |
 | Table 4：AdamW β=(0.9,0.999)，weight decay 0.01，constant LR，actor LR 2e-6 | `common/training.py` `make_optimizer`；`cc-opd/ccopd/ppo.py:154-155`；`PAPER["lr"]` | 一致（LoRA 下可乘 lr_scale，B4） |
-| Table 4：PPO epochs 1 / mini-batch 128 | `cc-opd/ccopd/ppo.py:175-188`（每个 verl-step 一次更新） | 一致 |
+| Table 4：PPO epochs 1 / mini-batch 128 | `cc-opd/ccopd/ppo.py:182-202`（每个 mini-batch 一次 optimizer step：A800 下 1024 轨迹 / mini_batch 128 = 8 次更新，后续批的 ratio 相对 old rollout 重新计算，与 verl 语义一致） | 一致（此前整批只更新一次，2026-12-22 复查后修复） |
 | Table 4：constraint subsample ratio ρ=1.00 | `cc-opd/ccopd/ppo.py:100-122`（ρ<1 时按比例子采样并乘 1/ρ） | 一致（默认 ρ=1） |
 | §6：32×96GB，Ray + verl，1500 verl-steps | `cc-opd/ccopd/ppo.py:139`（单卡循环）；`PAPER["verl_steps"]=1500` | 偏差：自写单卡循环，步数由探针决定（B1/B5） |
 | Table 5 / §5.1：teacher = GRPO-IR 训练后的模型，checkpoint 未公开 | `cc-opd/ccopd/grpo.py:23` `PAPER_TEACHER`；`cc-opd/scripts/run_cc_opd.py --skip-teacher`（self-distillation） | 偏差：降级为 self-distillation 或自训 teacher（B2） |

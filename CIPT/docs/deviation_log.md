@@ -55,3 +55,4 @@
 | C6 | 任务世界 | 通用 DAG 工作流 | 5 阶段 + 可选 audit 的线性工具链 | 偏差 | 作为 CIPT 的 workflow planning 基准；baseline 移植到同一任务 |
 | C7 | L_SFT | λ_s·L_SFT（Eq.7） | SFT 作为独立预热阶段（λ_s=0） | 论文未说明 | 预热后的模型作为 frozen reference |
 | C8 | compiler 推理预算 | 未说明 | HF greedy 解码，`inference.compiler_max_new_tokens`（默认 256）；1500 条配对 × 4 请求在 A800 上建议用 vLLM | 论文未说明 | 4060 demo 用 HF generate 即可 |
+| C9 | planner 评测的约束来源 | 未说明 | gold 约束下的翻转准确率只证明"候选计划偏好翻转链路"；predicted 模式 compiler 未预测出时默认回退 gold 并计入 `n_fallback`，`--strict` 则跳过该样本。compiler→planner 全链路结论必须看 `--constraints predicted --strict` 且 `n_fallback` 足够低 | 论文未说明 | 4060 demo 的 1.00 属于 gold 约束口径，不构成对完整链路的证据 |

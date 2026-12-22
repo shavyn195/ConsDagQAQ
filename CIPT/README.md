@@ -65,13 +65,13 @@ bash run_all.sh --stage {demo|smoke|cmdpo|ccopd|cipt|eval|all} --device {rtx4060
 | CM-DPO DPO | batch 4，lr 5e-7 | loss 0.77 → 0.73（30 步、lr 5e-7 下无可辨识趋势），~22 s/步 |
 | CM-DPO eval（13 题） | base / SFT / CM-DPO | PR 0 / 0.15 / 0.15；DR 0 / 0.38 / 0.38；SFT 与 CM-DPO 输出相同 |
 | CC-OPD prepare | HIR 16,968 行 | ifeval_like 6,998 / constraint_table 3,608 / llm_checker 6,362 |
-| CC-OPD distill（self-distillation） | 每步 4 指令 × 2 响应 | 30 步，~13 s/步，reward_mean 首步 1.06、末步 0.57，范围 −0.10 至 1.15（self-distillation 下 KL=0，只剩 δ 塑形项）；vanilla OPD 对照 loss 恒为 0（teacher=student 时为空操作） |
-| CC-OPD eval（held-out 32 题，IFEval + IFBench 规则检查器） | base / CC-OPD | 整题 strict 通过 0 / 0；单条指令 strict 通过 18/186（9.7%）/ 22/186（11.8%） |
+| CC-OPD distill（self-distillation） | 每步 4 指令 × 2 响应 | 30 步，~12 s/步，reward_mean 首步 0.93、末步 0.64、均值 0.90（self-distillation 下 KL=0，只剩 δ 塑形项）；vanilla OPD 对照 loss 恒为 0（teacher=student 时为空操作）。2026-12-22 修复 EOS 截断与 mini-batch 分组后重跑 |
+| CC-OPD eval（held-out 32 题，IFEval + IFBench 规则检查器） | base / CC-OPD | 整题 strict 通过 0 / 0；单条指令 strict 通过 18/186（9.7%）/ 20/186（10.8%） |
 | CIPT prepare | 64 配对（forbid 27 / must_use 19 / ordering 18），丢弃率 0 | 全部为必要性反转 |
 | CIPT compiler | 30 步 | loss 1.54 → 0.69；精确率 0.28 / 召回率 0.30（gold 谓词级） |
 | CIPT planner SFT | 30 步 | loss 0.41 → 0.0003（目标是模板化工作流 JSON，极易拟合） |
 | CIPT 训练 | 30 步，β=µ=λ_f=λ_i=1 | l_pair 1.39 → 1.07，l_flip 1.38 → 0.44，flip_rate 0.25 → 0.75–1.0，~10 s/步 |
-| CIPT eval（held-out 12 配对，gold 约束） | planner SFT / CIPT | 翻转准确率 both 0.83 / 1.00 |
+| CIPT eval（held-out 12 配对，gold 约束） | planner SFT / CIPT | 翻转准确率 both 0.83 / 1.00（`n_fallback=0`；该口径只证明候选计划偏好翻转链路，compiler→planner 全链路须看 `--constraints predicted --strict`，见 deviation C9） |
 
 说明：这些数字只证明三条线的训练、保存、评测链路在本机可运行，**不代表任何方法效果**（tiny 模型、30 步、个位数评测集）。4060 demo 关闭了 Qwen3 的 thinking 且 SFT 不带 trace，否则 0.6B 的输出被 `<think>` 占满、无法解码（`docs/deviation_log.md` A18/A19）。
 

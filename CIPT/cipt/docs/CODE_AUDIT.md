@@ -1,7 +1,7 @@
 # CIPT 代码 ↔ 论文对照审计（cipt/docs/CODE_AUDIT.md）
 
 > 论文：CIPT_Research_Proposal（`papers/CIPT_Research_Proposal.pdf`）。行号以当前代码为准；"偏差"均已登记到 `docs/deviation_log.md`。
-> 更新：2026-12-21。
+> 更新：2026-12-22（外部复查后修复 reference 配对索引，见 `train.py::batch_specs`；评测回退统计见下）。
 
 | 论文出处（页码/公式号/伪代码行） | 代码位置（文件:行号/函数名） | 一致性结论 |
 |---|---|---|
@@ -25,7 +25,8 @@
 | §2.3 未给出 β、µ、λ_f、λ_i、λ_s | `cipt/ciptlib/objective.py:16` `DEFAULTS`（β=1、µ=1、λ_f=1、λ_i=1、λ_s=0） | 论文未说明，自行决策（deviation C1） |
 | §2.3：compiler 与 planner 均用 LoRA | `hardware/<设备>/device.yaml` `train.cipt.lora`；`cipt/ciptlib/compiler.py:37`、`cipt/ciptlib/train.py:63`（`lora_train_key="cipt"`） | 一致 |
 | §2.2：compiler 冻结后才能调 planner | `cipt/scripts/run_cipt.py`（先 `run_compiler`，再 `load_peft(..., trainable=False)` 做 predict，然后训练 planner） | 一致 |
-| §2.3：planner 的 reference 为冻结模型 | `cipt/ciptlib/train.py:111-112`（policy 与 reference 均从 planner SFT checkpoint 初始化，reference 冻结） | 一致（论文未说明 reference 的具体取法，采用 SFT checkpoint） |
+| §2.3：planner 的 reference 为冻结模型 | `cipt/ciptlib/train.py:118-119`（policy 与 reference 均从 planner SFT checkpoint 初始化，reference 冻结）；`batch_specs`（`train.py:110-117`）保证 reference 只取每样本前 4 项（显式 z_0/z_1 的 a、b）且按样本对齐 | 一致（论文未说明 reference 的具体取法，采用 SFT checkpoint；回归测试 `test_batch_specs_reference_alignment` 防止 batch>1 时错配） |
 | 消融：paired DPO / flip margin / invariance 三项可独立关闭 | `cipt/ciptlib/objective.py:23-27`（`use_pair/use_flip/use_inv`）；`cipt/scripts/run_cipt.py --no-pair/--no-flip/--no-inv` | 一致（用户要求） |
-| §2.4：推理时 compiler 产 b_C，proposal 给基线，edit policy 提议编辑，逐图独立校验 | `cipt/ciptlib/train.py:154` `evaluate_planner`（按序列 log-prob 在两个候选脚本间选择，执行器验证） | 部分一致：候选由构造给出，未实现 proposal/edit policy 的自由生成 |
+| §2.4：推理时 compiler 产 b_C，proposal 给基线，edit policy 提议编辑，逐图独立校验 | `cipt/ciptlib/train.py:174-197` `evaluate_planner`（按序列 log-prob 在两个候选脚本间选择，执行器验证） | 部分一致：候选由构造给出，未实现 proposal/edit policy 的自由生成 |
 | §2.4：只发布验证通过的图 | `cipt/ciptlib/pairs.py:123` `planner_context` + `evaluate_planner`（评测口径为偏好翻转正确率） | 论文未说明评测指标，自行决策为翻转准确率 |
+| §2.4：planner 输入使用 compiler 预测约束 | `evaluate_planner(..., strict)`（`train.py:174`）：predicted 模式下 compiler 未预测出时，非 strict 回退 gold 并计入 `n_fallback`；`--strict` 跳过该样本 | 论文未说明：gold 约束评测只证明"候选计划偏好翻转链路"，compiler→planner 全链路须看 `--constraints predicted --strict` 且 `n_fallback` 低（deviation C9） |

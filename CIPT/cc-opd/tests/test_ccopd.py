@@ -5,6 +5,7 @@ from pathlib import Path
 import torch
 
 from ccopd.hir import build_cf_instruction, load_hir, render_instruction
+from ccopd.ppo import _cut_at_eos
 from ccopd.reward import PAPER, cc_opd_reward, grpo_advantages, loo_delta, ppo_policy_loss
 from ccopd.verifier import verify_response
 
@@ -17,6 +18,14 @@ def test_loo_delta_matches_hand_computation():
     d = loo_delta(full, cf)
     # δ(t) = [(−1+1.5)+(−1+0.8), (−2+2.2)+(−2+1.9)] = [0.3, 0.1]
     assert torch.allclose(d, torch.tensor([0.3, 0.1]), atol=1e-6)
+
+
+def test_rollout_cuts_at_eos():
+    # 提前 EOS 的样本：其后的 padding 不得进训练（mask 按 response_ids 全一构造，截断必须在 rollout 处完成）
+    assert _cut_at_eos([5, 6, 0, 0, 0], eos_id=0) == [5, 6, 0]   # 含 EOS 本身
+    assert _cut_at_eos([5, 6], eos_id=0) == [5, 6]                # 未停止（达到 max_new）：整段保留
+    assert _cut_at_eos([0], eos_id=0) == [0]                      # 第一个 token 就是 EOS
+    assert _cut_at_eos([3, 0, 4, 0], eos_id=0) == [3, 0]          # 只看首个 EOS
 
 
 def test_reward_shaping_matches_hand_computation():

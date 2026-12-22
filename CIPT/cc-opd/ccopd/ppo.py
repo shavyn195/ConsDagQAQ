@@ -58,6 +58,12 @@ def _lens(samples: list[dict], prompts: list[list[int]] | None = None) -> tuple[
     return [len(p) + r for p, r in zip(prompts, resp)], resp
 
 
+def _cut_at_eos(ids: list[int], eos_id: int) -> list[int]:
+    """截到首个 EOS（含 EOS 本身）。batch generate 里提前停止的样本其后是 padding，
+    padding 不得进训练：mask 是按 response_ids 全一构造的，所以截断必须在 rollout 处完成。"""
+    return ids[:ids.index(eos_id) + 1] if eos_id in ids else ids
+
+
 @torch.no_grad()
 def rollout(cfg, student, tok, rows: list[dict], n: int, *, temperature: float = 1.0, top_p: float = 1.0) -> list[dict]:
     """每条指令采样 n 条响应，返回 [{row, prompt_ids, response_ids}]（CC-OPD 默认 T=1.0 / top-p=1.0）。"""
@@ -76,7 +82,8 @@ def rollout(cfg, student, tok, rows: list[dict], n: int, *, temperature: float =
         plen = enc["input_ids"].shape[1]
         for j, r in enumerate(chunk):
             for k in range(n):
-                out.append({"row": r, "prompt_ids": prompts[j], "response_ids": gen[j * n + k, plen:].tolist()})
+                ids = _cut_at_eos(gen[j * n + k, plen:].tolist(), tok.eos_token_id)
+                out.append({"row": r, "prompt_ids": prompts[j], "response_ids": ids})
     return out
 
 
@@ -173,21 +180,28 @@ def run_cc_opd(cfg, *, data_path: str, teacher_adapter: str | None, run_dir: str
             r = cc_opd_reward(old[i].cpu(), sig["full_lp"][i], sig["delta"][i], mask, lam=lam, c=c, enabled=shaping)
             advs.append(r["advantages"])
         student.train()
-        opt.zero_grad(set_to_none=True)
         stats, n_updates = {"loss": 0.0, "ratio_mean": 0.0, "clipfrac": 0.0}, 0
-        for i0 in range(0, len(samples), micro):  # 逐 micro-batch 反向传播，及时释放计算图
-            chunk = samples[i0:i0 + micro]
-            new = _student_logps(cfg, student, chunk, micro, pad, grad=True)
-            batch_loss = 0.0
-            for j, s in enumerate(chunk):
-                i = i0 + j
-                o = ppo_policy_loss(new[j], old[i].to(device), advs[i].to(device), torch.ones(len(s["response_ids"]), device=device))
-                batch_loss = batch_loss + o["loss"] / len(samples)  # 对整批响应 token 取平均
-                for k in stats:
-                    stats[k] += float(o[k])
-                n_updates += 1
-            batch_loss.backward()  # 同一 micro-batch 共享一次前向，只做一次 backward
-        gn = finish_step(opt, sch)
+        # Table 4：PPO epochs 1 / mini-batch 128 —— 每个 mini-batch 单独做一次 optimizer step
+        # （verl 语义：第一批更新后，后续批的 ratio 相对 old rollout 重新计算），微批 micro 只管显存分片
+        mb_size = int(tcfg.get("mini_batch") or len(samples))
+        grads = []
+        for m0 in range(0, len(samples), mb_size):
+            opt.zero_grad(set_to_none=True)
+            for i0 in range(m0, min(m0 + mb_size, len(samples)), micro):
+                chunk = samples[i0:i0 + micro]
+                new = _student_logps(cfg, student, chunk, micro, pad, grad=True)
+                batch_loss = 0.0
+                for j, s in enumerate(chunk):
+                    i = i0 + j
+                    o = ppo_policy_loss(new[j], old[i].to(device), advs[i].to(device),
+                                        torch.ones(len(s["response_ids"]), device=device))
+                    batch_loss = batch_loss + o["loss"] / len(samples)  # 对整批响应 token 取平均
+                    for k in stats:
+                        stats[k] += float(o[k])
+                    n_updates += 1
+                batch_loss.backward()  # 同一 micro-batch 共享一次前向，只做一次 backward
+            grads.append(finish_step(opt, sch))
+        gn = sum(grads) / max(1, len(grads))
         step += 1
         log.log(step, **{k: v / max(1, n_updates) for k, v in stats.items()}, grad_norm=gn,
                 reward_mean=sum(float(a.mean()) for a in advs) / max(1, len(advs)), time=round(time.time() - t0, 1))
