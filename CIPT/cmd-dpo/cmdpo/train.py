@@ -66,6 +66,8 @@ def run_sft(cfg, *, data_path: str, run_dir: str, steps: int | None = None, epoc
                 loss = sft_loss(logits, batch["labels"], batch["response_mask"]) / accum
             loss.backward()
             losses.append(loss.item() * accum)
+        if not losses:
+            raise RuntimeError(f"本步没有任何可用样本（检查 max_len={tcfg['max_len']} 是否小于 prompt+target 长度）")
         gn = finish_step(opt, sch)
         step += 1
         log.log(step, loss=sum(losses) / max(1, len(losses)), grad_norm=gn, lr=sch.get_last_lr()[0], time=round(time.time() - t0, 1))

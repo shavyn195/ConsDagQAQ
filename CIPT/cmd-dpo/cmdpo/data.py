@@ -72,6 +72,8 @@ def collate_pairs(pairs: list[dict], tok, max_len: int) -> tuple[dict, dict, dic
         chosen.append(c)
         rejected.append(r)
         meta.append(p)
+    if not chosen:
+        raise RuntimeError(f"该 micro-batch 全部 {len(pairs)} 条样本超过 max_len={max_len}（prompt 过长）")
     pad = tok.pad_token_id
     stats = {"delta_v": torch.tensor([float(p["delta_v"]) for p in meta]), "soft_c": torch.tensor([float(p["chosen"]["soft"]) for p in meta]),
              "soft_r": torch.tensor([float(p["rejected"]["soft"]) for p in meta]), "hard_ok": torch.tensor([float(p["hard_ok"]) for p in meta])}
