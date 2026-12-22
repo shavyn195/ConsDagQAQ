@@ -13,6 +13,7 @@ import _bootstrap  # noqa: F401
 from ccopd.hir import hir_stats, load_hir, write_split
 from common.device_config import load_device_config
 from common.preflight import preflight
+from common.runtime import set_seed
 
 ROOT = Path(__file__).resolve().parents[2]
 RAW = ROOT / "data" / "raw" / "cc_opd" / "hir" / "HIR_trainv1.jsonl"
@@ -32,7 +33,9 @@ def main():
     ap.add_argument("--c", type=float, default=None)
     ap.add_argument("--rho", type=float, default=None)
     ap.add_argument("--skip-teacher", action="store_true", help="self-distillation：teacher 直接用冻结的 student 初始权重")
+    ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
+    set_seed(a.seed)
     cfg = load_device_config(a.device_config)
     from cmdpo.data import set_chat_kwargs
     set_chat_kwargs(cfg)
@@ -51,15 +54,17 @@ def main():
     if a.stage in ("teacher", "all") and not a.skip_teacher:
         preflight(cfg, "ccopd_teacher")
         from ccopd.grpo import run_grpo_teacher
-        print(json.dumps(run_grpo_teacher(cfg, data_path=data, run_dir=f"{a.run_root}/teacher", steps=a.steps)))
+        print(json.dumps(run_grpo_teacher(cfg, data_path=data, run_dir=f"{a.run_root}/teacher", steps=a.steps, seed=a.seed)))
     if a.stage in ("distill", "all"):
+        if a.no_shaping and a.skip_teacher:
+            raise SystemExit("vanilla OPD 需要与 student 不同的 teacher：去掉 --skip-teacher，或用 --with-teacher 先训练 teacher")
         preflight(cfg, "ccopd_distill")
         from ccopd.ppo import run_cc_opd
         teacher_adapter = f"{a.run_root}/teacher/adapter" if not a.skip_teacher and Path(f"{a.run_root}/teacher/adapter").exists() else None
         kw = {k: v for k, v in {"lam": a.lam, "c": a.c, "rho": a.rho}.items() if v is not None}
         label = "opd" if a.no_shaping else "cc_opd"
         print(json.dumps(run_cc_opd(cfg, data_path=data, teacher_adapter=teacher_adapter, run_dir=f"{a.run_root}/distill_{label}",
-                                    steps=a.steps, shaping=not a.no_shaping, label=label, **kw)))
+                                    steps=a.steps, shaping=not a.no_shaping, label=label, seed=a.seed, **kw)))
     if a.stage in ("eval", "all"):
         preflight(cfg, "ccopd_eval")
         from common.modeling import load_causal_lm, load_peft

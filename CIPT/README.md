@@ -92,5 +92,5 @@ bash run_all.sh --stage {demo|smoke|cmdpo|ccopd|cipt|eval|all} --device {rtx4060
 | 数据卡 + verify_data.sh | 完成，校验通过 |
 | EXPERIMENT_PLAN.md | 完成 |
 | 4060 demo | `run_stage.py --stage demo` 14 步全部通过（结果见上表与 STATUS.md） |
-| 服务器同步/安装脚本 | 已在无卡实例完成安装、代码/数据同步、42 项 CPU 单测、数据 sha256 校验与 no-GPU preflight；GPU 冒烟待租卡 |
+| 服务器同步/安装脚本 | 已在无卡实例完成依赖/数据/NLTK/spaCy 安装、代码/数据同步、vLLM 隔离 venv（0.32.0 + torch 2.13.0+cu130）、45 项 CPU 单测、数据 sha256 校验与 no-GPU preflight；GPU 冒烟待租卡 |
 | 待 A800 阶段 | TravelPlanner 180 题适配器、LLM 裁判评测、正式数值回填 |

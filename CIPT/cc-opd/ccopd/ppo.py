@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import random
 import time
 from pathlib import Path
@@ -129,7 +130,9 @@ def _keep_constraint(s: dict, ci: int, rho: float) -> bool:
         return True
     n = len(s["row"]["criteria"])
     k = max(1, int(round(rho * n)))
-    seed = (len(s["response_ids"]) * 7919 + hash(s["row"]["prompt"]) % 100003) ^ n
+    # 用 sha256 替代内置 hash()：后者受 PYTHONHASHSEED 影响，跨进程不可复现
+    digest = hashlib.sha256(s["row"]["prompt"].encode("utf-8")).digest()
+    seed = (len(s["response_ids"]) * 7919 + int.from_bytes(digest[:8], "big") % 100003) ^ n
     return ci in random.Random(seed).sample(range(n), k)
 
 
@@ -148,7 +151,8 @@ def _student_logps(cfg, student, samples, micro: int, pad_id: int, grad: bool) -
 
 def run_cc_opd(cfg, *, data_path: str, teacher_adapter: str | None, run_dir: str, steps: int | None = None,
                shaping: bool = True, lam: float = PAPER["lam"], c: float = PAPER["c"], rho: float = PAPER["rho"],
-               lr: float | None = None, label: str = "cc_opd", log: RunLogger | None = None) -> dict:
+               lr: float | None = None, label: str = "cc_opd", log: RunLogger | None = None,
+               seed: int = 0) -> dict:
     """shaping=False 即 vanilla OPD（消融对照）。"""
     tcfg = cfg.get("train.cc_opd")
     device = cfg.resolve_device()
@@ -166,7 +170,7 @@ def run_cc_opd(cfg, *, data_path: str, teacher_adapter: str | None, run_dir: str
     run_dir = Path(run_dir)
     start = load_checkpoint(run_dir, student, opt, sch)
     log = log or RunLogger(label, cfg.path("log_dir"), {"steps": total, "lr": lr, "shaping": shaping, "lam": lam, "c": c,
-                                                        "rho": rho, "device": cfg.name})
+                                                        "rho": rho, "device": cfg.name, "seed": seed})
     micro, pad = int(tcfg["micro_batch"]), tok.pad_token_id
     order = list(range(len(rows)))
     step, t0 = start, time.time()

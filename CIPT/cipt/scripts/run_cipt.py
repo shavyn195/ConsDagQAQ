@@ -17,6 +17,7 @@ from cmdpo.data import read_jsonl, write_jsonl
 from common.device_config import load_device_config
 from common.modeling import load_peft
 from common.preflight import preflight
+from common.runtime import set_seed
 
 
 def main():
@@ -40,6 +41,7 @@ def main():
     ap.add_argument("--label", default="cipt")
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
+    set_seed(a.seed)
     cfg = load_device_config(a.device_config)
     from cmdpo.data import set_chat_kwargs
     set_chat_kwargs(cfg)
@@ -57,16 +59,22 @@ def main():
     train, held = records[split:], records[:split]
     if a.stage in ("compiler", "all"):
         preflight(cfg, "cipt_compiler")
-        print(json.dumps(run_compiler(cfg, records=train, run_dir=str(run_root / "compiler"), steps=a.steps)))
+        print(json.dumps(run_compiler(cfg, records=train, run_dir=str(run_root / "compiler"), steps=a.steps, seed=a.seed)))
     if a.stage in ("sft", "all"):
         preflight(cfg, "cipt_sft")
-        print(json.dumps(run_planner_sft(cfg, records=train, run_dir=str(run_root / "planner_sft"), steps=a.steps)))
+        print(json.dumps(run_planner_sft(cfg, records=train, run_dir=str(run_root / "planner_sft"), steps=a.steps, seed=a.seed)))
     if a.stage in ("cipt", "eval", "all"):
         preflight(cfg, "cipt_train")
-        model, tok = load_peft(cfg, "cipt.compiler", run_root / "compiler" / "adapter", trainable=False)
-        model.to(cfg.resolve_device())
-        preds = predict(cfg, model, tok, records)
-        del model
+        preds_cache = run_root / "preds.json"
+        if a.stage == "eval" and preds_cache.exists():
+            preds = json.loads(preds_cache.read_text(encoding="utf-8"))  # 复用 cipt 阶段缓存的 compiler 预测
+        else:
+            model, tok = load_peft(cfg, "cipt.compiler", run_root / "compiler" / "adapter", trainable=False)
+            model.to(cfg.resolve_device())
+            preds = predict(cfg, model, tok, records)
+            del model
+            preds_cache.parent.mkdir(parents=True, exist_ok=True)
+            preds_cache.write_text(json.dumps(preds, ensure_ascii=False), encoding="utf-8")
         for r in records:
             r["pred"] = preds.get(r["id"], {})
         metrics = compiler_metrics(records, preds)
@@ -79,14 +87,21 @@ def main():
             print(json.dumps(run_cipt(cfg, records=kept, sft_dir=str(run_root / "planner_sft"), run_dir=str(run_root / a.label),
                                       steps=a.steps, use_pair=not a.no_pair, use_flip=not a.no_flip, use_inv=not a.no_inv,
                                       constraints=a.constraints, label=a.label, beta=a.beta, mu=a.mu,
-                                      lam_flip=a.lam_flip, lam_inv=a.lam_inv)))
+                                      lam_flip=a.lam_flip, lam_inv=a.lam_inv, seed=a.seed)))
     if a.stage in ("eval", "all"):
-        for name in ("planner_sft", a.label):
+        # 主实验评测 planner_sft 与 a.label；消融（label != cipt）只评测自身
+        eval_arms = ["planner_sft", a.label] if a.label == "cipt" else [a.label]
+        cons_list = ["gold"] if a.constraints == "gold" else ["gold", a.constraints]
+        eval_dir = run_root / "eval"
+        eval_dir.mkdir(parents=True, exist_ok=True)
+        for name in eval_arms:
             model, tok = load_peft(cfg, "cipt.planner", run_root / name / "adapter", trainable=False)
             model.to(cfg.resolve_device())
-            for c in ("gold", a.constraints):
+            for c in cons_list:
                 m = evaluate_planner(cfg, model, tok, held, constraints=c, strict=a.strict)
-                print(json.dumps({"arm": name, "constraints": c, **m}))
+                rec = {"arm": name, "constraints": c, "strict": a.strict, **m}
+                (eval_dir / f"{name}_{c}.json").write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
+                print(json.dumps({k: v for k, v in rec.items() if k != "rows"}, ensure_ascii=False))
             del model
     return 0
 

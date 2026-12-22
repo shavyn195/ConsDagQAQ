@@ -1,3 +1,14 @@
+# CIPT 当前状态（2026-12-22，A800 前复现性修复 + vLLM 隔离环境）
+
+- 4080 完整 demo 复跑通过后暴露的问题已全部修复（单测 **45 项**全过，新增 `tests/test_seed_and_stage.py`）：
+  - **随机种子**：`common/runtime.py::set_seed` 固定 Python/NumPy/Torch/CUDA；`run_cm_dpo.py` / `run_cc_opd.py` / `prepare_data.py` 新增或调用 `--seed`，`run_cipt.py` 在入口调用；各训练函数把 seed 写入 RunLogger config。`run_stage.py` 全部训练步骤传 `--seed`，训练输出改到 `runs/<line>/seed<N>/`，完成标记改到 `runs/<stage>/seed<N>/<step>.done`，日志目录带 seed；数据划分（prepare）固定 `seed=0`，避免多 seed 互相覆盖 `data/processed`。
+  - **vanilla OPD**：去掉 `ccopd_opd_vanilla` 硬编码 `--skip-teacher`，与 CC-OPD 共用同一独立 teacher；self-distillation 下跳过并告警；CLI 对 `--no-shaping --skip-teacher` 报错（deviation B12）。
+  - **rho<1 子采样**：`_keep_constraint` 改用 sha256 稳定哈希（不再受 `PYTHONHASHSEED` 影响）。
+  - **CIPT 流程**：`eval` 去重 gold 评测、结果落盘 `runs/<run>/eval/<arm>_<constraints>.json`；`cipt` 阶段缓存 compiler 预测到 `preds.json` 供 `eval` 复用；`run_stage.py` 为三个消融增加自动评测步骤，并支持 `--device local4080`。
+- **vLLM**：服务器隔离 venv `/root/autodl-tmp/envs/vllm` 安装成功：vLLM 0.32.0 + torch 2.13.0+cu130 + transformers 5.19.0（8.5G）；项目 venv `cipt` 保持 torch 2.12.1+cu130 / transformers 4.57.6 未动（当前无卡，仅完成 import 与版本验证，GPU 推理待租卡后）。
+  - CM-DPO 评测在 `inference.engine=vllm` 时通过子进程调用该 venv（`cmd-dpo/scripts/vllm_generate.py`），并修复旧 `_generate_vllm` 忽略 LoRA adapter 的问题（改用 `LoRARequest` 加载 adapter，支持 run_dir/adapter 解析）；vLLM 不可用时自动回退 HF generate（deviation B8）。
+- 服务器磁盘：清理后 9.2G，安装 vLLM 后约 22G / 50G（含 `pip_cache` 4.3G，可清），**剩余约 29G**；无溢出风险。
+
 # CIPT 当前状态（2026-12-22，A800 实验前环境就绪）
 
 - Git：`codex/v6-three-seed-readout` 已推送至 `2f0f415`（含 CC-OPD 泄漏修复、Qwen3-4B 统一 backbone、vLLM 不可用自动回退 HF generate），本地工作区干净，远端一致。

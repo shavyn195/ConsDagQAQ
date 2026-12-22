@@ -7,3 +7,16 @@ import torch
 def autocast(cfg, device: str):
     """按设备配置的精度做 autocast（CPU 上仅用于逻辑验证）。"""
     return torch.autocast(device_type=device, dtype=cfg.precision())
+
+
+def set_seed(seed: int) -> None:
+    """固定 Python / NumPy / PyTorch / CUDA 随机种子（多 seed 复现实验用）。"""
+    import random
+
+    import numpy as np
+
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)

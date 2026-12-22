@@ -25,7 +25,7 @@ PAPER_TEACHER = {"lr": 1e-6, "group_size": 8, "rollout_batch": 64, "ppo_batch": 
 
 
 def run_grpo_teacher(cfg, *, data_path: str, run_dir: str, steps: int | None = None, lr: float | None = None,
-                     log: RunLogger | None = None) -> dict:
+                     log: RunLogger | None = None, seed: int = 0) -> dict:
     tcfg = cfg.get("train.cc_opd")
     device = cfg.resolve_device()
     model, tok = load_causal_lm(cfg, "cc_opd.teacher", lora_train_key="cc_opd")
@@ -38,7 +38,7 @@ def run_grpo_teacher(cfg, *, data_path: str, run_dir: str, steps: int | None = N
     sch = warmup_constant(opt, min(PAPER_TEACHER["warmup_steps"], max(1, total // 10)), total)
     run_dir = Path(run_dir)
     start = load_checkpoint(run_dir, model, opt, sch)
-    log = log or RunLogger("grpo_teacher", cfg.path("log_dir"), {"steps": total, "lr": lr, "device": cfg.name})
+    log = log or RunLogger("grpo_teacher", cfg.path("log_dir"), {"steps": total, "lr": lr, "device": cfg.name, "seed": seed})
     micro, pad = int(tcfg["micro_batch"]), tok.pad_token_id
     group = int(tcfg["rollouts_per_prompt"])  # 正式实验按 Table 5 设为 8
     order, step, t0 = list(range(len(rows))), start, time.time()

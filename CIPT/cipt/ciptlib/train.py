@@ -58,7 +58,8 @@ def _sft_batch_loss(cfg, model, tok, device, examples, max_len, accum):
         return sft_loss(logits, b["labels"], b["response_mask"]) / accum
 
 
-def run_planner_sft(cfg, *, records, run_dir: str, steps: int | None = None, log: RunLogger | None = None) -> dict:
+def run_planner_sft(cfg, *, records, run_dir: str, steps: int | None = None, log: RunLogger | None = None,
+                    seed: int = 0) -> dict:
     """Stage 1：在 (z_0 → a) 上做 LoRA SFT，让 planner 学会输出合法的工作流 JSON。"""
     model, tok = load_causal_lm(cfg, "cipt.planner", lora_train_key="cipt")
     device = cfg.resolve_device()
@@ -72,7 +73,7 @@ def run_planner_sft(cfg, *, records, run_dir: str, steps: int | None = None, log
     sch = warmup_constant(opt, int(0.03 * total), total)
     run_dir = Path(run_dir)
     start = load_checkpoint(run_dir, model, opt, sch)
-    log = log or RunLogger("cipt_sft", cfg.path("log_dir"), {"steps": total, "device": cfg.name})
+    log = log or RunLogger("cipt_sft", cfg.path("log_dir"), {"steps": total, "device": cfg.name, "seed": seed})
     order, step, t0 = list(range(len(examples))), start, time.time()
     while step < total:
         random.Random(step).shuffle(order)
@@ -115,7 +116,7 @@ def batch_specs(batch: list[dict], constraints: str) -> tuple[list, list]:
 def run_cipt(cfg, *, records, sft_dir: str, run_dir: str, steps: int | None = None, use_pair: bool = True, use_flip: bool = True,
              use_inv: bool = True, constraints: str = "gold", label: str = "cipt", log: RunLogger | None = None,
              beta: float | None = None, mu: float | None = None, lam_flip: float | None = None,
-             lam_inv: float | None = None) -> dict:
+             lam_inv: float | None = None, seed: int = 0) -> dict:
     """Stage 2：CIPT（Eq.5–7）。use_pair / use_flip / use_inv 三项可独立关闭（消融开关）；
     beta / mu / lam_flip / lam_inv 缺省取 objective.DEFAULTS（λ 敏感性实验通过 CLI 传入）。"""
     from .objective import DEFAULTS
@@ -132,8 +133,9 @@ def run_cipt(cfg, *, records, sft_dir: str, run_dir: str, steps: int | None = No
     sch = warmup_constant(opt, int(0.03 * total), total)
     run_dir = Path(run_dir)
     start = load_checkpoint(run_dir, policy, opt, sch)
-    log = log or RunLogger("cipt_" + label, cfg.path("log_dir"), {"steps": total, "device": cfg.name, "use_pair": use_pair,
-                                                                   "use_flip": use_flip, "use_inv": use_inv, "constraints": constraints,
+    log = log or RunLogger("cipt_" + label, cfg.path("log_dir"), {"steps": total, "device": cfg.name, "seed": seed,
+                                                                   "use_pair": use_pair, "use_flip": use_flip,
+                                                                   "use_inv": use_inv, "constraints": constraints,
                                                                    "beta": kw.get("beta", DEFAULTS["beta"]), "mu": kw.get("mu", DEFAULTS["mu"]),
                                                                    "lam_flip": kw.get("lam_flip", DEFAULTS["lam_flip"]),
                                                                    "lam_inv": kw.get("lam_inv", DEFAULTS["lam_inv"])})

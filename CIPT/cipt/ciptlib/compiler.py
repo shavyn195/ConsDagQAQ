@@ -33,7 +33,8 @@ def compiler_examples(records: list[dict]) -> list[dict]:
     return out
 
 
-def run_compiler(cfg, *, records, run_dir: str, steps: int | None = None, log: RunLogger | None = None) -> dict:
+def run_compiler(cfg, *, records, run_dir: str, steps: int | None = None, log: RunLogger | None = None,
+                 seed: int = 0) -> dict:
     model, tok = load_causal_lm(cfg, "cipt.compiler", lora_train_key="cipt")
     device = cfg.resolve_device()
     model.to(device).train()
@@ -46,7 +47,7 @@ def run_compiler(cfg, *, records, run_dir: str, steps: int | None = None, log: R
     sch = warmup_constant(opt, int(0.03 * total), total)
     run_dir = Path(run_dir)
     start = load_checkpoint(run_dir, model, opt, sch)
-    log = log or RunLogger("cipt_compiler", cfg.path("log_dir"), {"steps": total, "device": cfg.name})
+    log = log or RunLogger("cipt_compiler", cfg.path("log_dir"), {"steps": total, "device": cfg.name, "seed": seed})
     per, accum = int(tcfg["per_device_batch"]), int(tcfg["grad_accum"])
     order, step, t0 = list(range(len(examples))), start, time.time()
     while step < total:

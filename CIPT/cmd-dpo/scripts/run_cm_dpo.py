@@ -19,6 +19,7 @@ from common.device_config import load_device_config
 from common.logging_utils import RunLogger
 from common.modeling import load_causal_lm, load_peft
 from common.preflight import preflight
+from common.runtime import set_seed
 
 
 def main():
@@ -34,7 +35,9 @@ def main():
     ap.add_argument("--no-soft", action="store_true", help="消融：去掉软约束项")
     ap.add_argument("--label", default="cm_dpo")
     ap.add_argument("--eval-adapter", default=None, help="仅评测：adapter 目录；'base' 表示不加载 adapter")
+    ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
+    set_seed(a.seed)
     cfg = load_device_config(a.device_config)
     set_chat_kwargs(cfg)
     steps = a.steps or int(cfg.get("demo.steps", default=0)) or None
@@ -43,11 +46,11 @@ def main():
     if a.stage in ("sft", "all"):
         preflight(cfg, "cmdpo_sft")
         print(json.dumps(run_sft(cfg, data_path=f"{a.data}/sft.jsonl", run_dir=sft_dir, steps=steps,
-                                trace=bool(cfg.get("train.cmd_dpo_sft.trace", default=True)))))
+                                trace=bool(cfg.get("train.cmd_dpo_sft.trace", default=True)), seed=a.seed)))
     if a.stage in ("dpo", "all"):
         preflight(cfg, "cmdpo_dpo")
         print(json.dumps(run_dpo(cfg, data_path=f"{a.data}/pairs.jsonl", sft_dir=sft_dir, run_dir=dpo_dir, steps=steps,
-                                use_margin=not a.no_margin, use_soft=not a.no_soft, label=a.label)))
+                                use_margin=not a.no_margin, use_soft=not a.no_soft, label=a.label, seed=a.seed)))
     if a.stage in ("eval", "all"):
         preflight(cfg, "cmdpo_eval")
         evals = D.read_jsonl(f"{a.data}/eval.jsonl")
@@ -60,7 +63,7 @@ def main():
             else:
                 model, tok = load_peft(cfg, "cmd_dpo.backbone", adapter, trainable=False)
             model.to(cfg.resolve_device()).eval()
-            m = evaluate(cfg, model, tok, evals)
+            m = evaluate(cfg, model, tok, evals, adapter=adapter)
             print(json.dumps({"arm": name, "n": m["n"], "pr": m["pr"], "dr": m["dr"], "soft_mean": m["soft_mean"],
                               "violations": m["violations"]}, ensure_ascii=False))
             with open(f"{dpo_dir}/eval_{name}.json", "w", encoding="utf-8") as f:

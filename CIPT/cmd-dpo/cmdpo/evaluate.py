@@ -4,6 +4,8 @@ score_outputs 是纯函数，可用手工构造的 golden case 做单元测试�
 """
 from __future__ import annotations
 
+import os
+
 from .data import prompt_ids
 from .schema import parse_plan, strip_trace
 from .verifier import CONSTRAINTS, soft_score, verify_travel
@@ -35,15 +37,19 @@ def score_outputs(records: list[dict], outputs: list[str]) -> dict:
             "soft_mean": sum(softs) / len(softs) if softs else None, "violations": viol, "rows": rows}
 
 
-def generate(cfg, model, tok, records: list[dict], max_new_tokens: int | None = None) -> list[str]:
-    """greedy 解码（论文：T=0）。按设备配置选择 HF generate 或 vLLM；vLLM 不可用时退回 HF。"""
+def generate(cfg, model, tok, records: list[dict], max_new_tokens: int | None = None,
+             adapter: str | None = None) -> list[str]:
+    """greedy 解码（论文：T=0）。按设备配置选择 vLLM 或 HF generate；vLLM 不可用时退回 HF。"""
     import torch
     max_new = max_new_tokens or cfg.get("inference.decode.max_new_tokens")
     if cfg.get("inference.engine") == "vllm" and cfg.get("inference.vllm.enabled", default=False):
         try:
-            return _generate_vllm(cfg, records, max_new)
+            return _generate_vllm(cfg, records, max_new, adapter=adapter)
         except ImportError:
-            pass  # 未安装 vLLM（CUDA 13 镜像无兼容 wheel）→ 退回 HF generate（deviation B8）
+            exe = _vllm_python(cfg)
+            if exe:
+                return _generate_vllm_subprocess(cfg, records, max_new, adapter=adapter)
+            # 未安装 vLLM → 退回 HF generate（deviation B8）
     prompts = [prompt_ids(tok, r["system_prompt"], r["query"]) for r in records]
     tok.padding_side = "left"
     outs, bs = [], int(cfg.get("inference.decode.eval_batch", default=4))
@@ -59,19 +65,74 @@ def generate(cfg, model, tok, records: list[dict], max_new_tokens: int | None = 
     return outs
 
 
-def _generate_vllm(cfg, records, max_new: int) -> list[str]:
+def _vllm_python(cfg) -> str | None:
+    """独立 vLLM venv 的解释器（torch/transformers 版本与训练环境隔离）；不存在返回 None。"""
+    exe = cfg.get("inference.vllm.python", default=None) or "/root/autodl-tmp/envs/vllm/bin/python"
+    return exe if os.path.exists(exe) else None
+
+
+def _resolve_adapter_dir(adapter) -> str | None:
+    """接受 run_dir（权重在其 adapter/ 子目录）或直接 adapter 目录；找不到 adapter_config.json 返回 None。"""
+    if not adapter:
+        return None
+    from pathlib import Path
+    p = Path(adapter)
+    if (p / "adapter_config.json").exists():
+        return str(p)
+    if (p / "adapter" / "adapter_config.json").exists():
+        return str(p / "adapter")
+    return None
+
+
+def _generate_vllm_subprocess(cfg, records, max_new: int, adapter: str | None = None) -> list[str]:
+    import json
+    import subprocess
+    import tempfile
+    script = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "vllm_generate.py")
+    with tempfile.TemporaryDirectory() as td:
+        inp, outp = os.path.join(td, "in.json"), os.path.join(td, "out.json")
+        with open(inp, "w", encoding="utf-8") as f:
+            json.dump({"records": [{"system_prompt": r["system_prompt"], "query": r["query"]} for r in records],
+                       "chat_template_kwargs": dict(cfg.get("inference.chat_template_kwargs", default={}) or {})},
+                      f, ensure_ascii=False)
+        cmd = [_vllm_python(cfg), script, "--model", cfg.model_path("cmd_dpo.backbone"),
+               "--input", inp, "--output", outp, "--max-new-tokens", str(max_new),
+               "--gpu-memory-utilization", str(cfg.get("inference.vllm.gpu_memory_utilization")),
+               "--max-model-len", str(cfg.get("inference.vllm.max_model_len"))]
+        if adapter:
+            resolved = _resolve_adapter_dir(adapter)
+            if resolved is None:
+                raise FileNotFoundError(f"未找到 adapter_config.json: {adapter}")
+            cmd += ["--adapter", resolved]
+        subprocess.run(cmd, check=True)
+        with open(outp, encoding="utf-8") as f:
+            return json.load(f)["outputs"]
+
+
+def _generate_vllm(cfg, records, max_new: int, adapter: str | None = None) -> list[str]:
     from transformers import AutoTokenizer
     from vllm import LLM, SamplingParams
     source = cfg.model_path("cmd_dpo.backbone")
     tok = AutoTokenizer.from_pretrained(source)
+    chat_kwargs = dict(cfg.get("inference.chat_template_kwargs", default={}) or {})
     prompts = [tok.apply_chat_template([{"role": "system", "content": r["system_prompt"]}, {"role": "user", "content": r["query"]}],
-                                       tokenize=False, add_generation_prompt=True) for r in records]
-    llm = LLM(model=source, gpu_memory_utilization=float(cfg.get("inference.vllm.gpu_memory_utilization")),
-              max_model_len=int(cfg.get("inference.vllm.max_model_len")))
+                                       tokenize=False, add_generation_prompt=True, **chat_kwargs) for r in records]
+    llm_kwargs = dict(model=source, gpu_memory_utilization=float(cfg.get("inference.vllm.gpu_memory_utilization")),
+                      max_model_len=int(cfg.get("inference.vllm.max_model_len")))
+    lora = None
+    resolved = _resolve_adapter_dir(adapter)
+    if resolved:
+        try:
+            from vllm.lora.request import LoRARequest
+        except ImportError:
+            from vllm import LoRARequest
+        llm_kwargs.update(enable_lora=True, max_lora_rank=16, max_loras=1, max_cpu_loras=1)
+        lora = LoRARequest("adapter", 1, resolved)
+    llm = LLM(**llm_kwargs)
     sp = SamplingParams(temperature=0.0, max_tokens=max_new)
-    return [o.outputs[0].text for o in llm.generate(prompts, sp)]
+    return [o.outputs[0].text for o in llm.generate(prompts, sp, lora_request=lora)]
 
 
-def evaluate(cfg, model, tok, records) -> dict:
-    m = score_outputs(records, generate(cfg, model, tok, records))
+def evaluate(cfg, model, tok, records, adapter: str | None = None) -> dict:
+    m = score_outputs(records, generate(cfg, model, tok, records, adapter=adapter))
     return m

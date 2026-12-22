@@ -11,6 +11,7 @@ from cmdpo import data as D
 from cmdpo.synthesis import synthesize
 from common.device_config import load_device_config
 from common.preflight import preflight
+from common.runtime import set_seed
 
 
 def main():
@@ -21,6 +22,7 @@ def main():
     ap.add_argument("--out", default="data/processed/cmdpo")
     ap.add_argument("--world", default=None, help="JSON，覆盖世界规模参数（demo 用小世界）")
     a = ap.parse_args()
+    set_seed(a.seed)
     cfg = load_device_config(a.device_config)
     preflight(cfg, "cmdpo_prepare", require_gpu=False)
     n = a.n or int(cfg.get("demo.examples", default=15000))

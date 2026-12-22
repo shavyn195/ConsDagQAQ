@@ -1,10 +1,11 @@
 #!/usr/bin/env python
 """阶段编排：把 --stage 映射为具体命令序列，幂等（已完成且代码与运行参数都未变的步骤自动跳过）。
 
-用法：python scripts/run_stage.py --stage demo|smoke|cmdpo|ccopd|cipt|eval|all --device rtx4060|a800
+用法：python scripts/run_stage.py --stage demo|smoke|cmdpo|ccopd|cipt|eval|all --device rtx4060|local4080|a800
       [--force] [--with-teacher] [--seed N]
-每个步骤在 runs/<stage>/<step>.done 记录 code_hash 与 cmd_hash（命令含设备配置与 seed）；
+每个步骤在 runs/<stage>/seed<N>/<step>.done 记录 code_hash 与 cmd_hash（命令含设备配置、run-root 与 seed）；
 代码、设备或参数任一变化后该步骤会重新执行，避免 4060 的完成标记误跳过 A800 的运行。
+多 seed 隔离：训练输出在 runs/<line>/seed<N>/；数据划分固定以 seed=0 生成（避免多 seed 互相覆盖 data/processed）。
 """
 from __future__ import annotations
 
@@ -23,56 +24,80 @@ from common.preflight import code_hash  # noqa: E402
 
 ENV = {**os.environ, "PYTHONPATH": os.pathsep.join([str(ROOT), str(ROOT / "cmd-dpo"), str(ROOT / "cc-opd"), str(ROOT / "cipt")])}
 PY = sys.executable
+DATA_SEED = 0  # 数据划分固定 seed 0；训练 seed 由 --seed 控制（多 seed 共用同一份数据切分）
 
 
 def steps_for(stage: str, device: str, with_teacher: bool, seed: int) -> list[tuple[str, list[str]]]:
     dev = f"hardware/{device}/device.yaml"
     smoke = ["--steps", "8"] if stage == "smoke" else []          # smoke：每步只跑 8 个 optimizer step
+    seed_arg = ["--seed", str(seed)]
+    cmdpo_root = f"runs/cmdpo/seed{seed}"
+    ccopd_root = f"runs/ccopd/seed{seed}"
+    cipt_root = f"runs/cipt/seed{seed}"
     cmdpo = [
-        ("cmdpo_prepare", [PY, "cmd-dpo/scripts/prepare_data.py", "--device-config", dev, "--seed", str(seed)]),
-        ("cmdpo_sft", [PY, "cmd-dpo/scripts/run_cm_dpo.py", "--device-config", dev, "--stage", "sft", *smoke]),
-        ("cmdpo_dpo", [PY, "cmd-dpo/scripts/run_cm_dpo.py", "--device-config", dev, "--stage", "dpo", *smoke]),
-        ("cmdpo_eval", [PY, "cmd-dpo/scripts/run_cm_dpo.py", "--device-config", dev, "--stage", "eval"]),
+        ("cmdpo_prepare", [PY, "cmd-dpo/scripts/prepare_data.py", "--device-config", dev, "--seed", str(DATA_SEED)]),
+        ("cmdpo_sft", [PY, "cmd-dpo/scripts/run_cm_dpo.py", "--device-config", dev, "--stage", "sft",
+                       "--run-root", cmdpo_root, *seed_arg, *smoke]),
+        ("cmdpo_dpo", [PY, "cmd-dpo/scripts/run_cm_dpo.py", "--device-config", dev, "--stage", "dpo",
+                       "--run-root", cmdpo_root, *seed_arg, *smoke]),
+        ("cmdpo_eval", [PY, "cmd-dpo/scripts/run_cm_dpo.py", "--device-config", dev, "--stage", "eval",
+                        "--run-root", cmdpo_root]),
         ("cmdpo_dpo_plain", [PY, "cmd-dpo/scripts/run_cm_dpo.py", "--device-config", dev, "--stage", "dpo", "--no-margin",
-                             "--no-soft", "--label", "dpo_plain", *smoke]),
+                             "--no-soft", "--label", "dpo_plain", "--run-root", cmdpo_root, *seed_arg, *smoke]),
     ]
     teacher = ([] if not with_teacher else
-               [("ccopd_teacher", [PY, "cc-opd/scripts/run_cc_opd.py", "--device-config", dev, "--stage", "teacher", *smoke])])
+               [("ccopd_teacher", [PY, "cc-opd/scripts/run_cc_opd.py", "--device-config", dev, "--stage", "teacher",
+                                   "--run-root", ccopd_root, *seed_arg, *smoke])])
     skip = [] if with_teacher else ["--skip-teacher"]
     ccopd = [("ccopd_prepare", [PY, "cc-opd/scripts/run_cc_opd.py", "--device-config", dev, "--stage", "prepare"])] + teacher + [
-        ("ccopd_distill", [PY, "cc-opd/scripts/run_cc_opd.py", "--device-config", dev, "--stage", "distill", *skip, *smoke]),
-        ("ccopd_opd_vanilla", [PY, "cc-opd/scripts/run_cc_opd.py", "--device-config", dev, "--stage", "distill", "--no-shaping",
-                                "--skip-teacher", *smoke]),
-        ("ccopd_eval_base", [PY, "cc-opd/scripts/run_cc_opd.py", "--device-config", dev, "--stage", "eval", "--eval-adapter", "base"]),
+        ("ccopd_distill", [PY, "cc-opd/scripts/run_cc_opd.py", "--device-config", dev, "--stage", "distill",
+                           "--run-root", ccopd_root, *skip, *seed_arg, *smoke]),
+    ]
+    if with_teacher:
+        # vanilla OPD 必须与 CC-OPD 共用同一个独立 teacher；self-distillation 下它恒为零梯度（deviation B11 修复）
+        ccopd.append(("ccopd_opd_vanilla", [PY, "cc-opd/scripts/run_cc_opd.py", "--device-config", dev, "--stage", "distill",
+                                            "--no-shaping", "--run-root", ccopd_root, *seed_arg, *smoke]))
+    else:
+        print("[warn] self-distillation 下 vanilla OPD 恒为零梯度，跳过该对照；如需 OPD 对照请加 --with-teacher", file=sys.stderr)
+    ccopd += [
+        ("ccopd_eval_base", [PY, "cc-opd/scripts/run_cc_opd.py", "--device-config", dev, "--stage", "eval",
+                             "--eval-adapter", "base", "--run-root", ccopd_root]),
         ("ccopd_eval", [PY, "cc-opd/scripts/run_cc_opd.py", "--device-config", dev, "--stage", "eval",
-                        "--eval-adapter", "runs/ccopd/distill_cc_opd", "--eval-label", "cc_opd"]),
+                        "--eval-adapter", f"{ccopd_root}/distill_cc_opd", "--eval-label", "cc_opd", "--run-root", ccopd_root]),
     ]
     cipt = [
-        ("cipt_prepare", [PY, "cipt/scripts/run_cipt.py", "--device-config", dev, "--stage", "prepare", "--seed", str(seed)]),
-        ("cipt_compiler", [PY, "cipt/scripts/run_cipt.py", "--device-config", dev, "--stage", "compiler", *smoke]),
-        ("cipt_sft", [PY, "cipt/scripts/run_cipt.py", "--device-config", dev, "--stage", "sft", *smoke]),
-        ("cipt_train", [PY, "cipt/scripts/run_cipt.py", "--device-config", dev, "--stage", "cipt", *smoke]),
-        ("cipt_eval", [PY, "cipt/scripts/run_cipt.py", "--device-config", dev, "--stage", "eval"]),
+        ("cipt_prepare", [PY, "cipt/scripts/run_cipt.py", "--device-config", dev, "--stage", "prepare", "--seed", str(DATA_SEED)]),
+        ("cipt_compiler", [PY, "cipt/scripts/run_cipt.py", "--device-config", dev, "--stage", "compiler",
+                           "--run-root", cipt_root, *seed_arg, *smoke]),
+        ("cipt_sft", [PY, "cipt/scripts/run_cipt.py", "--device-config", dev, "--stage", "sft",
+                      "--run-root", cipt_root, *seed_arg, *smoke]),
+        ("cipt_train", [PY, "cipt/scripts/run_cipt.py", "--device-config", dev, "--stage", "cipt",
+                        "--run-root", cipt_root, *seed_arg, *smoke]),
+        ("cipt_eval", [PY, "cipt/scripts/run_cipt.py", "--device-config", dev, "--stage", "eval",
+                       "--run-root", cipt_root]),
     ]
     ablations = [(f"cipt_{label}", [PY, "cipt/scripts/run_cipt.py", "--device-config", dev, "--stage", "cipt", flag,
-                                     "--label", f"cipt_{label}", *smoke])
+                                     "--label", f"cipt_{label}", "--run-root", cipt_root, *seed_arg, *smoke])
                  for flag, label in (("--no-flip", "noflip"), ("--no-inv", "noinv"), ("--no-pair", "nopair"))]
+    ablation_evals = [(f"eval_cipt_{label}", [PY, "cipt/scripts/run_cipt.py", "--device-config", dev, "--stage", "eval",
+                                              "--label", f"cipt_{label}", "--run-root", cipt_root])
+                      for label in ("noflip", "noinv", "nopair")]
     return {
-        "demo": cmdpo[:4] + ccopd + cipt,             # 本机 4060：三条线端到端最小 demo
+        "demo": cmdpo[:4] + ccopd + cipt,             # 本机 demo：三条线端到端最小链路
         "smoke": cmdpo[:4] + ccopd + cipt,            # A800：≤30 分钟冒烟
-        "cmdpo": cmdpo, "ccopd": ccopd, "cipt": cipt + ablations,
-        "eval": [cmdpo[3], cipt[-1]],
-        "all": cmdpo + ccopd + cipt + ablations,
+        "cmdpo": cmdpo, "ccopd": ccopd, "cipt": cipt + ablations + ablation_evals,
+        "eval": [cmdpo[3], cipt[4], *ablation_evals],
+        "all": cmdpo + ccopd + cipt + ablations + ablation_evals,
     }[stage]
 
 
 def _cmd_hash(cmd: list[str]) -> str:
-    """命令指纹（去掉解释器路径：4060 与服务器不同）——涵盖 device-config 与 seed 等全部参数。"""
+    """命令指纹（去掉解释器路径：4060 与服务器不同）——涵盖 device-config、run-root 与 seed 等全部参数。"""
     return hashlib.sha256(" ".join(cmd[1:]).encode()).hexdigest()[:16]
 
 
-def run(step: str, cmd: list[str], stage: str, log_dir: Path, force: bool) -> bool:
-    marker = ROOT / "runs" / stage / f"{step}.done"
+def run(step: str, cmd: list[str], stage: str, log_dir: Path, force: bool, seed: int) -> bool:
+    marker = ROOT / "runs" / stage / f"seed{seed}" / f"{step}.done"
     h, ch = code_hash(), _cmd_hash(cmd)
     if marker.exists() and not force and json.loads(marker.read_text()).get("code_hash") == h \
             and json.loads(marker.read_text()).get("cmd_hash") == ch:
@@ -98,15 +123,15 @@ def run(step: str, cmd: list[str], stage: str, log_dir: Path, force: bool) -> bo
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--stage", choices=["demo", "smoke", "cmdpo", "ccopd", "cipt", "eval", "all"], required=True)
-    ap.add_argument("--device", choices=["rtx4060", "a800"], required=True)
+    ap.add_argument("--device", choices=["rtx4060", "local4080", "a800"], required=True)
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--with-teacher", action="store_true", help="CC-OPD：先自训 GRPO-IR teacher（否则 self-distillation）")
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
-    log_dir = ROOT / "logs" / a.stage / time.strftime("%Y%m%d-%H%M%S")
+    log_dir = ROOT / "logs" / a.stage / f"seed{a.seed}" / time.strftime("%Y%m%d-%H%M%S")
     ok = True
     for step, cmd in steps_for(a.stage, a.device, a.with_teacher, a.seed):
-        ok = run(step, cmd, a.stage, log_dir, a.force)
+        ok = run(step, cmd, a.stage, log_dir, a.force, a.seed)
         if not ok:
             break
     print(f"日志目录：{log_dir}")

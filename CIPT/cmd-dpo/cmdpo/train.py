@@ -25,7 +25,7 @@ def _total_steps(steps: int | None, epochs: int, n: int, eff_batch: int) -> int:
 
 
 def run_sft(cfg, *, data_path: str, run_dir: str, steps: int | None = None, epochs: int | None = None,
-            lr: float | None = None, trace: bool = True, log: RunLogger | None = None) -> dict:
+            lr: float | None = None, trace: bool = True, log: RunLogger | None = None, seed: int = 0) -> dict:
     """Stage 1：在带 reasoning trace 的 gold 计划上做 SFT（LoRA）。trace=False 时只训最终计划。"""
     tcfg = cfg.get("train.cmd_dpo_sft")
     model, tok = load_causal_lm(cfg, "cmd_dpo.backbone", lora_train_key="cmd_dpo_sft")
@@ -41,7 +41,8 @@ def run_sft(cfg, *, data_path: str, run_dir: str, steps: int | None = None, epoc
     sch = warmup_constant(opt, int(0.03 * total), total)
     run_dir = Path(run_dir)
     start = load_checkpoint(run_dir, model, opt, sch)
-    log = log or RunLogger("cmdpo_sft", cfg.path("log_dir"), {"steps": total, "lr": lr, "eff_batch": per * accum, "device": cfg.name})
+    log = log or RunLogger("cmdpo_sft", cfg.path("log_dir"), {"steps": total, "lr": lr, "eff_batch": per * accum,
+                                                               "device": cfg.name, "seed": seed})
     order = list(range(len(records)))
     step, t0 = start, time.time()
     while step < total:
@@ -81,7 +82,7 @@ def _logps(model, batch) -> torch.Tensor:
 
 def run_dpo(cfg, *, data_path: str, sft_dir: str, run_dir: str, steps: int | None = None, epochs: int | None = None,
             lr: float | None = None, use_margin: bool = True, use_soft: bool = True, label: str = "cm_dpo",
-            log: RunLogger | None = None, delta_field: str = "delta_v") -> dict:
+            log: RunLogger | None = None, delta_field: str = "delta_v", seed: int = 0) -> dict:
     """Stage 2：CM-DPO（消融：use_margin=False / use_soft=False → 标准 DPO）。"""
     tcfg = cfg.get("train.cmd_dpo")
     device = cfg.resolve_device()
@@ -100,7 +101,8 @@ def run_dpo(cfg, *, data_path: str, sft_dir: str, run_dir: str, steps: int | Non
     run_dir = Path(run_dir)
     start = load_checkpoint(run_dir, policy, opt, sch)
     log = log or RunLogger("cmdpo_" + label, cfg.path("log_dir"), {"steps": total, "lr": lr, "eff_batch": per * accum,
-                                                                   "device": cfg.name, "use_margin": use_margin, "use_soft": use_soft})
+                                                                   "device": cfg.name, "use_margin": use_margin,
+                                                                   "use_soft": use_soft, "seed": seed})
     order = list(range(len(pairs)))
     step, t0, out = start, time.time(), {"loss": torch.tensor(0.0)}
     while step < total:
