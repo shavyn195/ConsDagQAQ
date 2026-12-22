@@ -24,7 +24,7 @@ from common.preflight import code_hash  # noqa: E402
 
 ENV = {**os.environ, "PYTHONPATH": os.pathsep.join([str(ROOT), str(ROOT / "cmd-dpo"), str(ROOT / "cc-opd"), str(ROOT / "cipt")])}
 PY = sys.executable
-PROTOCOL = "paper_alignment_v2"
+PROTOCOL = "paper_alignment_v3"
 DATA_SEED = 0  # 数据划分固定 seed 0；训练 seed 由 --seed 控制（多 seed 共用同一份数据切分）
 
 
@@ -38,8 +38,11 @@ def steps_for(stage: str, device: str, with_teacher: bool, seed: int) -> list[tu
     cmdpo_root = f"runs/cmdpo/{suffix}/seed{seed}"
     ccopd_root = f"runs/ccopd/shuffled_epochs_v3/{device}/{mode}/seed{seed}"
     cipt_root = f"runs/cipt/compiled_sft_v4/{device}/{mode}/seed{seed}"
+    cmdpo_data_size = (["--n", "64"] if mode in ("demo", "smoke") else
+                       ["--target-pairs", "15000", "--target-eval", "3000"])
     cmdpo = [
-        ("cmdpo_prepare", [PY, "cmd-dpo/scripts/prepare_data.py", "--device-config", dev, "--seed", str(DATA_SEED)]),
+        ("cmdpo_prepare", [PY, "cmd-dpo/scripts/prepare_data.py", "--device-config", dev,
+                            *cmdpo_data_size, "--seed", str(DATA_SEED)]),
         ("cmdpo_sft", [PY, "cmd-dpo/scripts/run_cm_dpo.py", "--device-config", dev, "--stage", "sft",
                        "--run-root", cmdpo_root, *seed_arg, *smoke]),
         ("cmdpo_dpo", [PY, "cmd-dpo/scripts/run_cm_dpo.py", "--device-config", dev, "--stage", "dpo",

@@ -150,10 +150,11 @@ def batch_specs(batch: list[dict], constraints: str) -> tuple[list, list]:
 
 
 def intervention_window(records: list[dict], step: int, span: int, seed: int = 0) -> list[int]:
-    """§2.3: independently traverse strict/necessity pools with equal sampling weights.
+    """§2.3: independently traverse strict/necessity pools with equal weights.
 
-    Absolute sample positions alternate pools; absent pools use ordinary traversal.
-    This is a balanced training budget, not one full epoch of the combined dataset.
+    Each pool has its own deterministic epoch cursor.  The caller sizes the run
+    from the larger pool, so a full training epoch covers every member of both
+    pools at least once (the smaller pool naturally repeats).
     """
     pools = [[i for i, r in enumerate(records) if (r.get("reversal") == "necessity") == necessity]
              for necessity in (False, True)]
@@ -192,7 +193,17 @@ def run_cipt(cfg, *, records, sft_dir: str, run_dir: str, steps: int | None = No
     enable_gradient_checkpointing(policy)
     reference.to(device).eval()
     per, accum, max_len = int(tcfg["per_device_batch"]), int(tcfg["grad_accum"]), int(tcfg["max_len"])
-    total = steps or int(cfg.get("demo.steps", default=0)) or CM_PAPER["epochs_dpo"] * math.ceil(len(records) / (per * accum))
+    if steps is not None or int(cfg.get("demo.steps", default=0)):
+        total = steps or int(cfg.get("demo.steps", default=0))
+    else:
+        span = per * accum
+        pools = [sum(r.get("reversal") == "necessity" for r in records),
+                 sum(r.get("reversal") != "necessity" for r in records)]
+        # Equal weighting consumes ceil(span/2) examples from each pool per step.
+        # Use the larger pool to define an epoch, avoiding the old ~2/3 strict
+        # coverage when the necessity pool is smaller.
+        per_pool = max(1, span // 2)
+        total = CM_PAPER["epochs_dpo"] * math.ceil(max(pools) / per_pool)
     opt = make_optimizer(trainable_parameters(policy), CM_PAPER["lr_dpo"] * cfg.lr_scale("cipt"))
     sch = warmup_constant(opt, int(0.03 * total), total)
     run_dir = Path(run_dir)

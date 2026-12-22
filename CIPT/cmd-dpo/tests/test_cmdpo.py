@@ -12,6 +12,14 @@ from cmdpo.synthesis import build_instance, corrupt_over_budget, corrupt_pace, c
 from cmdpo.verifier import TAU, soft_score, verify_travel
 
 
+def test_target_pair_generation_returns_exact_verified_pair_count():
+    out = synthesis.synthesize(None, seed=41, target_pairs=32)
+    assert len(out["pairs"]) == 32
+    assert out["stats"]["target_reached"] is True
+    assert len({r["id"] for r in out["pairs"]}) == 32
+    assert len(out["eval"]) == 8
+
+
 # ---------------- 目标函数：手工可算 ----------------
 def _scalar(v):
     return torch.tensor([v])

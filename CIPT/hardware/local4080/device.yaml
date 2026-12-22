@@ -1,0 +1,81 @@
+# 本机 RTX 4080：与 4060 一样用于可复现 smoke/demo，但保留更宽裕的显存预算。
+# 该文件必须随仓库发布，避免 run_stage 依赖未跟踪的本地配置。
+name: local4080
+description: "RTX 4080 本机，Qwen3-0.6B smoke/demo"
+
+hardware:
+  device: auto
+  gpu: "RTX 4080"
+  gpu_count: 1
+  require_gpu: false
+  precision: bf16
+  attn_implementation: sdpa
+  gradient_checkpointing: true
+  low_cpu_mem_usage: true
+  system_disk_warn_pct: 95
+  data_disk_budget_gb: 0
+
+paths:
+  hf_home: models/.hf_home
+  models_dir: models
+  output_dir: runs
+  log_dir: logs
+
+env:
+  HF_ENDPOINT: https://hf-mirror.com
+
+models:
+  cmd_dpo:
+    backbone: Qwen/Qwen3-0.6B
+    path: models/Qwen3-0.6B
+    init: pretrained
+    tiny: {num_hidden_layers: 4, hidden_size: 256, num_attention_heads: 4, num_key_value_heads: 2, intermediate_size: 512, max_window_layers: 4}
+  cc_opd:
+    student: Qwen/Qwen3-0.6B
+    teacher: Qwen/Qwen3-0.6B
+    path: models/Qwen3-0.6B
+    init: pretrained
+    tiny: {num_hidden_layers: 4, hidden_size: 256, num_attention_heads: 4, num_key_value_heads: 2, intermediate_size: 512, max_window_layers: 4}
+  cipt:
+    planner: Qwen/Qwen3-0.6B
+    compiler: Qwen/Qwen3-0.6B
+    path: models/Qwen3-0.6B
+    init: pretrained
+    tiny: {num_hidden_layers: 4, hidden_size: 256, num_attention_heads: 4, num_key_value_heads: 2, intermediate_size: 512, max_window_layers: 4}
+
+train:
+  cmd_dpo_sft:
+    per_device_batch: 2
+    grad_accum: 16
+    max_len: 2048
+    trace: false
+    lora: {r: 8, alpha: 16, dropout: 0.0, target_modules: [q_proj, k_proj, v_proj, o_proj], lr_scale: 1.0}
+  cmd_dpo:
+    per_device_batch: 2
+    grad_accum: 16
+    max_len: 2048
+    lora: {r: 8, alpha: 16, dropout: 0.0, target_modules: [q_proj, k_proj, v_proj, o_proj], lr_scale: 1.0}
+  cc_opd:
+    rollout_batch: 8
+    rollouts_per_prompt: 2
+    mini_batch: 16
+    micro_batch: 4
+    max_prompt_len: 512
+    max_response_len: 256
+    lora: {r: 8, alpha: 16, dropout: 0.0, target_modules: [q_proj, k_proj, v_proj, o_proj], lr_scale: 1.0}
+  cipt:
+    per_device_batch: 2
+    grad_accum: 16
+    max_len: 1536
+    lora: {r: 8, alpha: 16, dropout: 0.0, target_modules: [q_proj, k_proj, v_proj, o_proj], lr_scale: 1.0}
+
+inference:
+  engine: hf
+  vllm: {enabled: false, gpu_memory_utilization: 0.3, max_model_len: 2048}
+  decode: {max_new_tokens: 1536, eval_batch: 4}
+  chat_template_kwargs: {enable_thinking: false}
+
+demo:
+  steps: 30
+  examples: 64
+  world: {n_cities: 3, hotels_per_city: 2, restaurants_per_city: 3, activities_per_city: 2}

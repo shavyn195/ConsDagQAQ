@@ -307,13 +307,34 @@ def sft_record(inst: dict) -> dict:
             "profile": inst["profile"], "prefs": inst["prefs"]}
 
 
-def synthesize(n: int, seed: int = 0, world_kwargs: dict | None = None, kinds=EDIT_KINDS,
-               pair_tries: int = 6) -> dict:
-    """返回 {"sft": [...], "pairs": [...], "eval": [...], "stats": {...}}。每 5 个实例留 1 个做 held-out 评测。"""
+def synthesize(n: int | None = None, seed: int = 0, world_kwargs: dict | None = None, kinds=EDIT_KINDS,
+               pair_tries: int = 6, target_pairs: int | None = None, target_eval: int | None = None,
+               max_instances: int | None = None) -> dict:
+    """返回 SFT、verified pairs 和 held-out 评测样本。
+
+    ``n`` 保留旧协议的“原始实例数”语义。论文报告的是 verified pairs，
+    因而新协议可传 ``target_pairs``，循环合成直到达到精确 pair 数（随后截断
+    到目标数）。两种模式互斥；旧调用不受影响。
+    """
+    if (n is None) == (target_pairs is None):
+        raise ValueError("synthesize requires exactly one of n or target_pairs")
+    if target_pairs is not None and target_pairs < 1:
+        raise ValueError("target_pairs must be positive")
+    if n is not None and n < 1:
+        raise ValueError("n must be positive")
+    if target_pairs is not None and target_eval is None:
+        target_eval = max(1, target_pairs // 4)
+    if target_eval is not None and target_eval < 1:
+        raise ValueError("target_eval must be positive")
+    limit = max_instances or ((n * 4) if n is not None else max(10_000, (target_pairs + target_eval) * 2))
     sft, pairs, evals = [], [], []
-    stats = {"instances": 0, "failed_instances": 0, "pair_candidates": 0, "pair_accepted": 0, "by_kind": {}}
+    stats = {"instances": 0, "failed_instances": 0, "pair_candidates": 0, "pair_accepted": 0,
+             "by_kind": {}, "target_pairs": target_pairs, "target_eval": target_eval, "instance_target": n}
     s = seed
-    while len(sft) + len(evals) < n and s < seed + n * 4:
+    def done() -> bool:
+        return ((len(sft) + len(evals) >= n) if n is not None else
+                (len(pairs) >= target_pairs and len(evals) >= target_eval))
+    while not done() and s < seed + limit:
         inst = build_instance(s, world_kwargs)
         s += 1
         if inst is None:
@@ -334,5 +355,13 @@ def synthesize(n: int, seed: int = 0, world_kwargs: dict | None = None, kinds=ED
                 stats["pair_accepted"] += 1
                 stats["by_kind"][pr["edit_kind"]] = stats["by_kind"].get(pr["edit_kind"], 0) + 1
                 break
+    if target_pairs is not None and len(pairs) > target_pairs:
+        pairs = pairs[:target_pairs]
+        stats["pair_accepted"] = len(pairs)
+    if target_eval is not None and len(evals) > target_eval:
+        evals = evals[:target_eval]
     stats["acceptance_rate"] = round(stats["pair_accepted"] / max(1, stats["pair_candidates"]), 4)
+    stats["target_reached"] = (target_pairs is None or (len(pairs) == target_pairs and len(evals) == target_eval))
+    if target_pairs is not None and not stats["target_reached"]:
+        raise RuntimeError(f"Unable to synthesize target_pairs={target_pairs}, target_eval={target_eval}; got pairs={len(pairs)}, eval={len(evals)} after {stats['instances']} instances")
     return {"sft": sft, "pairs": pairs, "eval": evals, "stats": stats}

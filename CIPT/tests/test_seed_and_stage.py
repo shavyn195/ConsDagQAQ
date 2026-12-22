@@ -48,12 +48,22 @@ def test_stage_seed_isolation_and_vanilla_opd_teacher():
 
     cmdpo = {step: cmd for step, cmd in rs.steps_for("cmdpo", "a800", with_teacher=False, seed=1)}
     assert cmdpo["cmdpo_prepare"][cmdpo["cmdpo_prepare"].index("--seed") + 1] == "0"
-    assert "runs/cmdpo/paper_alignment_v2/a800/experiment/seed1" in " ".join(cmdpo["cmdpo_sft"])
+    assert "runs/cmdpo/paper_alignment_v3/a800/experiment/seed1" in " ".join(cmdpo["cmdpo_sft"])
+    assert "--target-pairs 15000 --target-eval 3000" in " ".join(cmdpo["cmdpo_prepare"])
     assert "--seed" in cmdpo["cmdpo_sft"] and "1" in cmdpo["cmdpo_sft"]
 
     cipt = {step: cmd for step, cmd in rs.steps_for("cipt", "a800", with_teacher=False, seed=1)}
     assert "eval_cipt_noflip" in cipt and "runs/cipt/compiled_sft_v4/a800/experiment/seed1" in " ".join(cipt["cipt_noflip"])
     assert "data/processed/cipt/bounded_edits_v3/a800/experiment" in " ".join(cipt["cipt_prepare"])
+
+
+def test_local4080_device_config_is_checked_in():
+    import yaml
+    cfg_path = ROOT / "hardware" / "local4080" / "device.yaml"
+    cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
+    assert cfg["name"] == "local4080"
+    assert cfg["models"]["cipt"]["compiler"] == "Qwen/Qwen3-0.6B"
+    assert cfg["train"]["cipt"]["per_device_batch"] * cfg["train"]["cipt"]["grad_accum"] == 32
 
 
 def test_keep_constraint_stable_across_pythonhashseed():

@@ -1,12 +1,16 @@
 # CM-DPO / CC-OPD / CIPT：当前复现边界与修复验收
 
-日期：2026-12-22。当前状态基于 `f392528`；ordering 语义修正使用 `bounded_edits_v3` / `compiled_sft_v4`，CC-OPD 使用 `shuffled_epochs_v3`。采用 Qwen + LoRA，不要求 Meta 权重或论文绝对数值一致。
+日期：2026-12-22。原 `paper_alignment_v2` 保留为运行历史；新增 CM-DPO `paper_alignment_v3`，ordering 语义修正使用 `bounded_edits_v3` / `compiled_sft_v4`，CC-OPD 使用 `shuffled_epochs_v3`。采用 Qwen + LoRA，不要求 Meta 权重或论文绝对数值一致。
 
 ## 已修复的实际问题
 
 | 问题 | 当前行为 | 对照依据 |
 |---|---|---|
 | CM-DPO 正负例冗余字段不一致 | 两侧序列化时重算 stated 总价与实际访问城市，包括 day trip；SFT 目标及解释同步 | §4/Alg.1：合法配对，避免标签捷径 |
+| CM-DPO 数据目标数含糊 | `prepare_data --target-pairs N` 现在以验证通过的 pair 数为停止条件；达不到目标会 fail-fast。旧 `--n` 继续表示实例数 | Table 2/§6.1 报告的是 15,000 verified pairs |
+| CM-DPO 协议根复用旧数据 | `run_stage` 新根为 `paper_alignment_v3`，正式准备请求 15,000 pairs，避免旧的 15,000-instance 数据被幂等跳过 | 新旧数据身份隔离 |
+| CIPT strict/necessity 覆盖不均 | 正式步数按两个池中较大者计算；固定 1:1 采样下完整 DPO epoch 两池都至少遍历一遍，较小池会重复 | 修复训练覆盖，不改变等权目标 |
+| 本机 4080 配置未随仓库提供 | 新增 `hardware/local4080/device.yaml`，`run_stage --device local4080` 可从 clean checkout 解析 | smoke 环境可复现 |
 | 离线每步重洗导致漏样 | 每轮固定排列、顺序遍历；支持一个 batch 跨多轮的小数据情形；可由绝对 step/seed 恢复 | 标准 epoch 遍历；固定 batch 尾部可跨轮，最多补一个 batch，不声称每轮恰好停止 |
 | predicted 偷用 gold / 显式原文绕过 compiler | 四路预测独立读取，缺失/非法即失败；planner 不接收原始请求，只接收目标、目录、G0、编译谓词 | CIPT §2.1–2.3 |
 | compiler 丢弃坏条目后继续放行 | 任一字段缺失、非有限数、非法枚举、未知工具等使整条预测失败；执行器也校验谓词 | 当前 t/p schema 的功能正确性 |
@@ -67,6 +71,6 @@ python scripts/run_stage.py --stage cipt --device a800 --seed 0
 
 本机 Qwen3-0.6B + LoRA 另完成 predicted planner SFT 20 步、CIPT 20 步；使用受控的已认证 compiler predictions，loss/梯度有限，仅作为真实训练路径烟测，不是 compiler 质量或科学结果。
 
-本地预训练 Qwen3-0.6B + LoRA 已执行 compiler/SFT/CIPT 各一步及真实生成评测；planner 数值检查使用受控的已认证预测，不能当作训练后 compiler 质量或正式复现结果。一步模型生成未通过校验时如实拒绝，不记成功。另完成 batch=2、strict/necessity 两池、不同 compiler views 的一次真实梯度更新；CM-DPO 的 Qwen3-0.6B + LoRA SFT/normalized-DPO 也各完成一步。训练 loss/梯度均有限；这些只是功能验收。CLI 数据准备亦通过：CIPT 100 条含 23 条 necessity，CM-DPO 20 个实例产出 16 SFT/15 pairs/4 held-out。
+本地预训练 Qwen3-0.6B + LoRA 已执行 compiler/SFT/CIPT 各一步及真实生成评测；planner 数值检查使用受控的已认证预测，不能当作训练后 compiler 质量或正式复现结果。一步模型生成未通过校验时如实拒绝，不记成功。另完成 batch=2、strict/necessity 两池、不同 compiler views 的一次真实梯度更新；CM-DPO 的 Qwen3-0.6B + LoRA SFT/normalized-DPO 也各完成一步。训练 loss/梯度均有限；这些只是功能验收。CLI 数据准备亦通过：CIPT 100 条含 23 条 necessity，CM-DPO 20 个实例产出 16 SFT/15 pairs/4 held-out。新增的 15,000 verified-pair 生成目标需在正式 prepare 执行时验收并保存统计。
 
 另用仅训练一步的真实 compiler adapter 对一条 held-out pair 做四路预测（每路预算 128 token），四路均未编译成功；端到端评测将其计为失败、coverage=0，未回退 gold。这个低分是有意保留的验收结果：不能用控制预测的数值检查冒充已训好的 compiler。
