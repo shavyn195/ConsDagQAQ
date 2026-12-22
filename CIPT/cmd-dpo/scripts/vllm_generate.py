@@ -6,6 +6,8 @@
 """
 import argparse
 import json
+import os
+import sys
 from pathlib import Path
 
 
@@ -20,6 +22,8 @@ def main():
     ap.add_argument("--max-model-len", type=int, default=4096)
     a = ap.parse_args()
 
+    # 确保 vLLM venv 的 bin（ninja 等 JIT 依赖）在 PATH 中
+    os.environ["PATH"] = os.pathsep.join([str(Path(sys.executable).parent), os.environ.get("PATH", "")])
     from vllm import LLM, SamplingParams
 
     data = json.loads(Path(a.input).read_text(encoding="utf-8"))

@@ -32,6 +32,7 @@ def main():
     ap.add_argument("--lam", type=float, default=None)
     ap.add_argument("--c", type=float, default=None)
     ap.add_argument("--rho", type=float, default=None)
+    ap.add_argument("--rollout-batch", type=int, default=None, help="覆盖 train.cc_opd.rollout_batch（缩减探针：32 prompts × 8 = 256 轨迹/step）")
     ap.add_argument("--skip-teacher", action="store_true", help="self-distillation：teacher 直接用冻结的 student 初始权重")
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
@@ -61,7 +62,7 @@ def main():
         preflight(cfg, "ccopd_distill")
         from ccopd.ppo import run_cc_opd
         teacher_adapter = f"{a.run_root}/teacher/adapter" if not a.skip_teacher and Path(f"{a.run_root}/teacher/adapter").exists() else None
-        kw = {k: v for k, v in {"lam": a.lam, "c": a.c, "rho": a.rho}.items() if v is not None}
+        kw = {k: v for k, v in {"lam": a.lam, "c": a.c, "rho": a.rho, "rollout_batch": a.rollout_batch}.items() if v is not None}
         label = "opd" if a.no_shaping else "cc_opd"
         print(json.dumps(run_cc_opd(cfg, data_path=data, teacher_adapter=teacher_adapter, run_dir=f"{a.run_root}/distill_{label}",
                                     steps=a.steps, shaping=not a.no_shaping, label=label, seed=a.seed, **kw)))

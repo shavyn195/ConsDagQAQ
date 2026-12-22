@@ -104,7 +104,9 @@ def _generate_vllm_subprocess(cfg, records, max_new: int, adapter: str | None = 
             if resolved is None:
                 raise FileNotFoundError(f"未找到 adapter_config.json: {adapter}")
             cmd += ["--adapter", resolved]
-        subprocess.run(cmd, check=True)
+        # vLLM/FlashInfer JIT 需要 ninja 等可执行文件在 PATH 中（它们装在 vLLM venv 的 bin 下）
+        env = {**os.environ, "PATH": os.pathsep.join([os.path.dirname(cmd[0]), os.environ.get("PATH", "")])}
+        subprocess.run(cmd, check=True, env=env)
         with open(outp, encoding="utf-8") as f:
             return json.load(f)["outputs"]
 

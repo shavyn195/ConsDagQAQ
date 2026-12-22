@@ -152,7 +152,7 @@ def _student_logps(cfg, student, samples, micro: int, pad_id: int, grad: bool) -
 def run_cc_opd(cfg, *, data_path: str, teacher_adapter: str | None, run_dir: str, steps: int | None = None,
                shaping: bool = True, lam: float = PAPER["lam"], c: float = PAPER["c"], rho: float = PAPER["rho"],
                lr: float | None = None, label: str = "cc_opd", log: RunLogger | None = None,
-               seed: int = 0) -> dict:
+               seed: int = 0, rollout_batch: int | None = None) -> dict:
     """shaping=False 即 vanilla OPD（消融对照）。"""
     tcfg = cfg.get("train.cc_opd")
     device = cfg.resolve_device()
@@ -169,14 +169,17 @@ def run_cc_opd(cfg, *, data_path: str, teacher_adapter: str | None, run_dir: str
     sch = warmup_constant(opt, 0, total)  # Table 4：constant LR，无 warmup
     run_dir = Path(run_dir)
     start = load_checkpoint(run_dir, student, opt, sch)
+    rb = int(rollout_batch or tcfg["rollout_batch"])
     log = log or RunLogger(label, cfg.path("log_dir"), {"steps": total, "lr": lr, "shaping": shaping, "lam": lam, "c": c,
-                                                        "rho": rho, "device": cfg.name, "seed": seed})
+                                                        "rho": rho, "device": cfg.name, "seed": seed,
+                                                        "rollout_batch": rb,
+                                                        "rollouts_per_prompt": int(tcfg["rollouts_per_prompt"])})
     micro, pad = int(tcfg["micro_batch"]), tok.pad_token_id
     order = list(range(len(rows)))
     step, t0 = start, time.time()
     while step < total:
         random.Random(step).shuffle(order)
-        batch_rows = [rows[i] for i in order[:int(tcfg["rollout_batch"])]]
+        batch_rows = [rows[i] for i in order[:rb]]
         samples = [s for s in rollout(cfg, student, tok, batch_rows, int(tcfg["rollouts_per_prompt"])) if s["response_ids"]]
         old = _student_logps(cfg, student, samples, micro, pad, grad=False)
         sig = teacher_signal(cfg, teacher, tok, samples, rho=rho)
