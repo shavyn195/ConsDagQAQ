@@ -115,8 +115,12 @@ def render_constraints(constraints: list[dict]) -> str:
 
 
 def world_summary(world: dict) -> str:
-    return "\n".join(f"- {t.name}: stage={t.stage}, cost=${t.cost:g}, duration={t.duration}min, data={t.data_level}, role={t.role}"
-                     for t in world["tools"].values())
+    lines = [f"- {t.name}: stage={t.stage}, cost=${t.cost:g}, duration={t.duration}min, data={t.data_level}, role={t.role}"
+             for t in world["tools"].values()]
+    policy = world.get("policy")
+    if policy:
+        lines.append("Workspace policy: " + ", ".join(f"{k}={v}" for k, v in policy.items()))
+    return "\n".join(lines)
 
 
 def to_json(obj):

@@ -1,3 +1,14 @@
+# CIPT 当前状态（2026-12-22 晚，第三轮外部审计修复：只修真实不一致，不盲目改）
+
+- **审计对照两篇论文后的修复（代码+文档，单测 49 项全过）**：
+  - **common P0**：`load_peft` 显式传 adapter 但找不到时改为 `FileNotFoundError`（不再静默退回全参 base）；`load_checkpoint` 在 `trainer_state.pt` 存在但 adapter 权重缺失时拒绝恢复 step；`save_checkpoint` 去掉多余 replace（真正原子写）。
+  - **CM-DPO P0/P1**：`collate_pairs` 空批显式报错，`run_dpo` 按实际 `n_mb` 归一化梯度并按 micro-batch 聚合日志；`--severity-mode normalized` 真正接到 `delta_v_norm`（此前 delta_field 未用）；`make_pair`/`score_outputs` 传入 `profile["active"]`、去掉硬编码 `/3.0`；`score_outputs` 增加 `parse_failure`；vLLM 直连路径按 adapter_config 的 r 设 `max_lora_rank` 并逐样本按 `max_model_len` 截断预算。
+  - **CC-OPD P1/P2**：`rho<1` 改为 `ceil(ρn)` + `n/ceil(ρn)` 缩放（论文 App.F）；CLI 未 `--skip-teacher` 但 teacher adapter 缺失时报错；GRPO 过滤后保留原 group_ids（修错组）；teacher rollout 用 Table 5 的 2048/2048（学生仍 Table 4 的 1024）；seed 控制 shuffle 顺序；`clipfrac` 按非对称 clip 区间；eval `truncated` 按实际是否出现 EOS；LOO 重复约束按列表顺序定位；A800 `decode.max_new_tokens` 4096（对齐 App.A.6）。
+  - **CIPT P0/P1**：`planner_context` 不再泄漏 `Option 1/2` 候选；compiler 训练/推理 system prompt 统一；planner SFT 均衡覆盖 `(z0,a)/(z1,b)×explicit/implicit`；`pair_specs` 扩到 8 项（含 z1 implicit、invariance JS z0/z1 平均）；CIPT 步数公式补乘 `per_device_batch`；`compiler_metrics` 只用 held-out；显式请求改自然语言模板；隐式模板重写（可用 catalog 属性与 `world.policy` 恢复，不含数字/工具实例 id）；`retained_pairs` 增加 Eq.4 四条件执行器复验；`run_cipt` seed 控制 shuffle；`math.log(2)`。
+  - **与论文核对后纠正审计的两条误判**：① CC-OPD Table 4 学生 max response 是 **1024**（2048 是 Table 5 GRPO teacher，审计把两者混了，已按表分别设置）；② CC-OPD 没有 vLLM 子进程，B8 已按代码事实改写（vLLM 仅 CM-DPO 评测子进程使用）。
+  - **登记但不改（会打断 A800 运行中实验或属论文级缺口）**：CM-DPO 数据规模/域（A21：15,000 实例→12k sft/11,903 pairs/3k eval，travel-only，无 retail/NaturalPlan/PlanBench/SR）、系统 prompt 省略 home 与真实日期（A22）、near-miss tier 未强制（A3）、CIPT 未生成 xN 与 run_stage 无 predicted 自动臂（C13）、CC-OPD teacher LoRA/基座与 max_prompt_len 未强制（B4/B13）。
+  - 详见 `docs/deviation_log.md` 的 A3/A7/A8/A18/A21/A22、B3/B4/B5/B8/B10/B13/B14、C4/C12/C13/C14。
+
 # CIPT 当前状态（2026-12-22，A800 实验启动：先做 CM-DPO / CC-OPD 论文复现）
 
 - **A800 已启动**（NVIDIA A800 80GB PCIe，torch cuda 可用，数据盘已用约 22G/50G，可用约 28G）。按用户要求**先做两篇 baseline 论文复现实验**，CIPT 主实验暂缓：

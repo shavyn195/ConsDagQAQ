@@ -27,10 +27,9 @@ def save_checkpoint(run_dir: Path, model, optimizer, scheduler, step: int, extra
     run_dir.mkdir(parents=True, exist_ok=True)
     target = model if hasattr(model, "peft_config") else model.get_base_model()
     target.save_pretrained(run_dir / "adapter")
-    torch.save({"step": step, "optimizer": optimizer.state_dict(), "scheduler": scheduler.state_dict() if scheduler else None,
-                "extra": extra or {}}, run_dir / "trainer_state.pt")
     tmp = run_dir / "trainer_state.pt.tmp"
-    os.replace(run_dir / "trainer_state.pt", tmp)
+    torch.save({"step": step, "optimizer": optimizer.state_dict(), "scheduler": scheduler.state_dict() if scheduler else None,
+                "extra": extra or {}}, tmp)
     os.replace(tmp, run_dir / "trainer_state.pt")
 
 
@@ -52,9 +51,10 @@ def load_checkpoint(run_dir: Path, model, optimizer=None, scheduler=None, map_lo
     state = torch.load(run_dir / "trainer_state.pt", map_location=map_location or "cpu", weights_only=False)
     if hasattr(model, "peft_config"):
         weights = _adapter_weights(run_dir / "adapter")
-        if weights is not None:
-            from peft.utils import set_peft_model_state_dict
-            set_peft_model_state_dict(model, weights)
+        if weights is None:
+            raise FileNotFoundError(f"trainer_state.pt 存在但缺少 adapter 权重：{run_dir / 'adapter'}")
+        from peft.utils import set_peft_model_state_dict
+        set_peft_model_state_dict(model, weights)
     if optimizer and state.get("optimizer"):
         optimizer.load_state_dict(state["optimizer"])
     if scheduler and state.get("scheduler"):

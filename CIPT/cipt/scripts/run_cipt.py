@@ -77,7 +77,8 @@ def main():
             preds_cache.write_text(json.dumps(preds, ensure_ascii=False), encoding="utf-8")
         for r in records:
             r["pred"] = preds.get(r["id"], {})
-        metrics = compiler_metrics(records, preds)
+        # compiler 指标只在 held-out 上算（train 上的预测仅用于 retained_pairs 过滤）
+        metrics = compiler_metrics(held, preds)
         write_jsonl(f"{a.data}/compiler_metrics.json", [metrics])
         print("compiler:", json.dumps(metrics))
         kept, drop_stats = retained_pairs(train, preds) if a.constraints == "predicted" else (train, {"total": len(train), "compiler_mismatch": 0, "discard_rate": 0.0})

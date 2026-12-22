@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import random
 import time
 from pathlib import Path
@@ -66,12 +67,13 @@ def _cut_at_eos(ids: list[int], eos_id: int) -> list[int]:
 
 @torch.no_grad()
 def rollout(cfg, student, tok, rows: list[dict], n: int, *, temperature: float = 1.0, top_p: float = 1.0,
-            top_k: int | None = None) -> list[dict]:
+            top_k: int | None = None, max_new_tokens: int | None = None) -> list[dict]:
     """每条指令采样 n 条响应，返回 [{row, prompt_ids, response_ids}]。
-    CC-OPD student 默认 T=1.0 / top-p=1.0 / top-k 关闭；GRPO teacher 按 Table 5 传 T=0.99 / top-p=0.99 / top-k=100。"""
+    CC-OPD student 默认 T=1.0 / top-p=1.0 / top-k 关闭、response 1024（Table 4）；
+    GRPO teacher 按 Table 5 传 T=0.99 / top-p=0.99 / top-k=100 / response 2048。"""
     student.eval()
     tok.padding_side = "left"
-    max_new = int(cfg.get("train.cc_opd.max_response_len"))
+    max_new = int(max_new_tokens or cfg.get("train.cc_opd.max_response_len"))
     out, bs = [], int(cfg.get("inference.decode.eval_batch", default=4))
     device = cfg.resolve_device()
     for i in range(0, len(rows), bs):
@@ -119,17 +121,20 @@ def teacher_signal(cfg, teacher, tok, samples: list[dict], *, rho: float = PAPER
             ids_cf = _pad_batch([p + s["response_ids"] for p, (_, s) in zip(p_cfs, chunk)], pad, device)
             with autocast(cfg, device), no_cache(teacher):
                 lps_cf = _token_logps(teacher, ids_cf, *_lens([s for _, s in chunk], p_cfs))
-            for (k, _), lp_cf in zip(chunk, lps_cf):
-                delta[k] += (1.0 / rho) * (full[k] - lp_cf.cpu())
+            for (k, s), lp_cf in zip(chunk, lps_cf):
+                # App.F：保留 ceil(ρ|C|) 条约束，并按 |C|/ceil(ρ|C|) 缩放
+                n_c = len(s["row"]["criteria"])
+                k_keep = max(1, math.ceil(rho * n_c))
+                delta[k] += (n_c / k_keep) * (full[k] - lp_cf.cpu())
     return {"full_lp": full, "delta": delta}
 
 
 def _keep_constraint(s: dict, ci: int, rho: float) -> bool:
-    """App.F：按比例 ρ 子采样约束（每条样本确定性抽样），并乘 1/ρ 保持期望；ρ=1 时全部保留。"""
+    """App.F：按比例 ρ 子采样 ceil(ρ|C|) 条约束（每条样本确定性抽样），ρ=1 时全部保留。"""
     if rho >= 1.0:
         return True
     n = len(s["row"]["criteria"])
-    k = max(1, int(round(rho * n)))
+    k = max(1, math.ceil(rho * n))
     # 用 sha256 替代内置 hash()：后者受 PYTHONHASHSEED 影响，跨进程不可复现
     digest = hashlib.sha256(s["row"]["prompt"].encode("utf-8")).digest()
     seed = (len(s["response_ids"]) * 7919 + int.from_bytes(digest[:8], "big") % 100003) ^ n
@@ -178,7 +183,7 @@ def run_cc_opd(cfg, *, data_path: str, teacher_adapter: str | None, run_dir: str
     order = list(range(len(rows)))
     step, t0 = start, time.time()
     while step < total:
-        random.Random(step).shuffle(order)
+        random.Random(step + seed * 1_000_003).shuffle(order)
         batch_rows = [rows[i] for i in order[:rb]]
         samples = [s for s in rollout(cfg, student, tok, batch_rows, int(tcfg["rollouts_per_prompt"])) if s["response_ids"]]
         old = _student_logps(cfg, student, samples, micro, pad, grad=False)

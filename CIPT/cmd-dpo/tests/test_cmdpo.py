@@ -172,7 +172,7 @@ def test_score_outputs_golden():
     outputs = [insts[0]["gold"].render(), "garbage", "<think>x</think>" + insts[2]["gold"].render(), y_l.render()]
     m = score_outputs(recs, outputs)
     assert m["n"] == 4 and m["pr"] == 0.5 and m["dr"] == 0.75
-    assert m["violations"]["cost"] == 1
+    assert m["violations"]["cost"] == 1 and m["parse_failure"] == 1
     assert abs(m["soft_mean"] - (soft_score(insts[0]["gold"], insts[0]["prefs"], insts[0]["kb"]) +
                                 soft_score(insts[2]["gold"], insts[2]["prefs"], insts[2]["kb"])) / 2) < 1e-9
     assert m["rows"][1]["decoded"] is False and m["rows"][1]["feasible"] is False
@@ -193,4 +193,7 @@ def test_pairs_follow_algorithm1():
             assert verify_travel(wc, pr["profile"], inst["kb"]).feasible        # V_hard(y_w)=1
             assert not verify_travel(wl, pr["profile"], inst["kb"]).feasible   # ∃j: V_hard,j(y_l)=0
             assert pr["hard_ok"] is True and pr["delta_v"] > 0
+            vl = verify_travel(wl, pr["profile"], inst["kb"], active=pr["profile"].get("active"))
+            vl_n = verify_travel(wl, pr["profile"], inst["kb"], severity_mode="normalized", active=pr["profile"].get("active"))
+            assert abs(pr["delta_v"] - vl.delta_v) < 1e-9 and abs(pr["delta_v_norm"] - vl_n.delta_v) < 1e-9
     assert n >= 10

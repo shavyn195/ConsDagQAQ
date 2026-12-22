@@ -150,12 +150,38 @@ def test_compiler_parsing_metrics_and_retention():
 def test_batch_specs_reference_alignment():
     rs = [{k: v for k, v in pairs.build_pair(s).items() if k != "discard"} for s in (7, 11)]
     all_specs, ref_specs = batch_specs(rs, "gold")
-    assert len(all_specs) == 12 and len(ref_specs) == 8
-    # reference 必须是"每样本前 4 项"：样本 0 的 [0:4] + 样本 1 的 [6:10]，而不是展平列表的前 8 项
-    assert ref_specs == all_specs[0:4] + all_specs[6:10]
+    assert len(all_specs) == 16 and len(ref_specs) == 8
+    # reference 必须是"每样本前 4 项"：样本 0 的 [0:4] + 样本 1 的 [8:12]，而不是展平列表的前 8 项
+    assert ref_specs == all_specs[0:4] + all_specs[8:12]
     assert ref_specs != all_specs[:8]
     # ref 里的每一项与 all 中对应位置的 (prompt, target) 完全一致（由同一 pair_specs 展开而来）
     for k in range(4):
-        assert ref_specs[k] == all_specs[k] and ref_specs[4 + k] == all_specs[6 + k]
-    # 两条样本的约束不同 → 第 5–6 项（样本 0 的隐式请求对）不等于样本 1 的前 4 项
-    assert all_specs[4] != all_specs[6]
+        assert ref_specs[k] == all_specs[k] and ref_specs[4 + k] == all_specs[8 + k]
+    # 两条样本的约束/请求不同 → 样本 0 的隐式请求对（第 5–8 项）不等于样本 1 的前 4 项
+    assert all_specs[4] != all_specs[8] and len([s for s in all_specs if "Option 1" in s[0]]) == 0
+
+
+def test_implicit_request_recoverable_from_world():
+    import re
+    out = pairs.synthesize(20, seed=100)
+    for r in out["pairs"]:
+        w = pairs.load_world(r)
+        ws = pairs.world_summary(w)
+        assert "Workspace policy: budget=" in ws and "deadline=" in ws and "data_policy=" in ws
+        for key in ("request_0_implicit", "request_1_implicit"):
+            txt = r[key]
+            assert not re.search(r"\d", txt), txt
+            for tool in w["tools"]:
+                assert tool not in txt, (tool, txt)
+        assert r["world"]["policy"] == {c["type"]: (c["value"] if "value" in c else c["level"])
+                                        for c in r["c_0"][:-1] if c["type"] in ("budget", "deadline", "data_policy")}
+
+
+def test_retained_rejects_broken_reversal():
+    rec = {k: v for k, v in pairs.build_pair(7).items() if k != "discard"}
+    iv = rec["intervention"]
+    # 干预约束都在预测列表里，但预算预测为 0 使 a 也不可行 → Eq.4 反转不成立，必须丢弃
+    bad = {rec["id"]: {"c_0_explicit": [{"type": "budget", "value": 0}, iv["before"]],
+                       "c_1_explicit": rec["c_1"], "c_0_implicit": [], "c_1_implicit": []}}
+    keep, stats = retained_pairs([rec], bad)
+    assert not keep and stats["reversal_broken"] == 1 and stats["compiler_mismatch"] == 0

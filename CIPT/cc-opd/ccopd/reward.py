@@ -51,7 +51,7 @@ def ppo_policy_loss(new_lp: torch.Tensor, old_lp: torch.Tensor, advantages: torc
         loss = torch.where(a < 0, torch.minimum(loss, -a * clip_ratio_c), loss)
     denom = mask.sum().clamp_min(1)
     return {"loss": (loss * mask).sum() / denom,
-            "clipfrac": ((((ratio - 1).abs() > clip_ratio) & mask.bool()).float().sum() / denom),
+            "clipfrac": ((((ratio < lo) | (ratio > hi)) & mask.bool()).float().sum() / denom),
             "ratio_mean": (ratio * mask).sum() / denom}
 
 

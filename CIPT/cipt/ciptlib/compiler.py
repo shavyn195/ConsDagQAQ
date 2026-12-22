@@ -21,7 +21,7 @@ from common.modeling import enable_gradient_checkpointing, load_causal_lm, no_ca
 from common.training import finish_step, load_checkpoint, make_optimizer, save_checkpoint, warmup_constant
 from .pairs import compiler_context
 from common.runtime import autocast
-from .train import encode
+from .train import COMPILER_SYSTEM, encode
 
 
 def compiler_examples(records: list[dict]) -> list[dict]:
@@ -51,13 +51,13 @@ def run_compiler(cfg, *, records, run_dir: str, steps: int | None = None, log: R
     per, accum = int(tcfg["per_device_batch"]), int(tcfg["grad_accum"])
     order, step, t0 = list(range(len(examples))), start, time.time()
     while step < total:
-        random.Random(step).shuffle(order)
+        random.Random(step + seed * 1_000_003).shuffle(order)
         window = [order[((step - start) * per * accum + i) % len(order)] for i in range(per * accum)]
-        losses = []
+        losses, n_mb = [], 0
         for mb in range(accum):
             batch = []
             for idx in window[mb * per:(mb + 1) * per]:
-                ex = encode(tok, examples[idx]["prompt"], examples[idx]["target"], tcfg["max_len"])
+                ex = encode(tok, examples[idx]["prompt"], examples[idx]["target"], tcfg["max_len"], system=COMPILER_SYSTEM)
                 if ex:
                     batch.append(ex)
             if not batch:
@@ -69,6 +69,14 @@ def run_compiler(cfg, *, records, run_dir: str, steps: int | None = None, log: R
                 loss = sft_loss(logits, b["labels"], b["response_mask"]) / accum
             loss.backward()
             losses.append(loss.item() * accum)
+            n_mb += 1
+        if n_mb == 0:
+            raise RuntimeError("本步没有任何可用样本（检查 max_len 是否小于 compiler prompt+target 长度）")
+        if n_mb != accum:
+            scale = accum / n_mb
+            for p in trainable_parameters(model):
+                if p.grad is not None:
+                    p.grad.mul_(scale)
         gn = finish_step(opt, sch)
         step += 1
         log.log(step, loss=sum(losses) / max(1, len(losses)), grad_norm=gn, time=round(time.time() - t0, 1))
@@ -136,17 +144,25 @@ def compiler_metrics(records: list[dict], preds: dict) -> dict:
 
 
 def retained_pairs(records: list[dict], preds: dict) -> tuple[list[dict], dict]:
-    """§2.2：仅在干预约束及其参数被正确表示时保留（干预约束在 C_0/C_1 的最后一条）；
-    非干预的干扰约束预测错了不作为保留门槛——proposal 的过滤标准是"干预及其参数被正确表示"。"""
-    keep, stats = [], {"total": len(records), "compiler_mismatch": 0}
+    """§2.2：仅在干预约束及其参数被正确表示、且预测约束下 Eq.4 四个反转条件仍由执行器复验成立时保留。
+    非干预的干扰约束预测错了不单独作为门槛，但若它使 a/b 的可行性关系翻转，则说明预测输入与标签矛盾，丢弃。"""
+    from .pairs import load_world
+    from .world import feasible
+    keep, stats = [], {"total": len(records), "compiler_mismatch": 0, "reversal_broken": 0}
     for r in records:
         p = preds.get(r["id"], {})
         iv = r.get("intervention", {})
-        ok0 = iv.get("before") in (p.get("c_0_explicit") or [])
-        ok1 = iv.get("after") in (p.get("c_1_explicit") or [])
-        if ok0 and ok1:
-            keep.append(r)
-        else:
+        c0, c1 = p.get("c_0_explicit") or [], p.get("c_1_explicit") or []
+        ok0 = iv.get("before") in c0
+        ok1 = iv.get("after") in c1
+        if not (ok0 and ok1):
             stats["compiler_mismatch"] += 1
+            continue
+        w = load_world(r)
+        if not (feasible(w, r["a"], c0) and not feasible(w, r["b"], c0)
+                and feasible(w, r["b"], c1) and not feasible(w, r["a"], c1)):
+            stats["reversal_broken"] += 1
+            continue
+        keep.append(r)
     stats["discard_rate"] = round(1 - len(keep) / max(1, len(records)), 4)
     return keep, stats

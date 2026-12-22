@@ -100,6 +100,25 @@ def test_instruction_rendering_and_loo():
         pass
 
 
+def test_loo_duplicate_criteria_removes_selected_occurrence():
+    crit = ["Use no commas.", "Use no commas."]
+    inst = render_instruction("Write a poem.", crit)
+    cf0 = build_cf_instruction(inst, crit, 0)
+    cf1 = build_cf_instruction(inst, crit, 1)
+    assert cf0 == "Write a poem.\n\nConstraints:\n-\n- Use no commas."
+    assert cf1 == "Write a poem.\n\nConstraints:\n- Use no commas.\n-"
+
+
+def test_clipfrac_uses_asymmetric_bounds():
+    old_lp = torch.zeros(1)
+    o = ppo_policy_loss(torch.tensor([math.log(1.25)]), old_lp, torch.ones(1), torch.ones(1),
+                        clip_low=0.2, clip_high=0.27, clip_ratio_c=0.0)
+    assert o["clipfrac"].item() == 0.0    # 1.25 ∈ [0.8, 1.27]，按对称 0.2 会误计为 clip
+    o2 = ppo_policy_loss(torch.tensor([math.log(1.3)]), old_lp, torch.ones(1), torch.ones(1),
+                         clip_low=0.2, clip_high=0.27, clip_ratio_c=0.0)
+    assert o2["clipfrac"].item() == 1.0
+
+
 def test_hir_rows_roundtrip():
     if not RAW.exists():
         return

@@ -46,7 +46,7 @@ def run_sft(cfg, *, data_path: str, run_dir: str, steps: int | None = None, epoc
     order = list(range(len(records)))
     step, t0 = start, time.time()
     while step < total:
-        random.Random(step).shuffle(order)
+        random.Random(step + seed * 1_000_003).shuffle(order)
         losses = []
         offset = (step - start) * per * accum % max(1, len(records))
         window = [order[(offset + i) % len(order)] for i in range(per * accum)]
@@ -84,7 +84,8 @@ def _logps(model, batch) -> torch.Tensor:
 
 def run_dpo(cfg, *, data_path: str, sft_dir: str, run_dir: str, steps: int | None = None, epochs: int | None = None,
             lr: float | None = None, use_margin: bool = True, use_soft: bool = True, label: str = "cm_dpo",
-            log: RunLogger | None = None, delta_field: str = "delta_v", seed: int = 0) -> dict:
+            log: RunLogger | None = None, delta_field: str = "delta_v", seed: int = 0,
+            severity_mode: str = "raw") -> dict:
     """Stage 2：CM-DPO（消融：use_margin=False / use_soft=False → 标准 DPO）。"""
     tcfg = cfg.get("train.cmd_dpo")
     device = cfg.resolve_device()
@@ -104,19 +105,22 @@ def run_dpo(cfg, *, data_path: str, sft_dir: str, run_dir: str, steps: int | Non
     start = load_checkpoint(run_dir, policy, opt, sch)
     log = log or RunLogger("cmdpo_" + label, cfg.path("log_dir"), {"steps": total, "lr": lr, "eff_batch": per * accum,
                                                                    "device": cfg.name, "use_margin": use_margin,
-                                                                   "use_soft": use_soft, "seed": seed})
+                                                                   "use_soft": use_soft, "seed": seed,
+                                                                   "severity_mode": severity_mode})
     order = list(range(len(pairs)))
     step, t0, out = start, time.time(), {"loss": torch.tensor(0.0)}
     while step < total:
-        random.Random(step).shuffle(order)
+        random.Random(step + seed * 1_000_003).shuffle(order)
         window = [order[((step - start) * per * accum + i) % len(order)] for i in range(per * accum)]
         n_mb = 0
+        agg = {"loss": 0.0, "l_hard": 0.0, "l_soft": 0.0, "accuracies": 0.0}
+        df = "delta_v_norm" if severity_mode == "normalized" else delta_field
         for mb in range(accum):
             idxs = window[mb * per:(mb + 1) * per]
             if not idxs:
                 continue
-            chosen, rejected, stats, _ = D.collate_pairs([pairs[i] for i in idxs], tok, tcfg["max_len"])
-            if not idxs or chosen["input_ids"].shape[0] == 0:
+            chosen, rejected, stats, _ = D.collate_pairs([pairs[i] for i in idxs], tok, tcfg["max_len"], delta_field=df)
+            if chosen["input_ids"].shape[0] == 0:
                 continue
             chosen, rejected = {k: v.to(device) for k, v in chosen.items()}, {k: v.to(device) for k, v in rejected.items()}
             stats = {k: v.to(device) for k, v in stats.items()}
@@ -128,12 +132,19 @@ def run_dpo(cfg, *, data_path: str, sft_dir: str, run_dir: str, steps: int | Non
                               use_margin=use_margin, use_soft=use_soft)
             (out["loss"] / accum).backward()
             n_mb += 1
+            for k in agg:
+                agg[k] += float(out[k])
         if n_mb == 0:
             raise RuntimeError("本步没有任何可用样本（检查 max_len 是否小于 prompt 长度）")
+        if n_mb != accum:  # 部分 micro-batch 被丢弃时按实际 n_mb 归一化梯度，避免梯度被静默缩小
+            scale = accum / n_mb
+            for p in trainable_parameters(policy):
+                if p.grad is not None:
+                    p.grad.mul_(scale)
         gn = finish_step(opt, sch)
         step += 1
-        log.log(step, loss=float(out["loss"]), l_hard=float(out["l_hard"]), l_soft=float(out["l_soft"]), acc=float(out["accuracies"]),
-                grad_norm=gn, lr=sch.get_last_lr()[0], time=round(time.time() - t0, 1))
+        log.log(step, loss=agg["loss"] / n_mb, l_hard=agg["l_hard"] / n_mb, l_soft=agg["l_soft"] / n_mb,
+                acc=agg["accuracies"] / n_mb, grad_norm=gn, lr=sch.get_last_lr()[0], time=round(time.time() - t0, 1))
         if step % max(1, total // 10) == 0 or step == total:
             save_checkpoint(run_dir, policy, opt, sch, step)
     log.close()

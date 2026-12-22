@@ -24,8 +24,12 @@ from .pairs import planner_context
 
 
 
-def encode(tok, prompt: str, target: str, max_len: int) -> dict | None:
-    p = prompt_ids(tok, "You are the workflow planner.", prompt)
+PLANNER_SYSTEM = "You are the workflow planner."
+COMPILER_SYSTEM = "You are the constraint compiler."
+
+
+def encode(tok, prompt: str, target: str, max_len: int, system: str = PLANNER_SYSTEM) -> dict | None:
+    p = prompt_ids(tok, system, prompt)
     r = tok(target, add_special_tokens=False)["input_ids"] + [tok.eos_token_id]
     if len(p) + len(r) > max_len:
         return None
@@ -66,7 +70,14 @@ def run_planner_sft(cfg, *, records, run_dir: str, steps: int | None = None, log
     model.to(device).train()
     enable_gradient_checkpointing(model)
     tcfg = cfg.get("train.cipt")
-    examples = [(planner_context(r, "0", r["request_0_explicit"]), json.dumps(r["a"])) for r in records]
+    # 均衡覆盖 z0/z1 与显式/隐式：每例的偏好方向 a（z0）与 b（z1）都出现，避免 SFT 产生单一 "a" 偏置
+    examples = []
+    for r in records:
+        a, b = json.dumps(r["a"]), json.dumps(r["b"])
+        examples += [(planner_context(r, "0", r["request_0_explicit"]), a),
+                     (planner_context(r, "1", r["request_1_explicit"]), b),
+                     (planner_context(r, "0", r["request_0_implicit"]), a),
+                     (planner_context(r, "1", r["request_1_implicit"]), b)]
     per, accum = int(tcfg["per_device_batch"]), int(tcfg["grad_accum"])
     total = steps or int(cfg.get("demo.steps", default=0)) or CM_PAPER["epochs_sft"] * (len(examples) // (per * accum) + 1)
     opt = make_optimizer(trainable_parameters(model), CM_PAPER["lr_sft"] * cfg.lr_scale("cipt"))
@@ -76,7 +87,7 @@ def run_planner_sft(cfg, *, records, run_dir: str, steps: int | None = None, log
     log = log or RunLogger("cipt_sft", cfg.path("log_dir"), {"steps": total, "device": cfg.name, "seed": seed})
     order, step, t0 = list(range(len(examples))), start, time.time()
     while step < total:
-        random.Random(step).shuffle(order)
+        random.Random(step + seed * 1_000_003).shuffle(order)
         window = [order[((step - start) * per * accum + i) % len(order)] for i in range(per * accum)]
         losses = []
         for mb in range(accum):
@@ -95,19 +106,22 @@ def run_planner_sft(cfg, *, records, run_dir: str, steps: int | None = None, log
 
 
 def pair_specs(r: dict, constraints: str) -> list[tuple[str, str]]:
-    """一条配对样本展开成 6 个 (prompt, target)：z_0/z_1 下的 a、b，以及隐式请求 z'_0 下的 a、b。"""
+    """一条配对样本展开成 8 个 (prompt, target)：z_0/z_1 的显式 a,b 与隐式 a,b。
+    隐式请求在 constraints=predicted 时使用 c_*_implicit 预测（缺失回退 gold）。"""
     pred = r.get("pred", {}) if constraints == "predicted" else {}
     c0, c1 = pred.get("c_0_explicit") or r["c_0"], pred.get("c_1_explicit") or r["c_1"]
+    i0, i1 = pred.get("c_0_implicit") or r["c_0"], pred.get("c_1_implicit") or r["c_1"]
     a, b = json.dumps(r["a"]), json.dumps(r["b"])
     return [(planner_context(r, "0", r["request_0_explicit"], c0), a), (planner_context(r, "0", r["request_0_explicit"], c0), b),
             (planner_context(r, "1", r["request_1_explicit"], c1), a), (planner_context(r, "1", r["request_1_explicit"], c1), b),
-            (planner_context(r, "0", r["request_0_implicit"], c0), a), (planner_context(r, "0", r["request_0_implicit"], c0), b)]
+            (planner_context(r, "0", r["request_0_implicit"], i0), a), (planner_context(r, "0", r["request_0_implicit"], i0), b),
+            (planner_context(r, "1", r["request_1_implicit"], i1), a), (planner_context(r, "1", r["request_1_implicit"], i1), b)]
 
 
 def batch_specs(batch: list[dict], constraints: str) -> tuple[list, list]:
-    """一个 mini-batch 的 (all_specs, ref_specs)。all_specs：每样本 6 项展平；
+    """一个 mini-batch 的 (all_specs, ref_specs)。all_specs：每样本 8 项展平；
     ref_specs：每样本的前 4 项（显式 z_0/z_1 的 a、b）按样本对齐展平——
-    reference 只参与 Eq.5/Eq.6 的四项，隐式请求的两项（第 5、6 项）不需要 reference。
+    reference 只参与 Eq.5/Eq.6 的四项，隐式请求的四项（第 5–8 项）不需要 reference。
     注意不能对展平后的 all_specs 截前缀 4×len(batch)：batch>1 时前缀会跨样本混入隐式项。"""
     per_sample = [pair_specs(r, constraints) for r in batch]
     return [s for ss in per_sample for s in ss], [s for ss in per_sample for s in ss[:4]]
@@ -128,7 +142,8 @@ def run_cipt(cfg, *, records, sft_dir: str, run_dir: str, steps: int | None = No
     policy.to(device).train()
     enable_gradient_checkpointing(policy)
     reference.to(device).eval()
-    total = steps or int(cfg.get("demo.steps", default=0)) or CM_PAPER["epochs_dpo"] * (len(records) // int(tcfg["grad_accum"]) + 1)
+    per, accum, max_len = int(tcfg["per_device_batch"]), int(tcfg["grad_accum"]), int(tcfg["max_len"])
+    total = steps or int(cfg.get("demo.steps", default=0)) or CM_PAPER["epochs_dpo"] * (len(records) // (per * accum) + 1)
     opt = make_optimizer(trainable_parameters(policy), CM_PAPER["lr_dpo"] * cfg.lr_scale("cipt"))
     sch = warmup_constant(opt, int(0.03 * total), total)
     run_dir = Path(run_dir)
@@ -139,28 +154,38 @@ def run_cipt(cfg, *, records, sft_dir: str, run_dir: str, steps: int | None = No
                                                                    "beta": kw.get("beta", DEFAULTS["beta"]), "mu": kw.get("mu", DEFAULTS["mu"]),
                                                                    "lam_flip": kw.get("lam_flip", DEFAULTS["lam_flip"]),
                                                                    "lam_inv": kw.get("lam_inv", DEFAULTS["lam_inv"])})
-    per, accum, max_len = int(tcfg["per_device_batch"]), int(tcfg["grad_accum"]), int(tcfg["max_len"])
     order, step, t0 = list(range(len(records))), start, time.time()
     while step < total:
-        random.Random(step).shuffle(order)
+        random.Random(step + seed * 1_000_003).shuffle(order)
         window = [order[((step - start) * per * accum + i) % len(order)] for i in range(per * accum)]
-        agg, n_samples = defaultdict(float), 0
+        agg, n_samples, n_mb = defaultdict(float), 0, 0
         for mb in range(accum):
             batch = [records[i] for i in window[mb * per:(mb + 1) * per]]
+            if not batch:
+                continue
             specs, ref_specs = batch_specs(batch, constraints)
             with torch.no_grad():
                 ref_lp = _logps(cfg, reference, tok, device, ref_specs, max_len)
             pol_lp = _logps(cfg, policy, tok, device, specs, max_len)
             for bi, r in enumerate(batch):
-                k = 6 * bi
-                pa0, pb0, pa1, pb1, pa0i, pb0i = pol_lp[k:k + 6]
+                k = 8 * bi
+                pa0, pb0, pa1, pb1, pa0i, pb0i, pa1i, pb1i = pol_lp[k:k + 8]
                 ra0, rb0, ra1, rb1 = ref_lp[4 * bi:4 * bi + 4]
-                o = cipt_loss(pa0, pb0, pa1, pb1, ra0, rb0, ra1, rb1, pa0_impl=pa0i, pb0_impl=pb0i,
+                o = cipt_loss(pa0, pb0, pa1, pb1, ra0, rb0, ra1, rb1,
+                              pa0_impl=pa0i, pb0_impl=pb0i, pa1_impl=pa1i, pb1_impl=pb1i,
                               use_pair=use_pair, use_flip=use_flip, use_inv=use_inv, **kw)
                 (o["loss"] / (accum * len(batch))).backward()
                 for kk in ("loss", "l_pair", "l_flip", "l_inv", "flip_rate"):
                     agg[kk] += float(o[kk])
                 n_samples += 1
+            n_mb += 1
+        if n_mb == 0:
+            raise RuntimeError("本步没有任何可用样本")
+        if n_mb != accum:
+            scale = accum / n_mb
+            for p in trainable_parameters(policy):
+                if p.grad is not None:
+                    p.grad.mul_(scale)
         gn = finish_step(opt, sch)
         step += 1
         log.log(step, **{kk: v / max(1, n_samples) for kk, v in agg.items()}, grad_norm=gn, time=round(time.time() - t0, 1))

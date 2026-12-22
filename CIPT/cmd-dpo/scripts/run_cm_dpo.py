@@ -34,6 +34,8 @@ def main():
     ap.add_argument("--no-margin", action="store_true", help="消融：去掉 severity margin（退化为 DPO）")
     ap.add_argument("--no-soft", action="store_true", help="消融：去掉软约束项")
     ap.add_argument("--label", default="cm_dpo")
+    ap.add_argument("--severity-mode", choices=["raw", "normalized"], default="raw",
+                    help="ΔV 尺度：raw=正文尺度（A7 默认）；normalized=附录 12.3 归一化尺度（Table 11 对照）")
     ap.add_argument("--eval-adapter", default=None, help="仅评测：adapter 目录；'base' 表示不加载 adapter")
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
@@ -50,7 +52,8 @@ def main():
     if a.stage in ("dpo", "all"):
         preflight(cfg, "cmdpo_dpo")
         print(json.dumps(run_dpo(cfg, data_path=f"{a.data}/pairs.jsonl", sft_dir=sft_dir, run_dir=dpo_dir, steps=steps,
-                                use_margin=not a.no_margin, use_soft=not a.no_soft, label=a.label, seed=a.seed)))
+                                use_margin=not a.no_margin, use_soft=not a.no_soft, label=a.label, seed=a.seed,
+                                severity_mode=a.severity_mode)))
     if a.stage in ("eval", "all"):
         preflight(cfg, "cmdpo_eval")
         evals = D.read_jsonl(f"{a.data}/eval.jsonl")

@@ -23,7 +23,7 @@ def score_outputs(records: list[dict], outputs: list[str]) -> dict:
         if plan is None:
             row.update(feasible=False, soft=None)
         else:
-            v = verify_travel(plan, rec["profile"], rec["kb"])
+            v = verify_travel(plan, rec["profile"], rec["kb"], active=rec["profile"].get("active"))
             s = soft_score(plan, rec["prefs"], rec["kb"])
             feasible += int(v.feasible)
             parsed += 1
@@ -34,7 +34,8 @@ def score_outputs(records: list[dict], outputs: list[str]) -> dict:
             row.update(feasible=v.feasible, soft=s, hard=v.hard, cost=v.true_cost)
         rows.append(row)
     return {"n": n, "pr": feasible / n if n else 0.0, "dr": parsed / n if n else 0.0,
-            "soft_mean": sum(softs) / len(softs) if softs else None, "violations": viol, "rows": rows}
+            "soft_mean": sum(softs) / len(softs) if softs else None, "violations": viol,
+            "parse_failure": n - parsed, "rows": rows}
 
 
 def generate(cfg, model, tok, records: list[dict], max_new_tokens: int | None = None,
@@ -124,15 +125,24 @@ def _generate_vllm(cfg, records, max_new: int, adapter: str | None = None) -> li
     lora = None
     resolved = _resolve_adapter_dir(adapter)
     if resolved:
+        import json
+        from pathlib import Path
         try:
             from vllm.lora.request import LoRARequest
         except ImportError:
             from vllm import LoRARequest
-        llm_kwargs.update(enable_lora=True, max_lora_rank=16, max_loras=1, max_cpu_loras=1)
+        r = 16
+        cfg_path = Path(resolved) / "adapter_config.json"
+        if cfg_path.exists():
+            r = int(json.loads(cfg_path.read_text(encoding="utf-8")).get("r", 16))
+        llm_kwargs.update(enable_lora=True, max_lora_rank=max(16, r), max_loras=1, max_cpu_loras=1)
         lora = LoRARequest("adapter", 1, resolved)
     llm = LLM(**llm_kwargs)
-    sp = SamplingParams(temperature=0.0, max_tokens=max_new)
-    return [o.outputs[0].text for o in llm.generate(prompts, sp, lora_request=lora)]
+    # 与子进程路径一致：逐样本按 max_model_len 截断生成预算，避免 prompt+max_tokens 超限
+    max_model_len = int(cfg.get("inference.vllm.max_model_len", default=6144))
+    sps = [SamplingParams(temperature=0.0, max_tokens=max(1, min(max_new, max_model_len - len(tok.encode(p)) - 1)))
+           for p in prompts]
+    return [o.outputs[0].text for o in llm.generate(prompts, sps, lora_request=lora)]
 
 
 def evaluate(cfg, model, tok, records, adapter: str | None = None) -> dict:

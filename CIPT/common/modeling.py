@@ -68,16 +68,17 @@ def _resolve_adapter(adapter_dir) -> Path | None:
 
 
 def load_peft(cfg: DeviceConfig, model_key: str, adapter_dir, *, trainable: bool, lora_train_key: str | None = None):
-    """用已训练好的 LoRA adapter（如 SFT checkpoint）初始化模型；trainable=False 时冻结作 reference。"""
+    """用已训练好的 LoRA adapter（如 SFT checkpoint）初始化模型；trainable=False 时冻结作 reference。
+    显式传了 adapter_dir 但找不到时必须报错（绝不静默退回全参 base）。"""
     from peft import PeftModel
     model, tok = load_causal_lm(cfg, model_key, lora_train_key=lora_train_key)
     base = model.get_base_model() if hasattr(model, "get_base_model") else model
-    adapter_dir = _resolve_adapter(adapter_dir)
-    if adapter_dir is not None:
-        model = PeftModel.from_pretrained(base, str(adapter_dir), is_trainable=trainable)
-    elif trainable:
-        pass
-    else:
+    resolved = _resolve_adapter(adapter_dir)
+    if resolved is not None:
+        model = PeftModel.from_pretrained(base, str(resolved), is_trainable=trainable)
+    elif adapter_dir is not None:
+        raise FileNotFoundError(f"找不到 adapter：{adapter_dir}")
+    elif not trainable:
         raise FileNotFoundError(f"找不到 adapter：{adapter_dir}")
     if not trainable:
         model.eval()

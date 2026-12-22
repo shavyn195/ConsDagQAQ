@@ -21,7 +21,8 @@ from .reward import grpo_advantages, ppo_policy_loss
 from .verifier import verify_response
 
 PAPER_TEACHER = {"lr": 1e-6, "group_size": 8, "rollout_batch": 64, "ppo_batch": 256, "warmup_steps": 20,
-                 "temperature": 0.99, "top_p": 0.99, "top_k": 100, "clip_low": 0.2, "clip_high": 0.27, "max_steps": 500}
+                 "temperature": 0.99, "top_p": 0.99, "top_k": 100, "clip_low": 0.2, "clip_high": 0.27, "max_steps": 500,
+                 "max_prompt_len": 2048, "max_response_len": 2048}  # Table 5：prompt/response 2048/2048
 
 
 def run_grpo_teacher(cfg, *, data_path: str, run_dir: str, steps: int | None = None, lr: float | None = None,
@@ -43,18 +44,21 @@ def run_grpo_teacher(cfg, *, data_path: str, run_dir: str, steps: int | None = N
     group = int(tcfg["rollouts_per_prompt"])  # 正式实验按 Table 5 设为 8
     order, step, t0 = list(range(len(rows))), start, time.time()
     while step < total:
-        random.Random(step).shuffle(order)
+        random.Random(step + seed * 1_000_003).shuffle(order)
         batch_rows = [rows[i] for i in order[:PAPER_TEACHER["rollout_batch"]]]  # Table 5：rollout batch 64
         samples = rollout(cfg, model, tok, batch_rows, group, temperature=PAPER_TEACHER["temperature"],
-                          top_p=PAPER_TEACHER["top_p"], top_k=PAPER_TEACHER["top_k"])
+                          top_p=PAPER_TEACHER["top_p"], top_k=PAPER_TEACHER["top_k"],
+                          max_new_tokens=PAPER_TEACHER["max_response_len"])
         rewards = [verify_response(tok.decode(s["response_ids"], skip_special_tokens=True), s["row"]["ground_truth"], s["row"]["kind"]) for s in samples]
+        # 过滤前先记下每条样本所属 prompt 组号，避免过滤后 k//group 重新编号导致跨组错配
+        sample_groups = [k // group for k in range(len(samples))]
         keep = [i for i, r in enumerate(rewards) if r is not None]
         samples = [samples[i] for i in keep]
         if not samples:
             step += 1
             continue
         rewards = [rewards[i] for i in keep]
-        group_ids = [k // group for k in range(len(samples))]
+        group_ids = [sample_groups[i] for i in keep]
         adv_seq = grpo_advantages(torch.tensor(rewards, dtype=torch.float32), group_ids, None)
         old = _student_logps(cfg, model, samples, micro, pad, grad=False)
         model.train()

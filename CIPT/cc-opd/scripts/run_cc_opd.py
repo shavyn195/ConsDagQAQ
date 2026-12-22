@@ -61,7 +61,10 @@ def main():
             raise SystemExit("vanilla OPD 需要与 student 不同的 teacher：去掉 --skip-teacher，或用 --with-teacher 先训练 teacher")
         preflight(cfg, "ccopd_distill")
         from ccopd.ppo import run_cc_opd
-        teacher_adapter = f"{a.run_root}/teacher/adapter" if not a.skip_teacher and Path(f"{a.run_root}/teacher/adapter").exists() else None
+        teacher_path = Path(f"{a.run_root}/teacher/adapter")
+        if not a.skip_teacher and not teacher_path.exists():
+            raise SystemExit(f"未指定 --skip-teacher 但找不到 teacher adapter: {teacher_path}；请先跑 --stage teacher 或显式加 --skip-teacher")
+        teacher_adapter = str(teacher_path) if not a.skip_teacher else None
         kw = {k: v for k, v in {"lam": a.lam, "c": a.c, "rho": a.rho, "rollout_batch": a.rollout_batch}.items() if v is not None}
         label = "opd" if a.no_shaping else "cc_opd"
         print(json.dumps(run_cc_opd(cfg, data_path=data, teacher_adapter=teacher_adapter, run_dir=f"{a.run_root}/distill_{label}",

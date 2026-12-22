@@ -1,7 +1,7 @@
 # 偏差记录（deviation_log）
 
 > 记录所有与论文不一致之处。每条偏差都在对应方法的 `docs/CODE_AUDIT.md` 中标为"偏差"。论文未说明而自行决策的项单独标注。
-> 日期：2026-12-21。
+> 日期：2026-12-22（第三轮外部审计更新）。
 
 ## A. CM-DPO（cmd-dpo）
 
@@ -9,12 +9,12 @@
 |---|---|---|---|---|---|
 | A1 | 优化方式 | 全参 SFT + 全参 CM-DPO（§6.1） | LoRA：A800 r=16/α=32/dropout 0.05/7 个投影层；4060 demo r=8 | 偏差（用户要求 LoRA） | 参数量下降；LoRA 学习率可能需要放大，提供 `lora.lr_scale`，A800 探针阶段扫 {1, 10, 100} |
 | A2 | 硬件 | 4×A100 80GB + ZeRO-3 | 1×A800 80GB | 偏差 | 有效 batch 32 用梯度累积对齐（per_device × grad_accum = 32） |
-| A3 | y_l 生成模型 π_base | GPT-4o-mini（§4） | 程序化最小编辑破坏（`synthesis.corrupt_*`） | 偏差（降级方案） | 无 API 成本；保持 Hypothesis 1 的 near-miss 性质；接受率约 60–70%（论文 59.2%） |
+| A3 | y_l 生成模型 π_base | GPT-4o-mini（§4） | 程序化最小编辑破坏（`synthesis.corrupt_*`；`corrupt_over_budget` 默认 `tier="any"`，near/mid/large 分档未启用） | 偏差（降级方案） | 无 API 成本；Hypothesis 1 的 near-miss 性质**未被强制**（tier 过滤等价全收，仅靠 gold 预算 slack 8–25% 留余量）；当前数据接受率 70.5%（论文 Table 2：59.2%/55.9%）。A800 运行中实验使用该数据，不重生成；后续重生成应传 `tier="near"` 并同步本表 |
 | A4 | 教师 RT-MED 最小编辑 | o3-mini（§4, App.13.3） | 由可行计划反向构造 y_l，公共条目完全一致 | 偏差（A3 的对偶形式） | 配对"只在责任实体上不同"的性质更强 |
 | A5 | 逆向查询 π_aux | LLM 生成无数字查询（App.13.2） | 模板生成（`dccg.inverse_query`） | 偏差 | 查询不含数字，满足论文约束；语言多样性较低 |
 | A6 | SFT reasoning trace | 教师生成（§5.4） | 程序化模板（`synthesis.rationale`） | 偏差 | Stage 2 同样去除 trace |
-| A7 | 严重度尺度 | 正文 λ=0.01 作用于美元量级 ΔV（§5.1 Fig.2）；附录 12.3 归一化 δ∈[0,1] | 默认 `severity_mode=raw`（正文尺度）；`normalized` 保留 | 论文内部不一致 | 若按归一化 λ·ΔV≈0.01，margin≈0.015 退化；默认取正文尺度，并在 Table 11 复现时对比两种 |
-| A8 | ΔV 聚合 | 权重 w_j=1/\|C_hard\|（App.12.3）；Fig.2 示例为单约束 ΔV=$50 | ΔV = Σ_j w_j·raw_j（均匀权重） | 论文未说明 | 单约束违反时 ΔV=raw/3，margin 比正文示例小 |
+| A7 | 严重度尺度 | 正文 λ=0.01 作用于美元量级 ΔV（§5.1 Fig.2）；附录 12.3 归一化 δ∈[0,1] | 默认 `severity_mode=raw`（正文尺度）；`--severity-mode normalized` 已接通 `run_dpo → collate_pairs(delta_field="delta_v_norm")`（2026-12-22 修复，此前 delta_field 未实际使用、normalized 不可达） | 论文内部不一致 | 若按归一化 λ·ΔV≈0.01，margin≈0.015 退化；默认取正文尺度；Table 11 对比可跑 `--severity-mode normalized` |
+| A8 | ΔV 聚合 | 权重 w_j=1/\|C_hard\|（App.12.3）；Fig.2 示例为单约束 ΔV=$50 | ΔV = Σ_j w_j·raw_j，权重按 `profile["active"]` 的 \|C_hard\| 计算（2026-12-22 去掉硬编码 `/3.0`；`make_pair`/`score_outputs` 均把 active 传入 `verify_travel`） | 论文未说明 | 当前 3 条硬约束全激活时与旧值一致；单约束违反时 ΔV=raw/3，margin 比正文示例小 |
 | A9 | pace 计数 | `len({i.location})`（App.12.2） | 出发地 home 不计入访问地点 | 论文未说明 | 返程航班不应算作"访问" |
 | A10 | 跨天 transit gap | `n.start_time − c.end_time`（App.12.2） | 加上日期差：(day 差)×1440 + 时刻差 | 论文未说明 | 避免把隔夜当成负间隙 |
 | A11 | 酒店晚数 | `price × nights_or_one()`（App.12.2） | 每晚一个 hotel 条目（nights=1） | 论文未说明 | schema 中无 nights 字段 |
@@ -24,10 +24,12 @@
 | A15 | LoRA 学习率 | SFT 2e-5 / DPO 5e-7（全参） | 默认等于论文值 × `lr_scale`（默认 1.0） | 论文未说明 | LoRA 下 5e-7 可能过小，A800 探针需验证 |
 | A16 | demo 有效 batch / 步数 | 32 / 3+1 epoch | 4060 demo：batch 4，30 步 | 偏差（仅 demo） | A800 配置保持论文值 |
 | A17 | 软偏好属性集 | 未列出具体属性 | 酒店/活动/餐厅各 3–5 个属性 | 论文未说明 | 仅影响 S̄ 的取值 |
-| A18 | 评测生成长度 | 未说明 | Stage 1 SFT 模型先输出 `<think>` 轨迹再输出 `<plan>`，解码预算需覆盖轨迹 + 计划：4060 demo 1024 token、A800 2048 token（128/512 时全部被截断，PR=0） | 论文未说明 | DPO 阶段目标是去轨迹的 `<plan>`，训练后轨迹应缩短；截断样本计入 PR 分母 |
+| A18 | 评测生成长度 | CM-DPO 未说明；CC-OPD App.A.6 评测 `max_tokens=4096` | A800 `inference.decode.max_new_tokens=4096`（2026-12-22 由 3072 调至 4096 对齐论文；旧文档误记 2048）；4060 demo 1536（A19 关闭 thinking、SFT 无 trace）；vLLM 子进程按 `max_model_len=6144` 逐样本截断生成预算 | 论文未说明 / 对齐 | Stage 1 SFT 模型先输出 `<think>` 轨迹再输出 `<plan>`，解码预算需覆盖轨迹 + 计划；DPO 后目标为去轨迹的 `<plan>`；截断样本计入 PR 分母 |
 
 | A19 | demo 的 thinking 与轨迹 | Stage 1 带 trace（App.13） | 4060 demo：Qwen3-0.6B 关闭 thinking（`chat_template_kwargs`）且 SFT 不带 trace，使 0.6B 在 30 步内学会直接输出 `<plan>`；A800 配置保持论文设置 | 偏差（仅 demo） | 训练与评测共用同一 chat template 参数 |
 | A20 | CM-DPO backbone | Llama-3-8B-Instruct（§6.1） | Qwen3-4B-Instruct-2507（与 CC-OPD student、CIPT planner/compiler 统一） | 偏差（2026-12-22 用户决策） | 论文 repo 为 gated 无法直接下载；CIPT 与两个基线需同 backbone 公平比较，统一后三线共用一份 8GB 权重（省 16GB 磁盘）。复现目的是验证 baseline 实现正确与 head-to-head 相对结论，backbone 不影响该论证；绝对数值不与论文直接对标（REPRO_NUMBERS 只做方向性比较） |
+| A21 | 数据规模/域/benchmark 缺口 | Table 2：15,000 verified pairs（travel 8,400 + retail 6,600，接受率 59.2%/55.9%）；评测含 NaturalPlan/PlanBench/SR 与官方 TravelPlanner 180 题（§6.2） | `prepare_data --n` 为实例数，1:4 留出 → 15,000 实例产出 sft 12,000 / pairs 11,903 / eval 3,000（接受率 70.5%）；仅 travel 域；retail 域未实现；NaturalPlan/PlanBench/SR 未实现，官方 TravelPlanner 180 题适配器未实现（A13），当前只用 held-out DCCG 3000 题同口径 PR/DR/S̄ | 偏差/缺口（2026-12-22 补充登记） | 数据量/域与论文 Table 2 不一致，绝对数字不可直接对标；A800 运行中实验使用现有数据，不重生成；retail 与官方 benchmark 列留待后续补齐 |
+| A22 | 系统提示信息投影 | App.13.1 把 profile p=⟨β,τ,η,Λ⟩ 投影为 system prompt（τ 含旅行日期） | `dccg.system_prompt` 从 KB 中隐藏 `home/cities/travel_time`，只写 `Travel dates: Day 1 to Day N`；profile 无实际起止日期字段；`verify_travel` 按 day 序号检查、home 仅用于 pace 统计 | 偏差（2026-12-22 补充登记） | 模型不知道 home 与真实日期，返程航班/跨城转场信息不完整，与论文的信息投影不一致；verifier 不校验绝对日期故硬约束判定自洽；暂不重生成数据（会打断运行中 CM-DPO），后续重建时应把 home 与日期区间加入 prompt |
 
 ## B. CC-OPD（cc-opd）
 
@@ -35,16 +37,18 @@
 |---|---|---|---|---|---|
 | B1 | 训练框架 | verl + Ray，32×96GB（Table 4） | 自写单卡 sampled-token PPO 循环（`ccopd/ppo.py`） | 偏差（兼容性） | verl/vLLM 0.8.5 栈与 torch 2.12/CUDA 13 镜像不兼容；算法逐步与官方 `core_algos.compute_opd_advantage` 对齐 |
 | B2 | teacher | Qwen3-4B + GRPO-IR（未公开） | 默认 self-distillation（teacher = 冻结 student 初始权重，对应论文 self-CC-OPD 对照）；可选自训 GRPO-IR teacher | 偏差（降级方案） | 论文报告 self-CC-OPD 仍优于 OPD；自训 teacher 的 GRPO-IR 只用规则可验证的 ifeval_like 行 |
-| B3 | GRPO-IR 裁判 | 规则约束用代码验证器，自由文本约束用 DeepSeek-V3.1 判分（Table 5 说明） | 仅 IFEval 式代码验证器；llm_checker / constraint_table 行不参与 teacher 训练 | 偏差 | teacher 训练数据量约 7k（原 16.9k） |
-| B4 | 优化 | 全参 AdamW | student 侧 LoRA | 偏差（用户要求） | teacher 始终冻结 |
-| B5 | 训练规模 | 1024 轨迹/step × 1500 verl-steps | A800 配置保持 1024 轨迹/step，步数由探针决定；smoke 每步 8 步 | 偏差 | 探针结果待回填 |
+| B3 | GRPO-IR 裁判 | 规则约束用代码验证器，自由文本约束用 DeepSeek-V3.1 判分（Table 5 说明） | 仅 IFEval 式代码验证器；llm_checker / constraint_table 行不参与 teacher 训练；部分 ifeval_like 行因 `build_description` 异常（如 `language='zh'` 等 kwargs）整行返回 None（约 227/6988 行受影响，可用 ≈6739/6966） | 偏差 | teacher 训练数据量约 7k（原 16.9k）；行级丢弃计入可用样本量说明 |
+| B4 | 优化 | 全参 AdamW student + frozen teacher | student 侧 LoRA；**GRPO-IR teacher 训练阶段也用 LoRA**（`grpo.py`，基座 Qwen3-4B-Instruct-2507）；蒸馏阶段 teacher frozen | 偏差（用户要求） | 论文 teacher checkpoint 未公开（B2）；teacher 训练偏差与超参见 B13 |
+| B5 | 训练规模 | 1024 轨迹/step（128 prompts × 8）× 1500 verl-steps（Table 4，32×96GB） | A800 配置保持 1024×默认 1500；**实际 A800 探针 `--rollout-batch 32`（32×8=256 轨迹/step）× 150 步、`--skip-teacher` self-distillation**；smoke 每步 8 步 | 偏差（探针） | 完整 1024×1500 ≈ 450 GPU h 不做；探针结果按缩减规模解读 |
 | B6 | 优势归一化 | 未说明 | 不做白化（与官方代码一致：advantages = token_level_rewards） | 一致（官方代码） | — |
 | B7 | 评测 | 7 个 benchmark，含 LLM 裁判（gpt-5.4-mini / gpt-4o） | 规则验证器评测（IFEval 式）；LLM 裁判 benchmark 需要 API key | 偏差 | REPRO_NUMBERS 只先回填规则评测列 |
-| B8 | rollout 引擎 | vLLM 0.8.5 | 4060 demo 用 HF generate；A800 配置 `inference.engine=vllm`，服务器以隔离 venv `/root/autodl-tmp/envs/vllm`（vLLM 0.32.0 + torch 2.13.0+cu130 + transformers 5.19.0）子进程调用，LoRA adapter 通过 `LoRARequest` 加载；vLLM 不可用时退回 HF generate（2026-12-22 实现） | 偏差 | 解码参数 T=1.0 / top-p=1.0 不变；隔离 venv 不污染项目训练环境（torch 2.12.1/transformers 4.57.6） |
+| B8 | rollout 引擎 | vLLM 0.8.5（Table 4 `Rollout (vLLM)`） | **仅 CM-DPO 评测**：`cmd-dpo/cmdpo/evaluate.py` 在 `inference.engine=vllm` 时通过隔离 venv `/root/autodl-tmp/envs/vllm`（vLLM 0.32.0 + torch 2.13.0+cu130 + transformers 5.19.0）子进程 `cmd-dpo/scripts/vllm_generate.py` 调用，LoRA 用 `LoRARequest`，按 `max_model_len=6144` 逐样本截断预算；不可用回退 HF。**CC-OPD rollout/eval 仍是 HF generate**（`ccopd/ppo.py::rollout`、`ccopd/evaluate.py`），CIPT 推理也 HF generate；A800 `inference.engine` 对 cc-opd 不生效 | 偏差（2026-12-22 按代码事实更正） | 此前 B8 误写“CC-OPD A800 用 vLLM 子进程 + LoRARequest”，已更正；隔离 venv 不污染训练环境（torch 2.12.1/transformers 4.57.6） |
 | B9 | demo 规模 | — | 4060：每步 4 条指令 × 2 条响应、响应 ≤96 token | 偏差（仅 demo） | 只验证逻辑 |
-| B10 | 评测解码与集合 | App. A.6：T=0.6、n=3 取均值，7 个 benchmark | held-out 32 条 ifeval_like 行，greedy（T=0），官方 IFEval 检查器 strict 通过率；训练时排除这 32 行 | 偏差 | 检查器来自 Rubrics-To-Tokens 的 Benchmark/IFBench（`third_party/IFBench`，Apache-2.0）；与论文数值不可直接比较；有 API 后再补 LLM 裁判 benchmark |
+| B10 | 评测解码与集合 | App. A.6：T=0.6、top-p=1.0、n=3、max_tokens=4096，7 个 benchmark | held-out 32 条 ifeval_like 行，greedy（T=0），`max_new_tokens=4096`（2026-12-22 由 3072 对齐），官方 IFEval 检查器 strict；`truncated` 按实际生成 token 是否出现 EOS 判定（修复了用重新分词长度误判）；训练时排除这 32 行 | 偏差 | 检查器来自 Rubrics-To-Tokens 的 Benchmark/IFBench（`third_party/IFBench`，Apache-2.0）；未实现 n=3/T=0.6 采样均值，与论文数值不可直接比较；有 API 后再补 LLM 裁判 benchmark |
 | B11 | train/eval 隔离（2026-12-22 修复） | 论文未说明（隐含 train/test 不相交） | 修复前：训练侧 `rows[:-32]` 按位置截断，评测侧按 kind 过滤取末 32 条 ifeval_like，两套口径不一致——hir.jsonl 末 32 行全是 llm_checker，评测集 32/32 全在训练前缀内；GRPO-IR teacher 更是未排除任何 held-out。修复后：prepare 阶段物化 `train.jsonl`/`eval.jsonl`/`eval_ids.json`（按 id 排除），ppo/grpo/evaluate 一律读固化切分；回归测试 `test_heldout_isolation` | 缺陷（已修复） | **修复前产出的所有 CC-OPD 评测数字不可用**，包括 2026-12-22 上午的 `eval_base.json`（strict instr 18/186≈9.7%）与 `eval_cc_opd.json`（20/186≈10.8%）以及更早的 demo 数字；`--with-teacher` 路径的 teacher/评测数字同罪。修复后 demo 已重测 |
-| B12 | vanilla OPD 对照的 teacher（2026-12-22 修复） | 独立 frozen teacher | 此前 run_stage 对 `ccopd_opd_vanilla` 硬编码 `--skip-teacher`（teacher=student 初始权重）→ step 1 KL=0 → advantage=0 → 30 步全长零梯度，对照臂无效。修复：vanilla OPD 与 CC-OPD 共用同一独立 teacher；`with_teacher=False`（self-distillation）时 run_stage 跳过该对照并告警，CLI 对 `--no-shaping --skip-teacher` 直接报错 | 缺陷（已修复） | A800 上如需 OPD 对照须加 `--with-teacher` 先训练 GRPO-IR teacher |
+| B12 | vanilla OPD 对照的 teacher（2026-12-22 修复） | 独立 frozen teacher | 此前 run_stage 对 `ccopd_opd_vanilla` 硬编码 `--skip-teacher`（teacher=student 初始权重）→ step 1 KL=0 → advantage=0 → 30 步全长零梯度，对照臂无效。修复：vanilla OPD 与 CC-OPD 共用同一独立 teacher；`with_teacher=False`（self-distillation）时 run_stage 跳过该对照并告警，CLI 对 `--no-shaping --skip-teacher` 直接报错；CLI 未传 `--skip-teacher` 但 teacher adapter 不存在时也报错（修复此前静默加载 base teacher 导致零梯度） | 缺陷（已修复） | A800 上如需 OPD 对照须加 `--with-teacher` 先训练 GRPO-IR teacher |
+| B13 | GRPO-IR teacher 细节 / `rho<1`（2026-12-22 对齐） | Table 5：lr 1e-6、group 8、rollout 64、PPO batch 256、wd 0、非对称 clip 0.2/0.27、T=0.99/top-p=0.99/top-k=100、prompt/response 2048/2048；App.F：rho<1 保留 ceil(ρ·n) 条并乘 n/ceil(ρ·n) 缩放（n 为约束数） | 已对齐 Table 5 超参；teacher rollout 改用 `max_response_len=2048`（此前误用 student 的 1024）；`rho<1` 改为 ceil + n/ceil(ρ·n) 缩放（此前 round + 1/ρ）；GRPO 过滤后保留原 group_ids（修复跨组错配）；clipfrac 按非对称区间 `(lo, hi)` 统计（修复对称口径）；teacher 训练用 LoRA、基座 Qwen3-4B-Instruct-2507（B2/B4）；`max_prompt_len=2048` 仅配置未强制截断/校验；GRPO std 用 `unbiased=False`（论文未说明） | 偏差（主配置 rho=1 不受影响） | A800 当前探针 `--skip-teacher` 不训 teacher；paper teacher checkpoint 未公开 |
+| B14 | HIR 重复约束 LOO（2026-12-22 修复） | 官方 inline_remove 语义 | 旧 `hir.build_cf_instruction` 对重复文本 criteria 用 `find` 首次匹配，会删错位置（此前统计 267/16936 行、374/122806 条约束潜在受影响）；现改为在 `Constraints` 块内按 criteria 列表顺序定位第 `excluded_index` 次出现，失败时才退回首次匹配 | 缺陷（已修复） | 单测通过；A800 探针 teacher 不训练/评测 LOO 之外的指标，不受影响 |
 
 ## C. CIPT（cipt）
 
@@ -53,7 +57,7 @@
 | C1 | β、µ、λ_f、λ_i、λ_s | 未给出（proposal §2.3） | β=1、µ=1、λ_f=1、λ_i=1、λ_s=0（planner 先做 SFT 预热） | 论文未说明 | λ 敏感性曲线在 EXPERIMENT_PLAN 中安排 |
 | C2 | 编辑脚本 | 有界数量的图编辑，编辑代价 d(a)（Eq.3） | 单编辑候选（阶段工具替换 d=1、audit 位置移动 d=1）+ no-op（d=0） | 偏差（收窄） | 2026-12-22 起 d ∈ {0,1} 进入 Eq.3 排序；仍无多编辑组合（d≥2） |
 | C3 | 反转类型 | 严格可行性反转与必要性反转分别标注（§2.2） | 单约束干预 + a∈F(C_0) 的构造下 necessity = feasible(a, C_common) **数学上恒为 True**（a 满足共同约束是 a∈F(C_0) 的必要条件），标签无区分度；非必要反转需要多约束联合干预或偏好型样本，当前不构造 | 偏差 | §2.3 Eq.7 中 E_flip 的必要性/非必要性分池加权因此未生效；2026-12-22 起 a/b 由候选池按 Eq.3 排序产生（含 no-op），但必要性维度仍单一 |
-| C4 | 隐式请求 | 自然语言隐式表达 | 模板转述（不含数字与工具名） | 偏差 | compiler 在隐式请求上的精确率更低，是预期的误差来源 |
+| C4 | 隐式请求 | 自然语言隐式表达；隐式约束须可从可用事实/可信规则恢复（§2.1） | 模板化转述（2026-12-22 重写）：不出现数字与工具实例 id（如 `ingest_b`）；forbid/must_use 用目录属性（更便宜更慢 / 更贵更快 + 阶段）指称，ordering 用阶段与“可选额外校验步骤”指称；budget/deadline/data_policy 引用写入任务世界 catalog 的 workspace policy（`world.policy`，随 `world_summary` 展示）；任务世界仍为 5 阶段线性链 + 可选 audit | 偏差 | 隐式约束可从 (x,w) 恢复，不再含矛盾/猜测数值；CIPT 数据需用新模板重生成（A800 尚未开始 CIPT） |
 | C5 | compiler 过滤 | 仅在干预及其参数被正确表示时保留样本（§2.2） | 用 compiler 在显式请求上的预测做过滤；隐式预测只做统计 | 论文未说明 | 丢弃率写入 `retention.json` |
 | C6 | 任务世界 | 通用 DAG 工作流 | 5 阶段 + 可选 audit 的线性工具链 | 偏差 | 作为 CIPT 的 workflow planning 基准；baseline 移植到同一任务 |
 | C7 | L_SFT | λ_s·L_SFT（Eq.7） | SFT 作为独立预热阶段（λ_s=0） | 论文未说明 | 预热后的模型作为 frozen reference |
@@ -61,3 +65,6 @@
 | C9 | planner 评测的约束来源 | 未说明 | gold 约束下的翻转准确率只证明"候选计划偏好翻转链路"；predicted 模式 compiler 未预测出时默认回退 gold 并计入 `n_fallback`，`--strict` 则跳过该样本。compiler→planner 全链路结论必须看 `--constraints predicted --strict` 且 `n_fallback` 足够低 | 论文未说明 | 4060 demo 的 1.00 属于 gold 约束口径，不构成对完整链路的证据 |
 | C10 | 约束 schema 的 s/e 字段 | c = (t, p, s, e) 四元组（§2.1） | `world.py` 只实现 t/p（type + 参数），scope 与 evidence spans 未实现 | 偏差 | 影响约束的表达粒度，不影响可行性判定；A800 阶段若做约束定位类实验需补齐 |
 | C11 | §2.4 推理链路 | compiler→proposal→edit policy→逐图独立校验，只发布验证通过的图 | 评测为两候选 log-prob 比较 + 执行器离线验证（acc 口径）；胜出图不经在线执行器复验发布，自由 edit policy（对失败图提议编辑）未实现 | 偏差 | 评测口径为翻转准确率；"只发布验证通过的图"在当前程序化候选下无操作空间 |
+| C12 | 显式请求与标签泄漏 | §2.1 xE 显式请求 + compiler 训练目标 y；§2.2 用预测谓词形成真实 planner 输入 | `_request(explicit=True)` 改为自然语言逐条陈述 gold 约束（2026-12-22 前直接 `render_constraints(gold)`）；xE 按构造必然精确给出全部谓词，compiler 在显式请求上的指标是**语义解析上界**，不是开放世界抽取；`compiler_metrics` 改为仅在 held-out 上计算并按 explicit/implicit 分列（2026-12-22 修复，此前包含训练集） | 论文未说明 | compiler 显式精确率高是定义使然；端到端结论必须看 implicit 与 predicted 口径（C9） |
+| C13 | 评测与编排缺口 | §2.1 task group 含 xE/xI/xN；§2.4 只发布验证通过的图 | 当前数据只生成 explicit/implicit，未生成 unconstrained xN；planner 评测只评 explicit 请求 + a/b 序列 log-prob 比较，不分别报 implicit；`run_stage.py` 的 cipt 阶段默认 `constraints=gold`，未自动跑 predicted 主臂（CLI 支持 `--constraints predicted --strict` 手动跑）；`retained_pairs` 已加强为校验干预参数在预测列表中且预测约束下 Eq.4 四个反转条件经执行器复验仍成立（2026-12-22） | 偏差/缺口 | 主方法实验需补 predicted 主臂与 implicit/xN 评测；当前不自动加臂以免未确认地膨胀训练预算 |
+| C14 | planner SFT 初始化（2026-12-22 修复） | §2.3 在验证过的编辑脚本上 SFT 初始化 πθ | 旧实现只训 `(z0 explicit → a)`，无 z1/b 样本，天然产生单一 a 偏置（4080 demo `acc_0≈1.00 / acc_1≈0.17`），且 `planner_context` 把 a/b 写成 Option 1/Option 2 泄漏候选答案；现改为不暴露候选、每样本均衡覆盖 `(z0,a)/(z1,b) × explicit/implicit`，pair_specs 扩到 8 项（含 z1 implicit，invariance JS 取 z0/z1 平均），CIPT 步数公式修正漏乘 `per_device_batch` | 缺陷（已修复） | CIPT 需重跑后才能报告新指标；旧 demo 数字作废 |

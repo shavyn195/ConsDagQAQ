@@ -68,24 +68,72 @@ def _rank(pool: list[tuple[list[str], int]], world: dict, constraints: list[dict
     return None if best is None else (best[1], best[2])
 
 
+def _stage_of(tool: str) -> tuple[str, str]:
+    """把工具实例 id（如 ingest_b / analyze_a）拆成 (stage, variant tag)。"""
+    if "_" in tool:
+        stage, tag = tool.rsplit("_", 1)
+        if tag in ("a", "b"):
+            return stage, tag
+    return tool, ""
+
+
 def _request(constraints: list[dict], *, explicit: bool, rng: random.Random) -> str:
-    """显式请求逐条给出约束；隐式请求只做模糊转述（不出现数字与工具名）。"""
+    """显式请求逐条自然语言给出约束（含精确数值/工具）；隐式请求不出现数字与工具实例 id，
+    改用目录属性（更便宜更慢 / 更贵更快、阶段名、可选步骤）与工作区 policy 指称，保证可从 (x,w) 恢复。"""
     if explicit:
-        return "Build the reporting workflow under these rules:\n" + render_constraints(constraints)
+        parts = []
+        for c in constraints:
+            t = c["type"]
+            if t == "budget":
+                parts.append(rng.choice([f"the total cost must stay at or below ${c['value']:g}",
+                                         f"do not spend more than ${c['value']:g} in total"]))
+            elif t == "deadline":
+                parts.append(rng.choice([f"the whole workflow must finish within {c['value']} minutes",
+                                         f"keep the total duration under {c['value']} minutes"]))
+            elif t == "forbid":
+                parts.append(rng.choice([f"the {c['tool']} tool is forbidden", f"do not use the {c['tool']} tool"]))
+            elif t == "must_use":
+                parts.append(rng.choice([f"you must use the {c['tool']} tool", f"the {c['tool']} tool has to be included"]))
+            elif t == "ordering":
+                parts.append(f"{c['first']} must run before {c['second']}")
+            elif t == "data_policy":
+                parts.append(f"no tool may touch data classified above {c['level']}")
+            elif t == "role":
+                parts.append(f"every tool must be usable by the {c['value']} role")
+        return "Please set up the reporting workflow under these rules: " + "; ".join(parts) + "."
     parts = []
     for c in constraints:
-        if c["type"] == "forbid":
-            parts.append(rng.choice(["keep it away from the " + c["tool"] + " route", "do not go through " + c["tool"]]))
-        elif c["type"] == "must_use":
-            parts.append(rng.choice(["make sure the " + c["tool"] + " step is in there", "the pipeline should rely on " + c["tool"]]))
-        elif c["type"] == "ordering":
-            parts.append(f"run {c['first']} ahead of {c['second']}")
-        elif c["type"] == "budget":
-            parts.append(rng.choice(["keep the spend modest", "don't burn the whole budget"]))
-        elif c["type"] == "deadline":
-            parts.append(rng.choice(["finish reasonably fast", "no need to rush but keep it tight"]))
-        elif c["type"] == "data_policy":
-            parts.append(rng.choice(["confidential data is fine", "stay within internal data only"]) if c["level"] == "confidential" else "avoid confidential data")
+        t = c["type"]
+        if t in ("forbid", "must_use"):
+            stage, tag = _stage_of(c["tool"])
+            prop = {"a": "cheaper, slower", "b": "pricier, faster"}.get(tag)
+            if prop:
+                if t == "forbid":
+                    parts.append(rng.choice([f"stay away from the {prop} option in the {stage} stage",
+                                             f"do not pick the {prop} option in the {stage} stage"]))
+                else:
+                    parts.append(rng.choice([f"make sure the {prop} option in the {stage} stage is used",
+                                             f"rely on the {prop} option in the {stage} stage"]))
+            else:
+                parts.append("do not use the optional extra verification step" if t == "forbid"
+                             else "include the optional extra verification step")
+        elif t == "ordering":
+            if c["second"] == "audit":
+                parts.append("finish the analysis stage before the optional extra verification step")
+            elif c["first"] == "audit":
+                parts.append("run the optional extra verification step before the analysis stage")
+            else:
+                f0, _ = _stage_of(c["first"])
+                f1, _ = _stage_of(c["second"])
+                parts.append(f"run the {f0} stage before the {f1} stage")
+        elif t == "budget":
+            parts.append(rng.choice(["follow the workspace budget policy", "stay within the workspace budget policy"]))
+        elif t == "deadline":
+            parts.append(rng.choice(["follow the workspace deadline policy", "meet the workspace deadline policy"]))
+        elif t == "data_policy":
+            parts.append(rng.choice(["follow the workspace data-handling policy", "stick to the workspace data-handling policy"]))
+        elif t == "role":
+            parts.append("follow the workspace role policy")
     return "Please set up the reporting workflow. " + "; ".join(parts) + "."
 
 
@@ -112,6 +160,9 @@ def build_pair(seed: int) -> dict | None:
         ana = next(n for n in base if n.startswith("analyze"))
         before, after = {"type": "ordering", "first": ana, "second": "audit"}, {"type": "ordering", "first": "audit", "second": ana}
         common = _common_constraints(world, pool) + [{"type": "must_use", "tool": "audit"}]
+    # 提案 §2.1：任务世界 w 含可信 policy 规范；把共享约束写入 catalog，隐式请求才能从 (x,w) 恢复精确参数
+    world["policy"] = {c["type"]: (c["value"] if "value" in c else c["level"])
+                       for c in common if c["type"] in ("budget", "deadline", "data_policy")}
     c_0, c_1 = common + [before], common + [after]
     # ---- Eq.3 排序：两组约束下各自的最优候选 ----
     ra, rb = _rank(pool, world, c_0), _rank(pool, world, c_1)
@@ -127,7 +178,8 @@ def build_pair(seed: int) -> dict | None:
         return {"discard": "no_reversal", "kind": kind}
     necessity = feasible(world, a, c_1[:-1])  # 去掉干预约束后原图是否仍可行（单约束干预下恒 True，见文件头）
     return {"id": f"cipt_{seed}", "seed": seed, "kind": kind, "necessity": bool(necessity), "functional_drops": func_drops,
-            "world": {"tools": {k: v.__dict__ for k, v in world["tools"].items()}, "goal": world["goal"]},
+            "world": {"tools": {k: v.__dict__ for k, v in world["tools"].items()}, "goal": world["goal"],
+                      "policy": world["policy"]},
             "a": a, "b": b, "baseline": base, "d_a": d_a, "d_b": d_b, "c_0": c_0, "c_1": c_1,
             "intervention": {"index": len(c_0) - 1, "before": before, "after": after},
             "request_0_explicit": _request(c_0, explicit=True, rng=rng), "request_1_explicit": _request(c_1, explicit=True, rng=rng),
@@ -152,16 +204,16 @@ def synthesize(n: int, seed: int = 0) -> dict:
 
 def load_world(rec: dict) -> dict:
     from .world import Tool
-    return {"tools": {k: Tool(**v) for k, v in rec["world"]["tools"].items()}, "initial": {}, "goal": rec["world"]["goal"]}
+    return {"tools": {k: Tool(**v) for k, v in rec["world"]["tools"].items()}, "initial": {}, "goal": rec["world"]["goal"],
+            "policy": rec["world"].get("policy")}
 
 
 def planner_context(rec: dict, which: str, request: str, constraints: list[dict] | None = None) -> str:
-    """z = (x, w, C)：请求 + 世界摘要 + compiler 输出的约束 + 两个候选编辑脚本。"""
+    """z = (x, w, C)：请求 + 世界摘要 + compiler 约束（不含候选答案，避免把生成任务退化成二选一）。"""
     cs = constraints if constraints is not None else rec[f"c_{which}"]
     return (f"=== TOOL CATALOG ===\n{world_summary(load_world(rec))}\n=== USER REQUEST ===\n{request}\n"
             f"=== COMPILED CONSTRAINTS ===\n{render_constraints(cs)}\n"
-            f"=== CANDIDATE EDIT SCRIPTS ===\nOption 1: {json.dumps(rec['a'])}\nOption 2: {json.dumps(rec['b'])}\n"
-            "Which edit script should the planner adopt? Output the chosen workflow as a JSON list of tool names.")
+            "Output an edit script as a JSON list of tool names that satisfies all constraints.")
 
 
 def compiler_context(rec: dict, request: str) -> str:

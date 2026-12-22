@@ -49,11 +49,28 @@ def _normalize_inline_seam(text: str) -> str:
 
 
 def build_cf_instruction(full_instruction: str, criteria: list[str], excluded_index: int) -> str:
-    """inline_remove：从完整指令中精确删除第 excluded_index 条约束的文本片段。"""
+    """inline_remove：从完整指令中精确删除第 excluded_index 条约束的文本片段。
+    重复文本约束按列表顺序定位第 index 次出现（优先在 Constraints 块内匹配），避免总删到第一次。"""
     if not 0 <= excluded_index < len(criteria):
         raise IndexError(f"excluded_index {excluded_index} out of range")
     target = criteria[excluded_index]
-    idx = full_instruction.find(target)
+    idx = -1
+    marker = "\n\nConstraints:\n"
+    start = full_instruction.rfind(marker)
+    if start != -1:
+        occ = sum(1 for c in criteria[:excluded_index] if c == target)
+        pos = start + len(marker)
+        needle = "- " + target
+        for _ in range(occ + 1):
+            found = full_instruction.find(needle, pos)
+            while found != -1 and found + len(needle) < len(full_instruction) and full_instruction[found + len(needle)] not in "\n":
+                found = full_instruction.find(needle, found + 1)
+            if found == -1:
+                break
+            idx = found + 2
+            pos = found + len(needle)
+    if idx == -1:  # 非 render_instruction 构造的文本：退回首次匹配
+        idx = full_instruction.find(target)
     if idx == -1:
         raise ValueError("inline_remove cannot locate rubric substring in full_instruction")
     seam = full_instruction[:idx] + full_instruction[idx + len(target):]

@@ -55,7 +55,7 @@ train:
     mini_batch: 128
     micro_batch: 4
     max_prompt_len: 2048
-    max_response_len: 1024
+    max_response_len: 1024       # Table 4 student：2048 / 1024；GRPO teacher 按 Table 5 单独用 2048/2048（grpo.py）
     lora: {r: 16, alpha: 32, dropout: 0.0, target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj], lr_scale: 1.0}
   cipt:
     per_device_batch: 2
@@ -64,6 +64,6 @@ train:
     lora: {r: 16, alpha: 32, dropout: 0.05, target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj], lr_scale: 1.0}
 
 inference:
-  engine: vllm                 # 正式实验 rollout / 评测用 vLLM 批处理
+  engine: vllm                 # 仅 CM-DPO 评测通过隔离 venv 子进程用 vLLM；CC-OPD/CIPT rollout 仍 HF generate（deviation B8）
   vllm: {enabled: true, python: /root/autodl-tmp/envs/vllm/bin/python, gpu_memory_utilization: 0.35, max_model_len: 6144}
-  decode: {max_new_tokens: 3072}  # 覆盖 reasoning 轨迹 + <plan>（gold 轨迹+计划最长 ~1000 token，给模型冗余）
+  decode: {max_new_tokens: 4096}  # 论文 App.A.6 评测预算 4096；覆盖 reasoning 轨迹 + <plan>（A18）

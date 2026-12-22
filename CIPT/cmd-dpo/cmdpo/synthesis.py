@@ -258,16 +258,18 @@ def make_pair(inst: dict, rng: random.Random, kinds=EDIT_KINDS) -> dict | None:
     from .schema import parse_plan
     if parse_plan(y_l.render())[0] is None:  # 破坏后的计划也必须严格符合 schema（Alg.1：schema 失败的样本不进 D）
         return None
-    vl = verify_travel(y_l, profile, kb)
+    active = profile.get("active")
+    vl = verify_travel(y_l, profile, kb, active=active)
     if not vw.feasible or vl.feasible:
         return None
+    vl_norm = verify_travel(y_l, profile, kb, severity_mode="normalized", active=active)
     return {
         "id": f"pair_{inst['seed']}_{kind}", "edit_kind": kind, "seed": inst["seed"],
         "system_prompt": inst["system_prompt"], "query": inst["query"],
         "chosen": {"text": inst["gold"].render(), "soft": soft_score(inst["gold"], inst["prefs"], kb), "verdict": vw.to_json()},
         "rejected": {"text": y_l.render(), "soft": soft_score(y_l, inst["prefs"], kb), "verdict": vl.to_json()},
-        "delta_v": float(sum(vl.raw_severity[k] for k in vl.raw_severity) / 3.0),        # 正文尺度（默认）
-        "delta_v_norm": float(sum(vl.delta[k] for k in vl.delta) / 3.0),                 # 附录 12.3 归一化尺度
+        "delta_v": float(vl.delta_v),          # 正文尺度（默认；权重 1/|C_hard|，随 active 变化）
+        "delta_v_norm": float(vl_norm.delta_v),  # 附录 12.3 归一化尺度（δ∈[0,1]）
         "hard_ok": True, "profile": profile, "prefs": inst["prefs"],
     }
 

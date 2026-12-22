@@ -22,7 +22,7 @@ def evaluate_ifeval(cfg, model, tok, rows: list[dict]) -> dict:
     max_new = int(cfg.get("inference.decode.max_new_tokens"))
     bs = int(cfg.get("inference.decode.eval_batch", default=4))
     tok.padding_side = "left"
-    out, per_row = [], []
+    out, truncated, per_row = [], [], []
     for i in range(0, len(rows), bs):
         chunk = rows[i:i + bs]
         from cmdpo.data import CHAT_KWARGS
@@ -32,9 +32,12 @@ def evaluate_ifeval(cfg, model, tok, rows: list[dict]) -> dict:
         enc = {k: v.to(device) for k, v in enc.items()}
         gen = model.generate(**enc, max_new_tokens=max_new, do_sample=False, pad_token_id=tok.pad_token_id,
                              eos_token_id=tok.eos_token_id)
-        out.extend(tok.batch_decode(gen[:, enc["input_ids"].shape[1]:], skip_special_tokens=True))
+        gen_ids = gen[:, enc["input_ids"].shape[1]:].tolist()
+        out.extend(tok.batch_decode(gen_ids, skip_special_tokens=True))
+        # 按实际生成 token 判定截断：达到预算且未出现 EOS；不能用重新分词后的长度（与生成 token 数不等价）
+        truncated.extend(tok.eos_token_id not in ids for ids in gen_ids)
     n_prompt, n_pass, n_instr, n_instr_pass, unsupported = 0, 0, 0, 0, 0
-    for r, text in zip(rows, out):
+    for r, text, trunc in zip(rows, out, truncated):
         from cmdpo.schema import split_trace
         from .verifier import check_response
         resp = split_trace(text)[1]  # 去掉 <think> 再验证（官方 eval 的 strip-thinking）
@@ -46,8 +49,7 @@ def evaluate_ifeval(cfg, model, tok, rows: list[dict]) -> dict:
         n_pass += res["pass_all"]
         n_instr += res["n_instr"]
         n_instr_pass += res["n_pass"]
-        per_row.append({"prompt": r["prompt"][:200], "response": text, "pass": res,
-                        "truncated": len(tok(text)["input_ids"]) >= max_new})
+        per_row.append({"prompt": r["prompt"][:200], "response": text, "pass": res, "truncated": trunc})
     return {"n": n_prompt, "strict_prompt_pass": n_pass, "strict_prompt_rate": n_pass / max(1, n_prompt),
             "strict_instr_pass": n_instr_pass, "strict_instr_rate": n_instr_pass / max(1, n_instr),
             "unsupported": unsupported, "max_new_tokens": max_new, "rows": per_row}

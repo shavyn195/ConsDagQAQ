@@ -9,6 +9,8 @@
 """
 from __future__ import annotations
 
+import math
+
 import torch
 import torch.nn.functional as F
 
@@ -21,7 +23,8 @@ def margin(logp_a: torch.Tensor, logp_b: torch.Tensor) -> torch.Tensor:
 
 
 def cipt_loss(pa0, pb0, pa1, pb1, ref_a0, ref_b0, ref_a1, ref_b1, *,
-              pa0_impl=None, pb0_impl=None, beta: float = DEFAULTS["beta"], mu: float = DEFAULTS["mu"],
+              pa0_impl=None, pb0_impl=None, pa1_impl=None, pb1_impl=None,
+              beta: float = DEFAULTS["beta"], mu: float = DEFAULTS["mu"],
               lam_flip: float = DEFAULTS["lam_flip"], lam_inv: float = DEFAULTS["lam_inv"],
               use_pair: bool = True, use_flip: bool = True, use_inv: bool = True) -> dict:
     """所有参数均为逐样本的序列 log-prob 张量 [B]。
@@ -32,16 +35,18 @@ def cipt_loss(pa0, pb0, pa1, pb1, ref_a0, ref_b0, ref_a1, ref_b1, *,
     m0, m1 = margin(pa0, pb0), margin(pa1, pb1)
     l_flip = F.relu(mu - m0) + F.relu(mu + m1)
     zero = torch.zeros_like(l_pair)
-    if use_inv and pa0_impl is not None and pb0_impl is not None:
-        p_exp = torch.sigmoid(m0)
-        p_imp = torch.sigmoid(margin(pa0_impl, pb0_impl))
-        # 二元分布的 Jensen–Shannon 散度（以 2 为底），用自然对数计算后除以 log 2
+    # 二元分布的 Jensen–Shannon 散度（以 2 为底）：显式 vs 隐式请求在 z_0、z_1 上各算一次并取平均（§2.3 E_{E/I}）
+    def js(p_exp, p_imp):
+        p_exp, p_imp = p_exp.clamp(1e-7, 1 - 1e-7), p_imp.clamp(1e-7, 1 - 1e-7)
         def kl(p, q):
-            p = p.clamp(1e-7, 1 - 1e-7)
-            q = q.clamp(1e-7, 1 - 1e-7)
             return p * torch.log(p / q) + (1 - p) * torch.log((1 - p) / (1 - q))
         mix = (p_exp + p_imp) / 2
-        l_inv = (kl(p_exp, mix) + kl(p_imp, mix)) / 2 / torch.log(torch.tensor(2.0))
+        return (kl(p_exp, mix) + kl(p_imp, mix)) / 2 / math.log(2.0)
+    if use_inv and pa0_impl is not None and pb0_impl is not None:
+        invs = [js(torch.sigmoid(m0), torch.sigmoid(margin(pa0_impl, pb0_impl)))]
+        if pa1_impl is not None and pb1_impl is not None:
+            invs.append(js(torch.sigmoid(m1), torch.sigmoid(margin(pa1_impl, pb1_impl))))
+        l_inv = sum(invs) / len(invs)
     else:
         l_inv = zero
     total = ((l_pair if use_pair else zero) + (lam_flip * l_flip if use_flip else zero)
