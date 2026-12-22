@@ -7,13 +7,13 @@
 | 主机 | `autodl-container-8ade479c6d-aad15d62`（连接地址不入库） |
 | GPU | 无卡模式：`nvidia-smi` Permission denied，`torch.cuda.is_available()=False` |
 | 系统盘 `/` | 30 GB，已用 0.5 GB（2%） |
-| 数据盘 `/root/autodl-tmp` | 50 GB；当前已用 25 GB（50%）、可用 26 GB（含旧 `CIPT_A800` 15 GB，待确认清理）；模型 Qwen3-4B 7.6 GB |
+| 数据盘 `/root/autodl-tmp` | 50 GB；2026-12-22 清理旧 A800 工作区后已用 9.2 GB（19%）、可用 41 GB；模型 Qwen3-4B 7.6 GB |
 | 基础 Python | `/root/miniconda3` base：Python 3.12.3，torch 2.12.1+cu130，transformers 4.57.6，peft 0.18.1，accelerate 1.12.0，tensorboard 2.20.0 |
 | 项目环境 | `/root/autodl-tmp/envs/cipt`（venv，`--system-site-packages` 复用镜像 torch；其余依赖按 lock 强制装入 venv，已完成） |
 | 缓存/模型目录 | `HF_HOME=/root/autodl-tmp/hf_home`、`PIP_CACHE_DIR=/root/autodl-tmp/pip_cache`、`NLTK_DATA=/root/autodl-tmp/nltk_data` |
 | NLTK 数据 | `punkt` / `punkt_tab` 已从本机上传（服务器访问 raw.githubusercontent.com 被重置） |
 | spaCy 模型 | `en_core_web_sm` 3.8.0 已从本机上传 wheel 并安装验证（`spacy.load` 成功） |
-| 代码目录 | `/root/autodl-tmp/CIPT`（未删除旧文件；同步脚本已修复“把文件名当目录创建”的 bug） |
+| 代码目录 | `/root/autodl-tmp/CIPT`（旧 A800 工作区与历史遗留目录已清理，见第 3 节；同步脚本已修复“把文件名当目录创建”的 bug） |
 | CPU 验证 | 42 项单元测试、数据 sha256 校验、NLTK 数据检查与 `--no-gpu` preflight 全部通过；代码 hash `549aeb9dc9e2` 一致，lock 无版本差异 |
 | 训练/评测数据 | 已用服务器最新代码与 A800 配置重跑三条线 prepare：CM-DPO sft 12,000 / pairs 11,903 / eval 3,000；CC-OPD train 16,936 / eval 32（disjoint=True）；CIPT 1,500 配对 |
 | GPU 验证 | 当前无卡，未执行 A800 冒烟或正式实验；`inference.engine=vllm` 在未安装 vLLM 时已自动回退 HF generate |
@@ -49,7 +49,13 @@
 | `/root/autodl-tmp/CIPT/{Artifacts,Base,Data,Logs}` | ~335 MB | 旧目录上传，本地 `archive/` 均有副本 |
 | `/root/autodl-tmp/CIPT_A800/{Base,Work,*.log}` | ~19 MB | 旧工作脚本与日志，本地 `archive/legacy/A800_Fresh` 有副本 |
 
-## 3. 清理清单（**待确认后才执行，当前未删除任何文件**）
+## 3. 清理记录（2026-12-22 用户确认后已执行）
+
+已删除：`/root/autodl-tmp/CIPT_A800/`（旧工作区，含旧 Qwen2.5-7B 权重 15 GB、旧 runs 330 MB 与旧日志/脚本）、`/root/autodl-tmp/CIPT/{Artifacts,Base,Data,Logs,Models}`（旧上传遗留大写目录，约 878 MB），以及旧版 prepare 残留的 `data/processed/cipt/{compiler_metrics.json,retention.json}`，避免与当前数据混淆。
+
+清理后数据盘：已用 9.2 GB / 50 GB（19%），可用 41 GB。网络访问与 pip cache 等小文件保留。
+
+下表为清理前的历史清单：
 
 | # | 路径 | 大小 | 理由 | 建议 |
 |---|---|---|---|---|

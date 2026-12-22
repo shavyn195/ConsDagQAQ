@@ -81,7 +81,7 @@ bash run_all.sh --stage {demo|smoke|cmdpo|ccopd|cipt|eval|all} --device {rtx4060
 |---|---|
 | 三篇论文精读笔记 | 完成（`docs/paper_notes.md`） |
 | 硬件中立 + `hardware/` 配置注入 | 完成（单元测试守护） |
-| 服务器盘点与清理清单 | 完成，清理项**待用户确认**后执行（`docs/server_inventory.md` 第 3 节） |
+| 服务器盘点与清理清单 | 完成，旧 A800 工作区及历史遗留目录已清理（`docs/server_inventory.md` 第 3 节） |
 | 磁盘预算表（≤76GB，余量 ≥15%） | 完成 |
 | CM-DPO：loss 单测 <1e-5、verifier 正反例、SFT→DPO 衔接 | 完成（`cmd-dpo/tests/test_cmdpo.py`） |
 | CM-DPO：评测脚本先行、REPRO_NUMBERS、CODE_AUDIT | 完成（评测数值待 A800 回填） |

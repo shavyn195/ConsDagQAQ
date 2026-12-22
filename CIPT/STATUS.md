@@ -7,7 +7,7 @@
   - CC-OPD：HIR 16,968 行 → `train.jsonl` 16,936 / `eval.jsonl` 32 / `eval_ids.json` 32；实测 train∩eval=∅、eval 全为 ifeval_like（方案 A 固化切分）
   - CIPT：1,500 配对（must_use 518 / ordering 496 / forbid 486），丢弃率 0
 - 服务器校验：42 项 CPU 单测全过、数据 sha256 通过、A800 `--no-gpu` preflight 通过、代码 hash `549aeb9dc9e2` 一致；无 `runs/`/`logs/` 残留（避免旧 checkpoint 静默续训）。
-- 磁盘：数据盘 50 GB 已用 25 GB（50%）、可用 26 GB；其中旧 `/root/autodl-tmp/CIPT_A800` 占 15 GB（清理清单仍待用户确认后删除，删后可用约 41 GB）。无溢出风险，但实验前建议确认清理。
+- 磁盘：数据盘 50 GB，清理旧 A800 工作区后已用 9.2 GB（19%）、可用 41 GB（含 Qwen3-4B 7.6 GB、CIPT 1.1 GB、venv 388 MB）；旧 `CIPT_A800` 及 CIPT 内历史大写目录已按用户确认删除。
 - 结论：代码、依赖、模型、训练/评测数据均已就绪，租到 A800 后可直接跑实验；仍存在已登记缺口的论文级评测适配器（A13 TravelPlanner 180 题、B7 LLM 裁判、B10 评测协议），当前实验结论只按现有 held-out 规则评测口径解读。
 
 # CIPT 当前状态（2026-12-22，CC-OPD train/eval 隔离修复）
