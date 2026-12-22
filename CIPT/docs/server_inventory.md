@@ -16,7 +16,7 @@
 | 代码目录 | `/root/autodl-tmp/CIPT`（旧 A800 工作区与历史遗留目录已清理，见第 3 节；同步脚本已修复“把文件名当目录创建”的 bug） |
 | CPU 验证 | 42 项单元测试、数据 sha256 校验、NLTK 数据检查与 `--no-gpu` preflight 全部通过；代码 hash `549aeb9dc9e2` 一致，lock 无版本差异 |
 | 训练/评测数据 | 已用服务器最新代码与 A800 配置重跑三条线 prepare：CM-DPO sft 12,000 / pairs 11,903 / eval 3,000；CC-OPD train 16,936 / eval 32（disjoint=True）；CIPT 1,500 配对 |
-| GPU 验证 | 当前无卡，未执行 A800 冒烟或正式实验；vLLM 隔离 venv `/root/autodl-tmp/envs/vllm`（vLLM 0.32.0 + torch 2.13.0+cu130 + transformers 5.19.0）已安装并通过 import 验证，项目 venv `cipt` 未受影响 |
+| GPU 验证 | 2026-12-22：A800 上已完成 CM-DPO SFT/DPO 8 步冒烟、vLLM base+LoRA 生成验证、CM-DPO eval 20 条三臂验证、CC-OPD 1-step 冒烟；正式 CM-DPO stage 与 CC-OPD 缩减探针正在后台运行 |
 
 部署过程中发现并修复：服务器非登录 shell PATH 不完整；`remote.py bash` 在 `/tmp` 执行导致依赖脚本相对路径失效（安装时显式 `cd /root/autodl-tmp/CIPT`）；阿里云 PyPI 镜像缺 `safetensors==0.7.0`（改用官方 PyPI）；`sync_to_server.py` 原先把完整文件路径传给 `mkdirs`，且未上传根目录文件（均已修复，并新增 `--include-data`）；Windows/Linux 对 `README.md` 与 `a800/` 的大小写排序不同导致代码 hash 不一致（已改为按 POSIX 相对路径排序并补回归测试）；`system-site-packages` 的重复 distribution 元数据导致 lock 误报（已改为采用 `sys.path` 顺序中的第一个版本并补回归测试）。
 

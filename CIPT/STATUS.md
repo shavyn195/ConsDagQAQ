@@ -1,3 +1,14 @@
+# CIPT 当前状态（2026-12-22，A800 实验启动：先做 CM-DPO / CC-OPD 论文复现）
+
+- **A800 已启动**（NVIDIA A800 80GB PCIe，torch cuda 可用，数据盘已用约 22G/50G，可用约 28G）。按用户要求**先做两篇 baseline 论文复现实验**，CIPT 主实验暂缓：
+  - **CM-DPO（seed 0，完整 stage `cmdpo`）** 已于服务器后台启动（PID 7388，`logs/cmdpo_launcher.log`）：`prepare → SFT(3 epochs, 1125 steps) → DPO(1 epoch, 372 steps) → eval(3000 题, vLLM) → dpo_plain 对照`。实测 A800 上 SFT 约 34.7s/step、DPO 约 59.5s/step，全部跑完预计约 20h 量级。
+  - **CC-OPD 缩减探针（seed 0）** 已排队在 CM-DPO 干净结束后自动启动（`logs/ccopd_probe_driver.sh`，PID 7728）：按 EXPERIMENT_PLAN 缩减规模 `rollout_batch=32 × 8 = 256 轨迹/step × 150 步`，self-distillation（`--skip-teacher`，deviation B2）；随后自动 `eval` base + cc_opd（held-out 32 条）。
+- **A800 冒烟发现并修复的问题**：
+  - `hardware/a800/device.yaml` 的 `train.cmd_dpo_sft.max_len` / `train.cmd_dpo.max_len` 原为 2048，但 Qwen3-4B tokenizer 下实测 prompt 约 1.6–1.9k tokens、SFT total 最大 3056、pairs total 最大 2973 → 2048 会把全部样本丢弃（SFT 静默零训练、DPO 空 batch 崩溃）。已改为 4096，并在 `collate_pairs` / `run_sft` 增加空 batch 显式报错（提交 `d678fc4`）。
+  - vLLM 子进程缺少 vLLM venv 的 `bin` 在 PATH 中导致 FlashInfer JIT 找不到 `ninja`；已在 `evaluate.py` / `vllm_generate.py` 注入 venv bin PATH。修复后在 A800 实测：vLLM base 与 LoRA adapter（`LoRARequest`）均可生成；CM-DPO eval 20 条子集三臂（base/sft/dpo）端到端通过，耗时 255s（含 3 次 vLLM 启动约 170s）。
+  - `run_cc_opd.py` 新增 `--rollout-batch` 覆盖项（CC-OPD 缩减探针用 32×8=256 轨迹/step），CC-OPD 1-step GPU 冒烟通过（rollout_batch=4，82s/step，loss -1.562、grad_norm 2.167、reward 1.562，提交 `00c6ded`）。
+  - vLLM `max_model_len` 从 4096 调到 6144（prompt ~1.7k + decode 预算 3072）。
+
 # CIPT 当前状态（2026-12-22，A800 前复现性修复 + vLLM 隔离环境）
 
 - 4080 完整 demo 复跑通过后暴露的问题已全部修复（单测 **45 项**全过，新增 `tests/test_seed_and_stage.py`）：
