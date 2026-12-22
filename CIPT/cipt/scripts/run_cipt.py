@@ -22,11 +22,46 @@ from common.provenance import fingerprint_files, bind_run
 from common.runtime import set_seed
 
 
+def planner_data(cfg, run_root, data_path, records, train, held, constraints):
+    """Compile before either planner stage; reuse only a content-matched cache."""
+    if constraints == "gold":
+        return train, None
+    adapter = run_root / "compiler" / "adapter"
+    if not (adapter / "adapter_config.json").exists():
+        raise ValueError("Predicted planner SFT requires a trained compiler; run --stage compiler first")
+    cache_id = fingerprint_files([Path(data_path), *sorted(adapter.glob("*"))])
+    preds_cache, cache_meta = run_root / "preds.json", run_root / "preds.identity.json"
+    if preds_cache.exists() and cache_meta.exists() and json.loads(cache_meta.read_text(encoding="utf-8")) == cache_id:
+        preds = json.loads(preds_cache.read_text(encoding="utf-8"))
+    else:
+        model, tok = load_peft(cfg, "cipt.compiler", adapter, trainable=False)
+        model.to(cfg.resolve_device())
+        preds = predict(cfg, model, tok, records)
+        del model
+        preds_cache.write_text(json.dumps(preds, ensure_ascii=False), encoding="utf-8")
+        cache_meta.write_text(json.dumps(cache_id), encoding="utf-8")
+    for r in records:
+        r["pred"] = preds.get(r["id"], {})
+    metrics = compiler_metrics(held, preds)
+    write_jsonl(run_root / "compiler_metrics.json", [metrics])
+    print("compiler:", json.dumps(metrics))
+    kept, drop_stats = retained_pairs(train, preds)
+    write_jsonl(run_root / "retention.json", [drop_stats])
+    print("retention:", json.dumps(drop_stats))
+    return kept, cache_id
+
+
+def bind_planner_sft(run_root, constraints, compiler_id, kept):
+    """Reject legacy gold warmup and changed retained sets, including stage=cipt."""
+    bind_run(run_root / "planner_sft", {"protocol": "compiled_sft_v3", "constraints": constraints,
+             "compiler": compiler_id, "retained_ids": [r["id"] for r in kept], "planner_input": "canonical_only"})
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--device-config", required=True)
     ap.add_argument("--stage", choices=["prepare", "compiler", "sft", "cipt", "eval", "all"], default="all")
-    ap.add_argument("--run-root", default="runs/cipt/bounded_edits_v2")
+    ap.add_argument("--run-root", default="runs/cipt/compiled_sft_v3")
     ap.add_argument("--data", default="data/processed/cipt/bounded_edits_v2")
     ap.add_argument("--steps", type=int, default=None)
     ap.add_argument("--n", type=int, default=None)
@@ -61,40 +96,22 @@ def main():
     if not records or any(r.get("protocol") != "bounded_edits_v2" for r in records):
         raise SystemExit("需要 bounded_edits_v2 数据；先用新的 --data 目录执行 --stage prepare")
     if a.stage != "prepare":
-        bind_run(run_root, {"protocol": "bounded_edits_v2", "config": cfg.raw,
+        bind_run(run_root, {"protocol": "compiled_sft_v3", "config": cfg.raw,
                             "data": fingerprint_files([Path(a.data) / "pairs.jsonl"]), "seed": a.seed})
     split = max(1, len(records) // 5)
     train, held = records[split:], records[:split]
     if a.stage in ("compiler", "all"):
         preflight(cfg, "cipt_compiler")
         print(json.dumps(run_compiler(cfg, records=train, run_dir=str(run_root / "compiler"), steps=a.steps, seed=a.seed)))
-    if a.stage in ("sft", "all"):
-        preflight(cfg, "cipt_sft")
-        print(json.dumps(run_planner_sft(cfg, records=train, run_dir=str(run_root / "planner_sft"), steps=a.steps, seed=a.seed)))
-    if a.stage in ("cipt", "eval", "all"):
+    if a.stage in ("sft", "cipt", "eval", "all"):
         preflight(cfg, "cipt_train")
-        preds_cache = run_root / "preds.json"
-        cache_id = fingerprint_files([Path(a.data) / "pairs.jsonl", *sorted((run_root / "compiler" / "adapter").glob("*"))])
-        cache_meta = run_root / "preds.identity.json"
-        if a.stage == "eval" and preds_cache.exists() and cache_meta.exists() and json.loads(cache_meta.read_text()) == cache_id:
-            preds = json.loads(preds_cache.read_text(encoding="utf-8"))  # 复用 cipt 阶段缓存的 compiler 预测
-        else:
-            model, tok = load_peft(cfg, "cipt.compiler", run_root / "compiler" / "adapter", trainable=False)
-            model.to(cfg.resolve_device())
-            preds = predict(cfg, model, tok, records)
-            del model
-            preds_cache.parent.mkdir(parents=True, exist_ok=True)
-            preds_cache.write_text(json.dumps(preds, ensure_ascii=False), encoding="utf-8")
-            cache_meta.write_text(json.dumps(cache_id), encoding="utf-8")
-        for r in records:
-            r["pred"] = preds.get(r["id"], {})
-        # compiler 指标只在 held-out 上算（train 上的预测仅用于 retained_pairs 过滤）
-        metrics = compiler_metrics(held, preds)
-        write_jsonl(f"{a.data}/compiler_metrics.json", [metrics])
-        print("compiler:", json.dumps(metrics))
-        kept, drop_stats = retained_pairs(train, preds) if a.constraints == "predicted" else (train, {"total": len(train), "compiler_mismatch": 0, "discard_rate": 0.0})
-        write_jsonl(f"{a.data}/retention.json", [drop_stats])
-        print("retention:", json.dumps(drop_stats))
+        kept, cache_id = planner_data(cfg, run_root, Path(a.data) / "pairs.jsonl", records, train, held, a.constraints)
+        if a.stage != "eval" and not kept:
+            raise ValueError("No retained planner training pairs; inspect retention.json instead of using gold")
+        bind_planner_sft(run_root, a.constraints, cache_id, kept)
+        if a.stage in ("sft", "all"):
+            print(json.dumps(run_planner_sft(cfg, records=kept, constraints=a.constraints,
+                              run_dir=str(run_root / "planner_sft"), steps=a.steps, seed=a.seed)))
         if a.stage in ("cipt", "all"):
             bind_run(run_root / a.label, {"constraints": a.constraints, "no_pair": a.no_pair, "no_flip": a.no_flip,
                                          "beta": a.beta, "mu": a.mu, "lam_flip": a.lam_flip,

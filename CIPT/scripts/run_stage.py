@@ -5,7 +5,7 @@
       [--force] [--with-teacher] [--seed N]
 每个步骤在 runs/<stage>/seed<N>/<step>.done 记录 code_hash 与 cmd_hash（命令含设备配置、run-root 与 seed）；
 代码、设备或参数任一变化后该步骤会重新执行，避免 4060 的完成标记误跳过 A800 的运行。
-训练/数据按协议、设备、demo/smoke/experiment 隔离；训练输出再按 seed 隔离，数据固定 seed=0。
+CM-DPO、CC-OPD、CIPT 各自按执行协议、设备、demo/smoke/experiment 隔离；训练输出再按 seed 隔离，数据固定 seed=0。
 """
 from __future__ import annotations
 
@@ -35,8 +35,8 @@ def steps_for(stage: str, device: str, with_teacher: bool, seed: int) -> list[tu
     mode = stage if stage in ("demo", "smoke") else "experiment"
     suffix = f"{PROTOCOL}/{device}/{mode}"
     cmdpo_root = f"runs/cmdpo/{suffix}/seed{seed}"
-    ccopd_root = f"runs/ccopd/{suffix}/seed{seed}"
-    cipt_root = f"runs/cipt/{suffix}/seed{seed}"
+    ccopd_root = f"runs/ccopd/shuffled_epochs_v3/{device}/{mode}/seed{seed}"
+    cipt_root = f"runs/cipt/compiled_sft_v3/{device}/{mode}/seed{seed}"
     cmdpo = [
         ("cmdpo_prepare", [PY, "cmd-dpo/scripts/prepare_data.py", "--device-config", dev, "--seed", str(DATA_SEED)]),
         ("cmdpo_sft", [PY, "cmd-dpo/scripts/run_cm_dpo.py", "--device-config", dev, "--stage", "sft",

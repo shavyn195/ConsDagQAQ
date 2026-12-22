@@ -64,30 +64,24 @@ def _sft_batch_loss(cfg, model, tok, device, examples, max_len, accum):
 
 
 def run_planner_sft(cfg, *, records, run_dir: str, steps: int | None = None, log: RunLogger | None = None,
-                    seed: int = 0) -> dict:
-    """Stage 1: balanced z0/z1 SFT on verified canonical edit scripts."""
+                    seed: int = 0, constraints: str = "predicted") -> dict:
+    """Stage 1: SFT on the same certified contexts as the preference stage."""
+    examples = planner_examples(records, constraints)
+    if not examples:
+        raise ValueError("No retained planner SFT examples; inspect retention.json instead of using gold")
     model, tok = load_causal_lm(cfg, "cipt.planner", lora_train_key="cipt")
     device = cfg.resolve_device()
     model.to(device).train()
     enable_gradient_checkpointing(model)
     tcfg = cfg.get("train.cipt")
-    # 均衡覆盖 z0/z1 与显式/隐式：每例的偏好方向 a（z0）与 b（z1）都出现，避免 SFT 产生单一 "a" 偏置
-    examples = []
-    for r in records:
-        a, b = script_text(r, "a"), script_text(r, "b")
-        examples += [(planner_context(r, "0", r["request_0_explicit"]), a),
-                     (planner_context(r, "1", r["request_1_explicit"]), b),
-                     (planner_context(r, "0", r["request_0_implicit"]), a),
-                     (planner_context(r, "1", r["request_1_implicit"]), b)]
     per, accum = int(tcfg["per_device_batch"]), int(tcfg["grad_accum"])
-    if not examples:
-        raise ValueError("No planner SFT examples")
     total = steps or int(cfg.get("demo.steps", default=0)) or CM_PAPER["epochs_sft"] * math.ceil(len(examples) / (per * accum))
     opt = make_optimizer(trainable_parameters(model), CM_PAPER["lr_sft"] * cfg.lr_scale("cipt"))
     sch = warmup_constant(opt, int(0.03 * total), total)
     run_dir = Path(run_dir)
     start = load_checkpoint(run_dir, model, opt, sch)
-    log = log or RunLogger("cipt_sft", cfg.path("log_dir"), {"steps": total, "device": cfg.name, "seed": seed})
+    log = log or RunLogger("cipt_sft", cfg.path("log_dir"), {"steps": total, "device": cfg.name, "seed": seed,
+                                                           "constraints": constraints, "n_pairs": len(records)})
     step, t0 = start, time.time()
     while step < total:
         window = epoch_window(len(examples), step, per * accum, seed)
@@ -134,6 +128,15 @@ def pair_specs(r: dict, constraints: str) -> list[tuple[str, str]]:
             (planner_context(r, "1", r["request_1_explicit"], c1), a), (planner_context(r, "1", r["request_1_explicit"], c1), b),
             (planner_context(r, "0", r["request_0_implicit"], i0), a), (planner_context(r, "0", r["request_0_implicit"], i0), b),
             (planner_context(r, "1", r["request_1_implicit"], i1), a), (planner_context(r, "1", r["request_1_implicit"], i1), b)]
+
+
+def planner_examples(records: list[dict], constraints: str = "predicted") -> list[tuple[str, str]]:
+    """Balanced z0/z1 targets for both views, with no implicit oracle warmup.
+
+    Keep both forms even when their contexts coincide: each pair has four examples
+    and equal weight, matching the average over views in run_cipt.
+    """
+    return [specs[i] for r in records for specs in [pair_specs(r, constraints)] for i in (0, 3, 4, 7)]
 
 
 def batch_specs(batch: list[dict], constraints: str) -> tuple[list, list]:

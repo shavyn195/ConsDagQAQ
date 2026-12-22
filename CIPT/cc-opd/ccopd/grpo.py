@@ -6,7 +6,6 @@
 """
 from __future__ import annotations
 
-import random
 import time
 from pathlib import Path
 
@@ -14,9 +13,9 @@ import torch
 
 from common.logging_utils import RunLogger
 from common.modeling import enable_gradient_checkpointing, load_causal_lm, trainable_parameters
-from common.training import finish_step, load_checkpoint, make_optimizer, save_checkpoint, warmup_constant
+from common.training import epoch_window, finish_step, load_checkpoint, make_optimizer, save_checkpoint, warmup_constant
 from .hir import train_rows
-from .ppo import _student_logps, rollout
+from .ppo import _student_logps, eligible_rows, rollout
 from .reward import grpo_advantages, ppo_policy_loss
 from .verifier import verify_response
 
@@ -33,30 +32,30 @@ def run_grpo_teacher(cfg, *, data_path: str, run_dir: str, steps: int | None = N
     model.to(device).train()
     enable_gradient_checkpointing(model)
     rows = [r for r in train_rows(data_path) if r["kind"] == "ifeval_like"]  # 仅规则可验证行（deviation B3），且排除 held-out
+    rows, coverage = eligible_rows(cfg, tok, rows)
     total = steps or int(cfg.get("demo.steps", default=0)) or PAPER_TEACHER["max_steps"]
     lr = lr or PAPER_TEACHER["lr"]
     opt = make_optimizer(trainable_parameters(model), lr, weight_decay=0.0)  # Table 5 未列 weight decay → 0
     sch = warmup_constant(opt, min(PAPER_TEACHER["warmup_steps"], max(1, total // 10)), total)
     run_dir = Path(run_dir)
     start = load_checkpoint(run_dir, model, opt, sch)
-    log = log or RunLogger("grpo_teacher", cfg.path("log_dir"), {"steps": total, "lr": lr, "device": cfg.name, "seed": seed})
+    log = log or RunLogger("grpo_teacher", cfg.path("log_dir"), {"steps": total, "lr": lr, "device": cfg.name, "seed": seed,
+                                                                 "sampling": "shuffled_epochs_v3", **coverage})
     micro, pad = int(tcfg["micro_batch"]), tok.pad_token_id
     group = int(tcfg["rollouts_per_prompt"])  # 正式实验按 Table 5 设为 8
-    order, step, t0 = list(range(len(rows))), start, time.time()
+    step, t0 = start, time.time()
     while step < total:
-        random.Random(step + seed * 1_000_003).shuffle(order)
-        batch_rows = [rows[i] for i in order[:PAPER_TEACHER["rollout_batch"]]]  # Table 5：rollout batch 64
+        batch_rows = [rows[i] for i in epoch_window(len(rows), step, PAPER_TEACHER["rollout_batch"], seed)]
         samples = rollout(cfg, model, tok, batch_rows, group, temperature=PAPER_TEACHER["temperature"],
                           top_p=PAPER_TEACHER["top_p"], top_k=PAPER_TEACHER["top_k"],
                           max_new_tokens=PAPER_TEACHER["max_response_len"])
         rewards = [verify_response(tok.decode(s["response_ids"], skip_special_tokens=True), s["row"]["ground_truth"], s["row"]["kind"]) for s in samples]
         # 过滤前先记下每条样本所属 prompt 组号，避免过滤后 k//group 重新编号导致跨组错配
         sample_groups = [k // group for k in range(len(samples))]
-        keep = [i for i, r in enumerate(rewards) if r is not None]
+        keep = [i for i, r in enumerate(rewards) if r is not None and samples[i]["response_ids"]]
         samples = [samples[i] for i in keep]
         if not samples:
-            step += 1
-            continue
+            raise ValueError("No verifiable teacher rollouts; inspect verifier dependencies and response budget")
         rewards = [rewards[i] for i in keep]
         group_ids = [sample_groups[i] for i in keep]
         adv_seq = grpo_advantages(torch.tensor(rewards, dtype=torch.float32), group_ids, None)

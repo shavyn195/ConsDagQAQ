@@ -9,7 +9,7 @@ from ciptlib import pairs
 from ciptlib.compiler import parse_constraints, retained_pairs
 from ciptlib.edits import apply_edits, canonical_script, script_text
 from ciptlib.inference import select_verified, evaluate_generated
-from ciptlib.train import evaluate_planner, pair_specs, intervention_window
+from ciptlib.train import evaluate_planner, pair_specs, planner_examples, intervention_window
 from ciptlib.world import feasible
 from common.training import epoch_window
 
@@ -55,6 +55,31 @@ def test_predicted_context_has_no_request_or_gold_fallback():
         pass
     else:
         raise AssertionError("Missing implicit prediction silently recovered")
+
+
+def test_planner_sft_uses_compiled_views_and_fails_before_loading_on_missing_predictions():
+    from ciptlib.train import run_planner_sft
+    r = pairs.synthesize(1)["pairs"][0]
+    r["pred"] = {f"c_{k}_{form}": copy.deepcopy(r[f"c_{k}"])
+                  for k in ("0", "1") for form in ("explicit", "implicit")}
+    # Valid non-intervention predicate differs from gold: exact gold cloning would miss this bug.
+    for k in ("0", "1"):
+        r["pred"][f"c_{k}_implicit"].append({"type": "budget", "value": 9876})
+    exs = planner_examples([r], "predicted")
+    assert len(exs) == 4
+    assert "budget <= 9876" in exs[2][0] and "9876" not in exs[0][0]
+    assert exs[0][1] == exs[2][1] == script_text(r, "a")
+    assert exs[1][1] == exs[3][1] == script_text(r, "b")
+    assert "9876" not in planner_examples([r], "gold")[2][0]
+    r["pred"]["c_0_implicit"] = []
+    with patch("ciptlib.train.load_causal_lm", side_effect=AssertionError("Loaded model before validation")):
+        for records in ([r], []):
+            try:
+                run_planner_sft(None, records=records, run_dir="unused")
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Unusable predicted SFT silently accepted")
 
 
 def test_preference_primary_denominator_counts_compilation_failures():

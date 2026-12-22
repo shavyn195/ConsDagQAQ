@@ -35,7 +35,7 @@ def test_stage_seed_isolation_and_vanilla_opd_teacher():
     self_distill = {step: cmd for step, cmd in rs.steps_for("ccopd", "a800", with_teacher=False, seed=1)}
     assert "ccopd_opd_vanilla" not in self_distill
     distill = self_distill["ccopd_distill"]
-    assert "--run-root" in distill and "runs/ccopd/paper_alignment_v2/a800/experiment/seed1" in " ".join(distill)
+    assert "--run-root" in distill and "runs/ccopd/shuffled_epochs_v3/a800/experiment/seed1" in " ".join(distill)
     assert "--seed" in distill and "1" in distill and "--skip-teacher" in distill
     # prepare 固定 seed 0，避免多 seed 覆盖 processed 数据
     assert self_distill["ccopd_prepare"][self_distill["ccopd_prepare"].index("--stage") + 1] == "prepare"
@@ -52,7 +52,7 @@ def test_stage_seed_isolation_and_vanilla_opd_teacher():
     assert "--seed" in cmdpo["cmdpo_sft"] and "1" in cmdpo["cmdpo_sft"]
 
     cipt = {step: cmd for step, cmd in rs.steps_for("cipt", "a800", with_teacher=False, seed=1)}
-    assert "eval_cipt_noflip" in cipt and "runs/cipt/paper_alignment_v2/a800/experiment/seed1" in " ".join(cipt["cipt_noflip"])
+    assert "eval_cipt_noflip" in cipt and "runs/cipt/compiled_sft_v3/a800/experiment/seed1" in " ".join(cipt["cipt_noflip"])
 
 
 def test_keep_constraint_stable_across_pythonhashseed():

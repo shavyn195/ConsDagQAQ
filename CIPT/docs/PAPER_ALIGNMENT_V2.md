@@ -1,6 +1,6 @@
 # CM-DPO / CC-OPD / CIPT：当前复现边界与修复验收
 
-日期：2026-12-22。基于 `986501c` 继续修复。采用 Qwen + LoRA，不要求 Meta 权重或论文绝对数值一致。
+日期：2026-12-22。基于 `f81fa6c` 并在本次审计中加入 `compiled_sft_v3` / `shuffled_epochs_v3`。采用 Qwen + LoRA，不要求 Meta 权重或论文绝对数值一致。
 
 ## 已修复的实际问题
 
@@ -13,6 +13,8 @@
 | 只认证 explicit，necessity 被 strict 条件误删 | explicit/implicit 都检查干预、共享条件不变、Eq.3 最优性，并按 reversal 类型检查可行性 | CIPT §2.2/Eq.3–4；不是要求所有非干预预测等于 gold |
 | necessity 省钱额公式错误 | 使用 `cost(b)-cost(a)`；C0 no-op、C1 单替换修复；隐式收紧预算引用世界中的具名 policy option | CIPT §2.2；选项仅被请求时启用，不能覆盖 mandatory policy |
 | 编译失败从指标分母消失 | `both`/`both_all` 均用全部 held-out pair；另报 `conditional_both`、coverage 和失败数，explicit/implicit 分列 | 端到端统计有效性；旧 `strict` 参数仅兼容，不再开启回退 |
+| predicted planner SFT 偷用 gold 约束 | 先用训练后的 compiler 预测全部 pair；通过四路预测与 reversal 认证的同一训练集合用于 predicted SFT 和 CIPT。SFT source、compiler fingerprint、retained IDs 独立绑定；旧 gold SFT 无法续接 | CIPT §2.3：planner context 应包含编译后的约束 |
+| CC-OPD / GRPO 每步重洗后取前缀 | 按绝对 step 可重建的 shuffled epoch stream 遍历；先按 `max_prompt_len` 固定过滤 eligible prompts，并记录总数、合格数和过滤数；GRPO 过滤非空且可验证的 response | 可复现与完整覆盖的 sampling protocol choice，不代表原论文错误 |
 | 基线训完没有评测 | 编排补普通 DPO、独立 teacher 下的 vanilla OPD、teacher；eval 阶段包含 CC-OPD | 复现对照完整性；self 模式仍跳过零梯度 vanilla OPD |
 | smoke/设备/正式训练混用旧 checkpoint | 编排按协议、设备、模式、seed 隔离；三线训练入口绑定数据/配置/seed/训练选项和初始化 adapter，compiler 缓存绑定数据及 adapter 内容 | 工程防错；未实现整组 checkpoint 原子发布 |
 
@@ -32,7 +34,7 @@ G0 仍是固定的程序化 proposal，不是冻结语言模型 proposal；世�
 
 CM-DPO App.12.2 的 verifier 没有检查日期上限、完整任务或所有时间字段。因此默认恢复 `validation="paper"`；旧增强检查仅在显式选择 `validation="robustness"` 时执行，酒店时间仍可省略。这些增强不能混进论文主指标。训练的 severity 默认采用 Table 11 主配置 normalized；`--severity-mode raw` 保留为原始尺度消融。数据同时保存 raw 和 normalized 字段，禁止缺字段时悄悄替代。
 
-CC-OPD 保留原奖励/PPO 公式。vanilla OPD 跳过不需要的 LOO 前向；评测在最后一个 `</think>` 后取回答，与官方 strip-thinking 一致。已有 rollout prompt 长度过滤保留。teacher 与 student 可用同 Qwen 基座上的不同 LoRA；self-CC-OPD 只作为 self 对照。没有要求本次开训独立 teacher 或增加 GPU 预算。
+CC-OPD 保留原奖励/PPO 公式。vanilla OPD 跳过不需要的 LOO 前向；评测在最后一个 `</think>` 后取回答，与官方 strip-thinking 一致。teacher 与 student 可用同 Qwen 基座上的不同 LoRA；self-CC-OPD 只作为 self 对照。原论文 §4.2/App.A.3 的 vanilla OPD 训练 6,000 verl-steps、报告 3,000；本项目默认 1,500 与 CC-OPD 等预算，是明确的适配选择，不是原论文训练时长复现。若以后复现该时长，需报告 3,000 checkpoint 并训练至 6,000 做饱和检查。
 
 ## 运行与旧结果处理
 
@@ -45,9 +47,9 @@ python scripts/run_stage.py --stage ccopd --device a800 --seed 0 --with-teacher
 python scripts/run_stage.py --stage cipt --device a800 --seed 0
 ```
 
-以上是待执行命令，本次没有启动远程实验。新编排写入 `runs/<line>/paper_alignment_v2/<device>/<mode>/seed<N>`；数据固定 seed 0、按协议/设备/模式隔离。CIPT 主臂默认 predicted，gold 只作 oracle 分析。`--stage cipt` 含 no-pair/no-flip；`--stage eval` 指正式 experiment 目录，评已有独立 teacher 时同样传 `--with-teacher`。
+以上是待执行命令，本次没有启动远程实验。CM-DPO 写入 `runs/cmdpo/paper_alignment_v2/<device>/<mode>/seed<N>`；CC-OPD 使用 `runs/ccopd/shuffled_epochs_v3/<device>/<mode>/seed<N>`，CIPT 使用 `runs/cipt/compiled_sft_v3/<device>/<mode>/seed<N>`。数据固定 seed 0、按数据协议/设备/模式隔离。CIPT 主臂默认 predicted，gold 只作 oracle 分析，顺序为 prepare → compiler → predicted SFT → CIPT。单独调用 `--stage sft` 或 `--stage cipt` 前必须已有匹配数据和 compiler adapter；缓存指纹不符时会重新预测，不能用 gold 补位。`--stage cipt` 含 no-pair/no-flip；`--stage eval` 指正式 experiment 目录，评已有独立 teacher 时同样传 `--with-teacher`。
 
-旧数据/adapter/数字保留为历史，不可直接接续新版编辑目标或与新 verifier/metadata 口径混报。CIPT 必须重新 prepare、训练 compiler、planner SFT 和 CIPT。若 compiler 没有留下任何训练对，程序停止并提示检查 retention，不能改用 gold 假装端到端已跑通。
+旧 adapter/数字保留为历史，不可直接接续 compiled-SFT 或与新 sampling 口径混报。已有 `bounded_edits_v2` 数据可以按文件指纹复用；需从新协议根目录重新训练 compiler、planner SFT 和 CIPT。若 compiler 没有留下任何训练对，程序停止并提示检查 retention，不能改用 gold 假装端到端已跑通。
 
 ## 仍需实验或另行实现的范围
 
@@ -58,7 +60,9 @@ python scripts/run_stage.py --stage cipt --device a800 --seed 0
 
 ## 本地验收
 
-62 项回归全部通过。独立测试环境使用已有 PyTorch 2.12.0+cu126、Transformers 4.57.6、PEFT 0.19.1，加装锁文件要求的 spaCy 3.8.21/emoji 2.16.0/syllapy 0.8.0；不修改原 Python 环境。回归覆盖公式手算、解析失败、两种反转、gold 隔离、全量分母、编辑执行/拒绝、checkpoint 往返及编排。
+66 项回归测试全部通过。独立测试环境使用已有 PyTorch 2.12.0+cu126、Transformers 4.57.6、PEFT 0.19.1，加装锁文件要求的 spaCy 3.8.21/emoji 2.16.0/syllapy 0.8.0；不修改原 Python 环境。覆盖公式手算、解析失败、两种反转、gold 隔离、全量分母、编辑执行/拒绝、checkpoint 往返、pipeline 顺序/缓存/身份及 epoch 覆盖。
+
+本机 Qwen3-0.6B + LoRA 另完成 predicted planner SFT 20 步、CIPT 20 步；使用受控的已认证 compiler predictions，loss/梯度有限，仅作为真实训练路径烟测，不是 compiler 质量或科学结果。
 
 本地预训练 Qwen3-0.6B + LoRA 已执行 compiler/SFT/CIPT 各一步及真实生成评测；planner 数值检查使用受控的已认证预测，不能当作训练后 compiler 质量或正式复现结果。一步模型生成未通过校验时如实拒绝，不记成功。另完成 batch=2、strict/necessity 两池、不同 compiler views 的一次真实梯度更新；CM-DPO 的 Qwen3-0.6B + LoRA SFT/normalized-DPO 也各完成一步。训练 loss/梯度均有限；这些只是功能验收。CLI 数据准备亦通过：CIPT 100 条含 23 条 necessity，CM-DPO 20 个实例产出 16 SFT/15 pairs/4 held-out。
 

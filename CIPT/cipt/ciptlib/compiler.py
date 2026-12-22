@@ -90,7 +90,7 @@ def run_compiler(cfg, *, records, run_dir: str, steps: int | None = None, log: R
 
 @torch.no_grad()
 def predict(cfg, model, tok, records: list[dict]) -> dict:
-    """返回 {pair_id: {"c_0": [...], "c_1": [...]}}；解析失败记为 []。"""
+    """返回 {pair_id: {c_0_explicit, c_1_explicit, c_0_implicit, c_1_implicit}}；失败为 []。"""
     from cmdpo.evaluate import generate as _gen  # 复用 greedy 批量解码
     device = cfg.resolve_device()
     model.eval()

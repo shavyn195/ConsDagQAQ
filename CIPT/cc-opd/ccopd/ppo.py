@@ -20,7 +20,7 @@ import torch
 from common.logging_utils import RunLogger
 from common.runtime import autocast
 from common.modeling import enable_gradient_checkpointing, load_causal_lm, load_peft, no_cache, trainable_parameters
-from common.training import finish_step, load_checkpoint, make_optimizer, save_checkpoint, warmup_constant
+from common.training import epoch_window, finish_step, load_checkpoint, make_optimizer, save_checkpoint, warmup_constant
 from .hir import build_cf_instruction, train_rows
 from .reward import PAPER, cc_opd_reward, ppo_policy_loss
 
@@ -28,6 +28,16 @@ from .reward import PAPER, cc_opd_reward, ppo_policy_loss
 def encode_prompt(tok, text: str) -> list[int]:
     from cmdpo.data import CHAT_KWARGS  # 与训练/评测统一的 chat template 参数
     return tok.apply_chat_template([{"role": "user", "content": text}], tokenize=True, add_generation_prompt=True, **CHAT_KWARGS)
+
+
+def eligible_rows(cfg, tok, rows: list[dict]) -> tuple[list[dict], dict]:
+    """Filter once before epoch traversal; coverage refers to eligible prompts."""
+    limit = int(cfg.get("train.cc_opd.max_prompt_len", default=10**9))
+    kept = [r for r in rows if len(encode_prompt(tok, r["prompt"])) <= limit]
+    stats = {"prompts_total": len(rows), "prompts_eligible": len(kept), "prompts_too_long": len(rows) - len(kept)}
+    if not kept:
+        raise ValueError(f"No eligible training prompts under max_prompt_len={limit}")
+    return kept, stats
 
 
 
@@ -179,7 +189,7 @@ def run_cc_opd(cfg, *, data_path: str, teacher_adapter: str | None, run_dir: str
     student.to(device).train()
     enable_gradient_checkpointing(student)
     teacher.to(device).eval()
-    rows = train_rows(data_path)  # prepare 物化的 train.jsonl：held-out 32 条 ifeval_like 已按 id 排除
+    rows, coverage = eligible_rows(cfg, tok, train_rows(data_path))  # held-out IDs already excluded
     total = steps or int(cfg.get("demo.steps", default=0)) or PAPER["verl_steps"]
     lr = (lr or PAPER["lr"]) * cfg.lr_scale("cc_opd")
     opt = make_optimizer(trainable_parameters(student), lr, weight_decay=PAPER["weight_decay"])
@@ -189,14 +199,13 @@ def run_cc_opd(cfg, *, data_path: str, teacher_adapter: str | None, run_dir: str
     rb = int(rollout_batch or tcfg["rollout_batch"])
     log = log or RunLogger(label, cfg.path("log_dir"), {"steps": total, "lr": lr, "shaping": shaping, "lam": lam, "c": c,
                                                         "rho": rho, "device": cfg.name, "seed": seed,
+                                                        "sampling": "shuffled_epochs_v3", **coverage,
                                                         "rollout_batch": rb,
                                                         "rollouts_per_prompt": int(tcfg["rollouts_per_prompt"])})
     micro, pad = int(tcfg["micro_batch"]), tok.pad_token_id
-    order = list(range(len(rows)))
     step, t0 = start, time.time()
     while step < total:
-        random.Random(step + seed * 1_000_003).shuffle(order)
-        batch_rows = [rows[i] for i in order[:rb]]
+        batch_rows = [rows[i] for i in epoch_window(len(rows), step, rb, seed)]
         samples = [s for s in rollout(cfg, student, tok, batch_rows, int(tcfg["rollouts_per_prompt"])) if s["response_ids"]]
         old = _student_logps(cfg, student, samples, micro, pad, grad=False)
         sig = teacher_signal(cfg, teacher, tok, samples, rho=rho, shaping=shaping)
