@@ -8,6 +8,15 @@
 
 ---
 
+# CIPT 当前状态（2026-12-22 20:55，GPT6 对齐轮完成：旧实验归档，新协议复现实验已重启）
+
+- **旧实验归档（2026-12-22 20:51）**：停止旧版进程（run_stage 7388 / SFT 7539 / ccopd driver 7728 / eval_plain driver 11560）；旧数据只移动不删除，归档到 `legacy_20261222/`（`runs/`、`logs/`、`data_processed/`、`README.txt`，旧 code_hash=32204cfb9634）。
+- **环境/模型检查**：基础模型 `/root/autodl-tmp/models/Qwen3-4B-Instruct-2507` 完整（3 shards 共 ~8GB，tokenizer vocab 151669，模型目录无 adapter）；GPU 已释放；preflight ok；本地与服务器 69 项测试全部通过（需 `NLTK_DATA`）。
+- **GPT6 修复轮**：提交 `f81fa6c` / `f392528` / `68c3fff` / `cddc69a`；服务器 code_hash=`b6b85b5f2ecd` 与 `.cipt_code_hash` 一致。新增 `docs/PAPER_ALIGNMENT_V2.md`；CIPT 增加 bounded edit 执行/生成闭环、canonical-only planner 输入、predicted 默认不回退 gold；CM-DPO 默认验证模式 `paper`、severity 默认 `normalized`（`--severity-mode raw` 保留）；CC-OPD 最大 prompt 长度过滤与固定采样。
+- **新协议复现实验已启动（20:53）**：
+  - CM-DPO 全流程：`run_all.sh --stage cmdpo --device a800 --seed 0`（`run_all.sh` 预检通过，run_stage PID 14580）；数据 `data/processed/cmdpo/paper_alignment_v2/a800/experiment`（15000 instances → sft 12000 / pairs 11903 / eval 3000，接受率 70.53%）；run-root `runs/cmdpo/paper_alignment_v2/a800/experiment/seed0`；SFT 已进入 step 3（loss≈0.68，~34s/step，GPU 43GB/100%）。
+  - CC-OPD 缩减探针排队 driver PID 14581：等 CM-DPO 全部 marker（含 eval_plain）完成后，prepare 新路径 `data/processed/ccopd/paper_alignment_v2/a800/experiment`，`--stage distill --steps 150 --rollout-batch 32 --skip-teacher --seed 0 --run-root runs/ccopd/shuffled_epochs_v3/a800/experiment/seed0`，随后 eval（base+cc_opd）。
+
 # CIPT 当前状态（2026-12-22 深夜，第四轮 GPT6 审计：逐条斟酌后修真实缺陷）
 
 - **GPT6 14 条建议逐条处置（代码+文档，本地 52 项单测全过）**：
