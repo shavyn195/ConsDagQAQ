@@ -5,7 +5,7 @@
 - **修复（方案 A，prepare 物化切分）**：`hir.py` 成为单一事实来源（`HELDOUT`/`split_rows`/`write_split`/`train_rows`/`eval_rows`）；prepare 阶段物化 `train.jsonl`（16,936）/ `eval.jsonl`（32）/ `eval_ids.json`（32 个 id 固化，不受文件行序影响）；ppo/grpo/evaluate 一律读固化切分，物化文件缺失时回退按 id 过滤。新增回归测试 `test_heldout_isolation`（32 条全 ifeval_like、train∩eval=∅ 覆盖 ppo 与 grpo 路径、16968−32 防回归、eval_ids 与 eval.jsonl 一致），全套 42 项单测通过。
 - **修复前所有 CC-OPD 评测数字作废**（deviation B11），含 2026-12-22 上午的 eval_base（strict instr 18/186≈9.7%）与 eval_cc_opd（20/186≈10.8%）；修复后 demo 重测按用户指示暂缓（不跑 4060），下次 A800 前用 `run_stage --stage ccopd` 重测。
 - 过程风险（已登记，未改代码）：`run_stage --force` 只绕过 `.done` 标记，`load_checkpoint` 仍会从 `runs/` 旧 checkpoint 静默续训——旧 checkpoint 已达步数上限时训练被整体跳过、评测的仍是旧模型。本轮首次重跑中招（distill 11 秒即"完成"），已删除旧 run 目录解决；A800 阶段重跑任何 stage 前须先检查/清理 `runs/<line>/` 残留 checkpoint。
-- 服务器模型：`Qwen/Qwen3-4B-Instruct-2507` 已开始在数据盘下载（hf-mirror，无卡模式后台任务）；`Meta-Llama-3-8B-Instruct` 为 gated repo，需 HF token + Meta 授权后才能下载，待用户提供。
+- 服务器模型：`Qwen/Qwen3-4B-Instruct-2507` 已开始在数据盘下载（hf-mirror，无卡模式后台任务）；CM-DPO backbone 经用户决策由论文的 Llama-3-8B-Instruct 改为同一 Qwen3-4B（三条线统一，免 gated 下载，登记 deviation A20），无需再下载 Llama。
 
 # CIPT 当前状态（2026-12-22，第二轮审计修复：PPO 归一化 / Eq.3 候选排序 / GRPO Table 5 对齐）
 

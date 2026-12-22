@@ -17,7 +17,7 @@ CIPT/
 ├── common/                 设备无关的通用件：device_config / modeling / training / logging / preflight / runtime
 ├── hardware/
 │   ├── rtx4060/device.yaml 本机 8GB demo 配置
-│   ├── a800/device.yaml    正式实验配置（A800-80GB，Llama-3-8B / Qwen3-4B）
+│   ├── a800/device.yaml    正式实验配置（A800-80GB，三条线统一 Qwen3-4B）
 │   └── README.md           换卡方法
 ├── env/                    requirements.lock.txt、服务器安装/导出脚本、server.json（git-ignored）
 ├── cmd-dpo/                CM-DPO 复现：cmdpo/{schema,verifier,dccg,synthesis,objective,data,train,evaluate}

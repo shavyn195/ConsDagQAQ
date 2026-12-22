@@ -52,7 +52,7 @@
 
 | # | 路径 | 大小 | 理由 | 建议 |
 |---|---|---|---|---|
-| 1 | `/root/autodl-tmp/CIPT_A800/Models/Qwen2.5-7B-Instruct` | 15 GB | 新方案 CM-DPO 用 Llama-3-8B、CC-OPD 用 Qwen3-4B，不再需要 Qwen2.5-7B；可重新下载 | 删除（释放 15 GB） |
+| 1 | `/root/autodl-tmp/CIPT_A800/Models/Qwen2.5-7B-Instruct` | 15 GB | 新方案三条线统一 Qwen3-4B（deviation A20），不再需要 Qwen2.5-7B；可重新下载 | 删除（释放 15 GB） |
 | 2 | `/root/autodl-tmp/CIPT_A800/runs/` | 331 MB | 失败结果的 LoRA adapter，无复用价值 | 先打包下载到本地 `archive/` 再删除 |
 | 3 | `/root/autodl-tmp/CIPT/`（旧目录） | 877 MB | 已被新目录结构取代，本地有全部副本 | 删除后由 `scripts/sync_to_server` 重新同步新结构 |
 | 4 | `/root/autodl-tmp/CIPT_A800/`（旧工作区） | ~19 MB（不含 Models/runs） | 脚本与日志本地有副本 | 删除 |
@@ -64,14 +64,13 @@
 
 | 项 | 预估 | 说明 |
 |---|---|---|
-| Llama-3-8B-Instruct（BF16） | 16 GB | CM-DPO backbone；可改用 4-bit 量化降至 ~5 GB（需登记偏差） |
-| Qwen3-4B-Instruct-2507（BF16） | 8 GB | CC-OPD student 与 self-distillation teacher 共用一份权重 |
+| Qwen3-4B-Instruct-2507（BF16） | 8 GB | 三条线共用一份：CM-DPO backbone（deviation A20）、CC-OPD student 与 self-distillation teacher、CIPT planner 与 compiler |
 | GRPO-IR teacher LoRA adapter | 0.1 GB | 仅存 adapter |
 | 数据集 | 1 GB | HIR-16K 0.24 GB、TravelPlanner 0.5 GB、IFEval/MulDimIF <0.2 GB、合成数据 <0.1 GB |
 | checkpoint（只存 LoRA adapter + optimizer state） | 6 GB | 约 3 条线 × 若干 run，每个 0.1–0.4 GB |
 | 日志 / TensorBoard | 2 GB | `logs/` |
 | HF_HOME、pip cache | 2 GB | 落数据盘 |
-| 合计 | ≈35 GB | 占 76 GB 上限的 46%，余量充足；初期 50 GB 数据盘即可容纳，无需立即扩容 |
+| 合计 | ≈19 GB | 占 76 GB 上限的 25%，余量充足；初期 50 GB 数据盘即可容纳，无需扩容 |
 
 若后续需要新增 backbone 或保存更多 checkpoint，再按需扩容（最多 +26 GB）。
 

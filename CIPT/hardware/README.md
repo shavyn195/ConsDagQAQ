@@ -53,6 +53,6 @@ bash run_all.sh --stage demo --device rtx4060     # --device 映射到 hardware/
 ## 精度与显存建议
 
 - 8GB（rtx4060）：Qwen3-0.6B 级别模型、batch 1、梯度检查点开启、`max_len ≤ 2048`。
-- 80GB（a800）：Llama-3-8B（BF16 ≈16GB）policy + frozen reference 共 32GB，剩余显存足够 2048 长度的 DPO 批次；
-  CC-OPD 的 Qwen3-4B student + teacher 共 16GB，rollout 用 vLLM 时 `gpu_memory_utilization ≤ 0.35`。
+- 80GB（a800）：三条线统一 Qwen3-4B（BF16 ≈8GB）；CM-DPO 的 policy + frozen reference 共 16GB，剩余显存足够 2048 长度的 DPO 批次；
+  CC-OPD 的 student + teacher 共 16GB，rollout 用 vLLM 时 `gpu_memory_utilization ≤ 0.35`。
 - 显存不足时依次尝试：减小 `per_device_batch` 并等比例增大 `grad_accum`（有效 batch 不变）→ 开启梯度检查点 → 缩短 `max_len`。

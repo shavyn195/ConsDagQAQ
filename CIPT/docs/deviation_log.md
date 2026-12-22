@@ -27,6 +27,7 @@
 | A18 | 评测生成长度 | 未说明 | Stage 1 SFT 模型先输出 `<think>` 轨迹再输出 `<plan>`，解码预算需覆盖轨迹 + 计划：4060 demo 1024 token、A800 2048 token（128/512 时全部被截断，PR=0） | 论文未说明 | DPO 阶段目标是去轨迹的 `<plan>`，训练后轨迹应缩短；截断样本计入 PR 分母 |
 
 | A19 | demo 的 thinking 与轨迹 | Stage 1 带 trace（App.13） | 4060 demo：Qwen3-0.6B 关闭 thinking（`chat_template_kwargs`）且 SFT 不带 trace，使 0.6B 在 30 步内学会直接输出 `<plan>`；A800 配置保持论文设置 | 偏差（仅 demo） | 训练与评测共用同一 chat template 参数 |
+| A20 | CM-DPO backbone | Llama-3-8B-Instruct（§6.1） | Qwen3-4B-Instruct-2507（与 CC-OPD student、CIPT planner/compiler 统一） | 偏差（2026-12-22 用户决策） | 论文 repo 为 gated 无法直接下载；CIPT 与两个基线需同 backbone 公平比较，统一后三线共用一份 8GB 权重（省 16GB 磁盘）。复现目的是验证 baseline 实现正确与 head-to-head 相对结论，backbone 不影响该论证；绝对数值不与论文直接对标（REPRO_NUMBERS 只做方向性比较） |
 
 ## B. CC-OPD（cc-opd）
 

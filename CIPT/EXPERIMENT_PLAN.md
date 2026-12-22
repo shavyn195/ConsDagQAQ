@@ -98,7 +98,7 @@ bash run_all.sh --stage {demo|smoke|cmdpo|ccopd|cipt|eval|all} --device {rtx4060
 | 项 | 估算 GPU 小时 | 说明 |
 |---|---|---|
 | 冒烟 smoke | 0.5 | 三线各 8 步 |
-| CM-DPO 探针 + 数值对齐（1 seed） | 4 | SFT ≈1.4h + DPO ≈1.6h + 评测 0.5h（Llama-3-8B LoRA，seq 2048，batch 32） |
+| CM-DPO 探针 + 数值对齐（1 seed） | 4 | SFT ≈1.4h + DPO ≈1.6h + 评测 0.5h（Qwen3-4B LoRA，seq 2048，batch 32；backbone 偏离论文见 deviation A20） |
 | CM-DPO 正式（3 seeds，含 vanilla DPO 对照） | 18 | 每次 ≈4h，另加 DPO 对照 |
 | CC-OPD 缩减探针（1 seed）：256 轨迹/step × 150 步 | 11 | 每步 rollout + teacher 打分 ≈4.5 分钟（待实测） |
 | CC-OPD 对照 vanilla OPD（1 seed） | 11 | 同规模 |
