@@ -35,7 +35,7 @@ bash run_all.sh --stage demo --device rtx4060     # --device 映射到 hardware/
 | `train.<线>.max_len` | 最大序列长度 | 超过则样本被丢弃并计数 |
 | `train.<线>.lora` | LoRA rank / alpha / dropout / target_modules / `lr_scale` | `lr_scale` 是 LoRA 相对论文全参学习率的倍率（偏差需登记） |
 | `train.cc_opd.*` | rollout 数、每条指令采样数、mini/micro batch、prompt/response 长度 | A800：128 × 8 = 1024 轨迹/step（论文 Table 4） |
-| `inference.engine` / `inference.vllm` | `hf` 或 `vllm`，vLLM 显存占比与最大长度 | vLLM 不可用时自动退回 HF generate |
+| `inference.engine` / `inference.vllm` | `hf` 或 `vllm`，vLLM 显存占比与最大长度 | 当前仅 CM-DPO 评测读该键（隔离 venv 子进程）；CC-OPD/CIPT 仍 HF generate，不可用时退回 HF（deviation B8） |
 | `inference.decode.*` | greedy 解码的最大新 token 数、评测批大小 | |
 | `demo.*` | demo 专用：步数、样本数、小世界规模 | 正式配置不含这些键 |
 
@@ -54,5 +54,5 @@ bash run_all.sh --stage demo --device rtx4060     # --device 映射到 hardware/
 
 - 8GB（rtx4060）：Qwen3-0.6B 级别模型、batch 1、梯度检查点开启、`max_len ≤ 2048`。
 - 80GB（a800）：三条线统一 Qwen3-4B（BF16 ≈8GB）；CM-DPO 的 policy + frozen reference 共 16GB，剩余显存足够 2048 长度的 DPO 批次；
-  CC-OPD 的 student + teacher 共 16GB，rollout 用 vLLM 时 `gpu_memory_utilization ≤ 0.35`。
+  CC-OPD 的 student + teacher 共 16GB；当前 rollout 为 HF generate（未接 vLLM，见 deviation B8），若后续接 vLLM 建议 `gpu_memory_utilization ≤ 0.35`。
 - 显存不足时依次尝试：减小 `per_device_batch` 并等比例增大 `grad_accum`（有效 batch 不变）→ 开启梯度检查点 → 缩短 `max_len`。

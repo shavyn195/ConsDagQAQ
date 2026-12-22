@@ -42,5 +42,5 @@
 | Table 1 之外无 LoRA 配置 | `hardware/<设备>/device.yaml` `train.*.lora`（r/alpha/dropout/target_modules） | 论文未说明，LoRA 为用户要求的偏差（A1） |
 | §5.4：每个阶段默认接入 TensorBoard | `common/logging_utils.py` `RunLogger`（`logs/<stage>/<timestamp>/`，SummaryWriter） | 一致 |
 | App.13.1 chat template 参数未说明 | `cmd-dpo/cmdpo/data.py:22` `CHAT_KWARGS` / `set_chat_kwargs`（训练与评测共用）；`hardware/<设备>/device.yaml` `inference.chat_template_kwargs` | 论文未说明：Qwen3 demo 关闭 thinking（deviation A19） |
-| §6.2 评测生成长度未说明 | `hardware/<设备>/device.yaml` `inference.decode.max_new_tokens`（4060: 1536，A800: 3072）；`cmd-dpo/cmdpo/evaluate.py:38` `generate` | 论文未说明：需覆盖 reasoning 轨迹 + `<plan>`（deviation A18） |
+| §6.2 评测生成长度未说明 | `hardware/<设备>/device.yaml` `inference.decode.max_new_tokens`（4060: 1536，A800: 4096）；`cmd-dpo/cmdpo/evaluate.py:38` `generate` | 论文未说明（CC-OPD App.A.6 评测 4096）：需覆盖 reasoning 轨迹 + `<plan>`（deviation A18） |
 | §5.4 Stage 1 轨迹开关 | `hardware/<设备>/device.yaml` `train.cmd_dpo_sft.trace`（A800 true = 论文；4060 demo false） | demo 偏差（A19） |
