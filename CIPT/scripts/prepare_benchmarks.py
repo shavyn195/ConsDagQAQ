@@ -18,9 +18,13 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+BENCHMARKS = ROOT / "data/raw/benchmarks"
 
 RTT_COMMIT = "b1ab2fba9bece98674e5fa6e6c808d9d63235778"
 NP_COMMIT = "ca76db336072ff8931db43bc1ca8d381038cf073"
+COMPLEX_COMMIT = "749f4575d5dc981182ecaebb8c292b2a61213cf3"
+FOLLOW_COMMIT = "6278f4c1377b4eafab737267b8b21acd52ea0e52"
+CFBENCH_COMMIT = "0bcbf9b0bcf21113a9813f86ed51a2135b328e41"
 
 
 def fetch_assets():
@@ -33,6 +37,14 @@ def fetch_assets():
     assets.update({f"data/raw/benchmarks/natural-plan/{name}":
                    f"https://raw.githubusercontent.com/google-deepmind/natural-plan/{NP_COMMIT}/{name}"
                    for name in ("data/meeting_planning.json", "evaluate_meeting_planning.py", "LICENSE")})
+    assets["data/raw/benchmarks/ComplexBench/data_final.json"] = (
+        f"https://raw.githubusercontent.com/thu-coai/ComplexBench/{COMPLEX_COMMIT}/data/data_final.json")
+    for name in ("content", "example", "format", "mixed", "situation", "style"):
+        assets[f"data/raw/benchmarks/FollowBench/{name}_constraints.json"] = (
+            f"https://raw.githubusercontent.com/YJiangcm/FollowBench/{FOLLOW_COMMIT}/data/{name}_constraints.json")
+    assets["data/raw/benchmarks/CFBench/cfbench_data.json"] = (
+        f"https://raw.githubusercontent.com/PKU-Baichuan-MLSystemLab/CFBench/" +
+        f"{CFBENCH_COMMIT}/data/cfbench_data.json")
     for local, url in assets.items():
         path = ROOT / local
         if path.exists():
@@ -46,10 +58,17 @@ def fetch_assets():
 
 
 def prepare(out: Path, seed: int = 0):
+    if (ROOT / "third_party/IFEval/instruction_following_eval/data/input_data.jsonl").is_file():
+        ifeval_source = ROOT / "third_party/IFEval/instruction_following_eval/data/input_data.jsonl"
+    else:
+        ifeval_source = BENCHMARKS / "rtt/Benchmark/instruction_following_eval/data/input_data.jsonl"
+    muldim_source = ROOT / "third_party/cc_opd/benchmarks/MulDimIF/Data/test.json"
+    if not muldim_source.is_file():
+        muldim_source = BENCHMARKS / "rtt/Benchmark/MulDimIF/Data/test.json"
     sources = {
-        "ifeval": ROOT / "third_party/IFEval/instruction_following_eval/data/input_data.jsonl",
+        "ifeval": ifeval_source,
         "ifbench": ROOT / "data/raw/benchmarks/rtt/Benchmark/IFBench/data/IFBench_test.jsonl",
-        "muldimif": ROOT / "third_party/cc_opd/benchmarks/MulDimIF/Data/test.json",
+        "muldimif": muldim_source,
         "naturalplan": ROOT / "data/raw/benchmarks/natural-plan/data/meeting_planning.json",
     }
     out.mkdir(parents=True, exist_ok=True)
@@ -101,6 +120,53 @@ def prepare(out: Path, seed: int = 0):
             "ids": [r["id"] for r in rows],
             "upstream_revision": {"ifbench": RTT_COMMIT, "naturalplan": NP_COMMIT}.get(name, "vendored; see source_sha256"),
             "selection": "20 per num_people stratum; local reproducible 200, not authors' IDs" if name == "naturalplan" else "all released test items",
+        }
+    extended = {
+        "complexbench": [ROOT / "data/raw/benchmarks/ComplexBench/data_final.json"],
+        "followbench": sorted((ROOT / "data/raw/benchmarks/FollowBench").glob("*_constraints.json")),
+        "cfbench": [ROOT / "data/raw/benchmarks/CFBench/cfbench_data.json"],
+    }
+    for name, paths in extended.items():
+        if not paths or any(not path.is_file() for path in paths):
+            continue
+        rows = []
+        for path in paths:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if name == "followbench":
+                by_example = defaultdict(list)
+                for entry in data:
+                    by_example[str(entry["example_id"])].append(entry)
+                for group in by_example.values():
+                    group.sort(key=lambda entry: int(entry["level"]))
+            for index, item in enumerate(data):
+                if name == "complexbench":
+                    ident, prompt = str(item["main_id"]), item["instruction_en"]
+                elif name == "followbench":
+                    # The released evaluator only sends levels > 0 to the model;
+                    # level 0 is the unmodified baseline instruction.
+                    if int(item["level"]) == 0:
+                        continue
+                    category = path.stem.removesuffix("_constraints")
+                    ident = f"{category}:{item['example_id']}:{item['level']}"
+                    prompt = item["instruction"]
+                    item = dict(item)
+                    item["evolve_instructions"] = [entry["instruction"] for entry in
+                        by_example[str(item["example_id"])] if int(entry["level"]) <= int(item["level"])]
+                else:
+                    ident, prompt = str(item["idx"]), item["prompt"]
+                rows.append({"id": ident, "benchmark": name, "prompt": prompt, "source": item})
+        if len({row["id"] for row in rows}) != len(rows):
+            raise ValueError(f"Duplicate IDs in {name}")
+        dest = out / f"{name}.jsonl"
+        dest.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
+                        encoding="utf-8", newline="\n")
+        manifest["benchmarks"][name] = {
+            "n": len(rows), "sources": [str(path.relative_to(ROOT)) for path in paths],
+            "source_sha256": {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in paths},
+            "selection_sha256": hashlib.sha256(dest.read_bytes()).hexdigest(),
+            "upstream_revision": {"complexbench": COMPLEX_COMMIT, "followbench": FOLLOW_COMMIT,
+                                  "cfbench": CFBENCH_COMMIT}[name],
+            "selection": "all released English records",
         }
     (out / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return manifest

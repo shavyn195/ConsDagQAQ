@@ -1,6 +1,12 @@
-# 当前生效修订：v4（2026-12-23，优先于下方历史状态）
+# 当前生效修订：v5 audit（2026-12-23，优先于下方历史状态）
 
-详见 [v4 实现、数据审计与未完成项](PAPER_ALIGNMENT_V4.md)。
+详见 [v5 论文—代码逐项审计](PAPER_CODE_AUDIT_V5.md) 与 `evidence/dual_domain_v4_distribution_reaudit.json`。
+
+- **CM-DPO 分布审计补全**：v4 的 15k/8.4k/6.6k 计数通过，但目前 raw generation 是 11,919 travel / 9,713 retail，接受率 70.48% / 67.95%，与 Table 2 的 14,200 / 11,800、59.2% / 55.9% 不同。对 Qwen3-0.6B tokenizer 重算的 token alignment distance 和 ΔV 分布留在 distribution reaudit；说明数据分布仍未复刻，不能封版。
+- **CC-OPD Tongyi judge 路径**：新增 `qwen-max` 可选 judge，用 `DASHSCOPE_API_KEY`，不写入日志/identity；`llm_checker` 在无环境变量时仍按 unsupported 处理，有 key 时使用缓存和逐条二值约束。API 运行结果及一致性尚未执行，不能把 6,362 行写成已经进入 teacher 训练。
+- **benchmark 核实修正**：NaturalPlan 是 CM-DPO benchmark，不是 CC-OPD 七套之一；本地 PlanBench Blocksworld basic source 是 500 instances（上游 config 1–500），作者报告的 150 个 IDs 未公开。TravelPlanner/ComplexBench/FollowBench/CFBench 已定位资产，完整 adapters/scorer 和 InfoBench 仍需完成。
+- **benchmark adapter 复核**：IFEval/MulDimIF 本地 scorer 现在按已存在的 tracked `third_party` 源码优先、vendored raw fallback 装载。ComplexBench/CFBench 下载地址修正到真实上游仓库并核对 pinned commit。七套本地评测集重新物化为 541/294/1,200/200/1,150/820/1,000 条，数据与 mock scorer contract audit 全通过；这不是模型评分。ComplexBench/FollowBench/CFBench 有 qwen-max 替代 judge 入口，FollowBench 输出明确不是官方 HSR/SSR；本机 `DASHSCOPE_API_KEY` 未配置，真实 API 评分和 6,362 条 teacher 扩展尚未运行。
+- **当前仍不可封版**：CM-DPO 候选/接受率与 edit distance/ΔV 分布偏差、TravelPlanner/PlanBench 评分适配器、InfoBench、CC-OPD 真实 judge 监督/正式七项模型评测、CIPT 同任务方法对照均未清零。v4 已跑正式 adapter 的数据不得无标记覆盖；后续修改用 `dual_domain_v5` 等新数据身份并从新模型 adapter 开始。
 
 - **A21 已补**：不是单 travel，正式 verified pairs=8,400 travel+6,600 retail；SFT=15,000 winners，内部 eval=3,000。retail 已有独立 schema/verifier/生成/训练/分域评测；原始 LLM 生成分布仍未复刻。
 - **A22 已补**：prompt 提供 home/cities/travel_time/真实旅行日期。

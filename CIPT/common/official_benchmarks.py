@@ -8,7 +8,8 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-RTT = ROOT / "data/raw/benchmarks/rtt/Benchmark"
+BENCHMARKS = ROOT / "data/raw/benchmarks"
+RTT = BENCHMARKS / "rtt/Benchmark"
 
 
 @lru_cache(maxsize=None)
@@ -43,8 +44,12 @@ def instruction_score(example: dict, response: str, benchmark: str) -> dict:
     if local_nltk not in nltk.data.path:
         nltk.data.path.insert(0, local_nltk)
     if benchmark == "ifeval":
-        lib = load_module(str(ROOT / "third_party/IFEval/instruction_following_eval/evaluation_lib.py"),
-                          (str(ROOT / "third_party/IFEval"),))
+        base = ROOT / "third_party/IFEval/instruction_following_eval"
+        if not (base / "evaluation_lib.py").is_file():
+            base = RTT / "instruction_following_eval"
+        # The upstream module imports `instruction_following_eval.*`; its parent
+        # directory, rather than the package directory itself, must be importable.
+        lib = load_module(str(base / "evaluation_lib.py"), (str(base.parent),))
     elif benchmark == "ifbench":
         lib = load_module(str(RTT / "IFBench/evaluation_lib.py"), (),
                           ("instructions", "instructions_util", "instructions_registry"))
@@ -59,6 +64,8 @@ def instruction_score(example: dict, response: str, benchmark: str) -> dict:
 
 def muldimif_module():
     base = ROOT / "third_party/cc_opd/benchmarks/MulDimIF/Code"
+    if not (base / "evaluation/evaluation.py").is_file():
+        base = RTT / "MulDimIF/Code"
     return load_module(str(base / "evaluation/evaluation.py"), (str(base),), ("scripts", "utils"))
 
 
@@ -81,6 +88,132 @@ def naturalplan_score(example: dict, response: str) -> dict:
     score = lib.validator_from_text(lib.parse_text_plan(response), constraints, start, time, example["dist_matrix"])
     gold = lib.validator_from_text(example["golden_plan"], constraints, start, time, example["dist_matrix"])
     return {"pass_all": int(score == gold), "valid_meetings": score, "optimal_meetings": gold}
+
+
+def _judge_binary_criteria(prompt: str, response: str, criteria: list[str], judge=None) -> list[int]:
+    """Score a fixed ordered rubric with the configured Tongyi replacement judge."""
+    if not criteria:
+        raise ValueError("At least one scoring criterion is required")
+    cache_api_judge = judge is None
+    if judge is None:
+        from common.tongyi_judge import TongyiJudge, cached_complete
+        judge = TongyiJudge(model="qwen-max")
+    rubric = "\n".join(f"{i + 1}. {criterion}" for i, criterion in enumerate(criteria))
+    judge_prompt = (
+        "You are evaluating whether a response satisfies a fixed rubric. Judge each criterion independently. "
+        "Return only a JSON array of integers, one 0 or 1 for each criterion, in the same order. "
+        "Use 1 only when the response satisfies the criterion.\n\n"
+        f"[Task and constraints]\n{prompt}\n\n[Response]\n{response}\n\n"
+        f"[Rubric]\n{rubric}\n\n[JSON decisions]"
+    )
+    if cache_api_judge:
+        from common.tongyi_judge import parse_binary_criteria
+        raw = cached_complete(judge, judge_prompt, max_tokens=max(128, 32 * len(criteria)))
+        return parse_binary_criteria(raw, len(criteria))
+    from common.tongyi_judge import parse_binary_criteria
+    raw = judge.complete(judge_prompt, temperature=0.0, max_tokens=max(128, 32 * len(criteria)))
+    return parse_binary_criteria(raw, len(criteria))
+
+
+def complexbench_score(example: dict, response: str, judge=None) -> dict:
+    questions = example.get("scoring_questions")
+    if not isinstance(questions, list) or not questions:
+        raise ValueError("ComplexBench row has no scoring questions")
+    criteria = [str(item.get("question_en") or item["question"]) for item in questions]
+    direct = _judge_binary_criteria(example.get("instruction_en", ""), response, criteria, judge)
+    effective = list(direct)
+    for index, question in enumerate(questions):
+        if any(dep < 0 or dep >= len(direct) or not direct[dep] for dep in question.get("dep", [])):
+            effective[index] = 0
+    return {"pass_all": int(all(effective)), "n_instr": len(effective), "n_pass": sum(effective),
+            "criterion_scores": direct, "dependent_scores": effective,
+            "judge_model": getattr(judge, "model", "qwen-max"),
+            "scorer_substitution": "qwen-max for author closed judge; rule/extraction mix not reproduced"}
+
+
+def followbench_score(example: dict, response: str, judge=None) -> dict:
+    """Tongyi substitute for FollowBench's GPT-4 incremental constraint judge.
+
+    The rubric follows the released evolution path: each level asks about the
+    newly added constraint only. Aggregate values are explicitly named as
+    judge-substitution metrics; the released rule-based HSR/SSR split is not
+    claimed here.
+    """
+    evolution = example.get("evolve_instructions")
+    level = int(example.get("level", 0))
+    if not isinstance(evolution, list) or level < 1 or len(evolution) not in (level, level + 1):
+        raise ValueError("FollowBench row has an invalid evolution path")
+    if len(evolution) == level + 1:
+        previous, current = evolution[level - 1], evolution[level]
+    elif level == 1:
+        previous, current = "(no baseline instruction supplied)", evolution[0]
+    else:
+        previous, current = evolution[level - 2], evolution[level - 1]
+    criterion = f"Satisfy the constraint(s) added between these two instructions: {previous} -> {current}"
+    decision = _judge_binary_criteria(
+        f"Instruction before the new constraint:\n{previous}\n\n"
+        f"Instruction after adding the new constraint:\n{current}\n\nResponse:\n{response}",
+        response, [criterion], judge)[0]
+    return {"pass_all": decision, "n_instr": 1, "n_pass": decision,
+            "level": level, "judge_model": getattr(judge, "model", "qwen-max"),
+            "scorer_substitution": "qwen-max incremental judge; not official GPT-4 HSR/SSR"}
+
+
+def cfbench_score(example: dict, response: str, judge=None) -> dict:
+    """CFBench official per-criterion prompt/CSR/ISR/PSR, with a replaceable judge."""
+    criteria = example.get("criteria")
+    if not isinstance(criteria, list) or not criteria:
+        raise ValueError("CFBench row has no criteria")
+    cache_api_judge = judge is None
+    if judge is None:
+        from common.tongyi_judge import TongyiJudge, cached_complete
+        judge = TongyiJudge(model="qwen-max")
+    rubric = "\n\n".join(str(item[0]) for item in criteria)
+    prompt = f'''我想让你扮演一个质量评估器的角色。你需要结合 [用户指令],[参考答案],[模型答案],[考察点]对于模型答案进行评估,按照0或1打分.
+具体而言:[参考答案]和[模型答案]都是对[用户指令]的回复,[考察点]中定义了模型答案应该满足、需要被考察的点。你需要严格按照[考察点]中的每条考察点，对[于模型答案]进行打分。如果完全满足则为1，如果不满足则为0.
+需要注意: [参考答案]如果为空,则[考察点]的满足不考虑[参考答案].
+输出格式: 严格按照考察点的顺序，每行输出一条；每行输出考察点原文、一个制表符和 0 或 1，行间空一行。不要输出其他内容。
+
+[用户指令]: {example['prompt']}
+
+[参考答案]: {example.get('gold') or ''}
+
+[模型答案]: {response}
+
+[考察标准]: {rubric}
+
+[你的评估]:'''
+    if cache_api_judge:
+        raw = cached_complete(judge, prompt, max_tokens=max(256, 48 * len(criteria)))
+    else:
+        raw = judge.complete(prompt, temperature=0.0, max_tokens=max(256, 48 * len(criteria)))
+    decisions = []
+    lines = [line.strip() for line in raw.split("\n\n") if line.strip()]
+    if len(lines) != len(criteria):
+        raise ValueError(f"CFBench judge returned {len(lines)} rows for {len(criteria)} criteria")
+    for index, (line, criterion) in enumerate(zip(lines, criteria)):
+        parts = line.rsplit("\t", 1)
+        if len(parts) != 2 or parts[0].strip() != str(criterion[0]).strip() or parts[1].strip() not in ("0", "1"):
+            raise ValueError(f"Malformed CFBench judge row {index}")
+        decisions.append(int(parts[1].strip()))
+    csr = sum(decisions) / len(decisions)
+    primary = [decisions[i] for i, c in enumerate(criteria) if c[1] == "主需"]
+    secondary = [decisions[i] for i, c in enumerate(criteria) if c[1] == "次需"]
+    if not primary and not secondary:
+        raise ValueError("CFBench criteria have no primary/secondary labels")
+    if any(c[1] not in ("主需", "次需") for c in criteria):
+        raise ValueError("Unknown CFBench criterion priority")
+    if any(score == 0 for score in primary):
+        psr = 0
+    elif not primary:
+        psr = int(csr > .8)
+    elif not secondary:
+        psr = 1
+    else:
+        psr = int(.5 + .5 * round(sum(secondary) / len(secondary), 2) > .8)
+    return {"pass_all": int(all(decisions)), "n_instr": len(decisions), "n_pass": sum(decisions),
+            "CSR": round(csr, 2), "ISR": int(all(decisions)), "PSR": psr,
+            "judge_model": getattr(judge, "model", "injected")}
 
 
 def score_samples(rows: list[dict], responses: list[dict], n_samples: int = 3) -> dict:
@@ -112,11 +245,19 @@ def score_samples(rows: list[dict], responses: list[dict], n_samples: int = 3) -
                 result = table_score(row["source"], text)
             elif name == "naturalplan":
                 result = naturalplan_score(row["source"], text)
+            elif name == "complexbench":
+                result = complexbench_score(row["source"], text)
+            elif name == "followbench":
+                result = followbench_score(row["source"], text)
+            elif name == "cfbench":
+                result = cfbench_score(row["source"], text)
             else:
                 raise ValueError(f"No official scorer connected for {name}")
             scored.append({"id": row["id"], "sample": sample, "difficulty": row["source"].get("difficulty"),
                            "missing": key not in supplied, **result})
     per_sample = []
+    cfbench_per_sample = []
+    followbench_per_sample = []
     for sample in range(n_samples):
         group = [r for r in scored if r["sample"] == sample]
         if rows and rows[0]["benchmark"] == "muldimif":
@@ -126,6 +267,35 @@ def score_samples(rows: list[dict], responses: list[dict], n_samples: int = 3) -
         else:
             accuracy = sum(r["pass_all"] for r in group) / max(1, len(group))
         per_sample.append(accuracy)
-    return {"n_prompts": len(rows), "n_samples": n_samples, "n_expected_outputs": len(expected),
+        if rows[0]["benchmark"] == "cfbench":
+            present = [r for r in group if "CSR" in r]
+            cfbench_per_sample.append({metric: sum(r[metric] for r in present) / max(1, len(group))
+                                       for metric in ("CSR", "ISR", "PSR")})
+        if rows[0]["benchmark"] == "followbench":
+            by_level = {level: sum(r["pass_all"] for r in group if r.get("level") == level) /
+                        max(1, sum(r.get("level") == level for r in group)) for level in range(1, 6)}
+            followbench_per_sample.append({"level_accuracy": by_level,
+                "weighted_incremental_score": sum(level * by_level[level] for level in range(1, 6)) / 15})
+    result = {"n_prompts": len(rows), "n_samples": n_samples, "n_expected_outputs": len(expected),
             "n_missing": len(expected) - len(supplied), "sample_accuracy": per_sample,
             "accuracy": sum(per_sample) / max(1, n_samples), "rows": scored}
+    if cfbench_per_sample:
+        result["cfbench_metrics"] = {metric: sum(x[metric] for x in cfbench_per_sample) / n_samples
+                                     for metric in ("CSR", "ISR", "PSR")}
+        result["judge_substitution"] = "Alibaba Tongyi qwen-max; replaces official GPT-4o judge"
+    if followbench_per_sample:
+        result["followbench_judge_metrics"] = {
+            "level_accuracy": {str(level): sum(x["level_accuracy"][level] for x in followbench_per_sample) / n_samples
+                               for level in range(1, 6)},
+            "weighted_incremental_score": sum(x["weighted_incremental_score"] for x in followbench_per_sample) / n_samples,
+            "label": "qwen-max incremental judge substitute; not official HSR/SSR",
+        }
+    if rows[0]["benchmark"] == "complexbench":
+        present = [r for r in scored if "n_pass" in r]
+        result["complexbench_judge_metrics"] = {
+            "criterion_accuracy": sum(r["n_pass"] for r in present) / max(1, sum(len(row["source"]["scoring_questions"])
+                                                                         for row in rows) * n_samples),
+            "all_criteria_accuracy": sum(r["pass_all"] for r in present) / max(1, len(rows) * n_samples),
+            "judge": "Alibaba Tongyi qwen-max; substitute for released closed judge",
+        }
+    return result

@@ -2,6 +2,7 @@
 """Recheck every stored pair against its regenerated, domain-specific KB."""
 import argparse
 from collections import Counter
+import difflib
 import hashlib
 import json
 from pathlib import Path
@@ -26,6 +27,7 @@ def audit(directory: Path, tokenizer=None, max_len=4096) -> dict:
     def build_retail(seed):
         return retail.build_instance(seed, manifest.get("retail_world_kwargs", {}))
     errors, counts, kinds = [], Counter(), Counter()
+    pair_stats = {}
     train_keys = {(p.get("domain", "travel"), p["seed"]) for p in pairs}
     eval_keys = {(p.get("domain", "travel"), p["seed"]) for p in evals}
     if train_keys & eval_keys:
@@ -36,6 +38,30 @@ def audit(directory: Path, tokenizer=None, max_len=4096) -> dict:
         errors.append("SFT is not exactly the verified winners")
     if len({r["id"] for r in evals}) != len(evals):
         errors.append("duplicate eval IDs")
+    for domain in sorted({p.get("domain", "travel") for p in pairs}):
+        selected = [p for p in pairs if p.get("domain", "travel") == domain]
+        raw = [float(p["delta_v"]) for p in selected]
+        norm = [float(p["delta_v_norm"]) for p in selected]
+        pair_stats[domain] = {
+            "n": len(selected),
+            "mean_raw_delta_v": sum(raw) / max(1, len(raw)),
+            "mean_normalized_delta_v": sum(norm) / max(1, len(norm)),
+            "raw_delta_v_quantiles": {
+                "p50": sorted(raw)[(len(raw) - 1) // 2] if raw else None,
+                "p90": sorted(raw)[int((len(raw) - 1) * .9)] if raw else None,
+                "p95": sorted(raw)[int((len(raw) - 1) * .95)] if raw else None,
+            },
+            "edit_kind_counts": dict(Counter(p["edit_kind"] for p in selected)),
+            "by_edit_kind": {
+                kind: {
+                    "n": len(group),
+                    "mean_raw_delta_v": sum(float(p["delta_v"]) for p in group) / len(group),
+                    "mean_normalized_delta_v": sum(float(p["delta_v_norm"]) for p in group) / len(group),
+                }
+                for kind in sorted({p["edit_kind"] for p in selected})
+                for group in [[p for p in selected if p["edit_kind"] == kind]]
+            },
+        }
     sft_targets = {(r.get("domain", "travel"), r["seed"]): r["target"] for r in sft}
     for p in pairs:
         domain = p.get("domain", "travel")
@@ -78,6 +104,9 @@ def audit(directory: Path, tokenizer=None, max_len=4096) -> dict:
         from transformers import AutoTokenizer
         from cmdpo.data import prompt_ids
         tok = AutoTokenizer.from_pretrained(tokenizer)
+        pair_token_gaps = Counter()
+        pair_token_gap_sum = Counter()
+        pair_edit_distance_sum = Counter()
         for domain in counts:
             for split, records in (("sft", sft), ("pairs", pairs)):
                 lens = []
@@ -86,12 +115,42 @@ def audit(directory: Path, tokenizer=None, max_len=4096) -> dict:
                         continue
                     n_prompt = len(prompt_ids(tok, row["system_prompt"], row["query"]))
                     targets = [row["target_with_trace"]] if split == "sft" else [row[k]["text"] for k in ("chosen", "rejected")]
-                    lens.append(n_prompt + max(len(tok(t, add_special_tokens=False)["input_ids"]) for t in targets) + 1)
+                    target_lens = [len(tok(t, add_special_tokens=False)["input_ids"]) for t in targets]
+                    lens.append(n_prompt + max(target_lens) + 1)
+                    if split == "pairs":
+                        pair_token_gap_sum[domain] += abs(target_lens[0] - target_lens[1])
+                        # Paper Table 2 calls this token edit distance. SequenceMatcher
+                        # provides a deterministic alignment edit count without a native
+                        # Levenshtein dependency; record the definition in the artifact.
+                        chosen_tokens = tok(row["chosen"]["text"], add_special_tokens=False)["input_ids"]
+                        rejected_tokens = tok(row["rejected"]["text"], add_special_tokens=False)["input_ids"]
+                        distance = 0
+                        for op, a0, a1, b0, b1 in difflib.SequenceMatcher(
+                                a=chosen_tokens, b=rejected_tokens).get_opcodes():
+                            if op == "replace":
+                                distance += max(a1 - a0, b1 - b0)
+                            elif op == "delete":
+                                distance += a1 - a0
+                            elif op == "insert":
+                                distance += b1 - b0
+                        pair_edit_distance_sum[domain] += distance
+                        pair_token_gaps[domain] += 1
                 lengths[f"{domain}/{split}"] = {"n": len(lens), "max": max(lens), "over_max_len": sum(n > max_len for n in lens)}
                 if any(n > max_len for n in lens):
                     errors.append(f"{domain}/{split}: examples exceed max_len={max_len}")
+        for domain in counts:
+            pair_stats[domain]["mean_absolute_pair_token_gap"] = (
+                pair_token_gap_sum[domain] / max(1, pair_token_gaps[domain]))
+            pair_stats[domain]["mean_aligned_token_edit_distance"] = (
+                pair_edit_distance_sum[domain] / max(1, pair_token_gaps[domain]))
+            pair_stats[domain]["tokenizer"] = tokenizer
+            pair_stats[domain]["token_edit_distance_definition"] = (
+                "SequenceMatcher token alignment; replace cost=max(span lengths), insert/delete cost=span length")
+    stats_path = directory / "stats.json"
+    generation_stats = json.loads(stats_path.read_text(encoding="utf-8")) if stats_path.exists() else None
     return {"ok": not errors, "errors": errors, "pairs": len(pairs), "sft": len(sft), "eval": len(evals),
             "by_domain": dict(counts), "by_kind": dict(kinds), "train_eval_overlap": len(train_keys & eval_keys),
+            "pair_distribution": pair_stats, "generation_stats": generation_stats,
             "oracle_pr": oracle["pr"], "oracle_by_domain": oracle["by_domain"],
             "tokenizer": tokenizer, "max_len": max_len, "lengths": lengths,
             "sha256": {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(directory.glob("*.jsonl"))}}

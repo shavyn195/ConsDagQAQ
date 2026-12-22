@@ -1,6 +1,7 @@
 import pytest
 
-from common.official_benchmarks import instruction_score, score_samples, table_score
+from common.official_benchmarks import (cfbench_score, complexbench_score, followbench_score,
+                                        instruction_score, score_samples, table_score)
 
 
 def test_official_rules_and_independent_sample_mean():
@@ -33,3 +34,37 @@ def test_released_table_constraints_are_used_for_teacher():
     assert check_response("Hello world", gt, "constraint_table")["pass_all"] == 1
     with pytest.raises(ValueError):
         table_score({"constraints": [["bad", "bad", "anything"]]}, "")
+
+
+def test_cfbench_official_metric_contract_with_replacement_judge():
+    class FakeJudge:
+        model = "qwen-max-test"
+
+        def complete(self, prompt, **kwargs):
+            assert "[用户指令]" in prompt and "[参考答案]" in prompt and "[模型答案]" in prompt
+            return "primary criterion\t1\n\nsecondary criterion\t0"
+
+    row = {"prompt": "do task", "gold": "gold", "criteria": [["primary criterion", "主需"],
+                                                                     ["secondary criterion", "次需"]]}
+    result = cfbench_score(row, "answer", judge=FakeJudge())
+    assert result["CSR"] == .5 and result["ISR"] == 0 and result["PSR"] == 0
+    with pytest.raises(ValueError):
+        cfbench_score(row, "answer", judge=type("BadJudge", (), {"model": "bad", "complete": lambda *_a, **_k: "yes"})())
+
+
+def test_complexbench_and_followbench_judge_contracts():
+    class FakeJudge:
+        model = "qwen-max-test"
+        def complete(self, prompt, **kwargs):
+            assert "[Task and constraints]" in prompt and "[Response]" in prompt
+            return "[1, 0]" if "Use a title" in prompt else "[1]"
+
+    complex_row = {"instruction_en": "Write a report", "scoring_questions": [
+        {"question_en": "Use English"}, {"question_en": "Use a title", "dep": [0]}]}
+    complex_score = complexbench_score(complex_row, "A report", FakeJudge())
+    assert complex_score["criterion_scores"] == [1, 0]
+    assert complex_score["dependent_scores"] == [1, 0]
+    follow_row = {"level": 1, "evolve_instructions": ["Summarize.", "Summarize in one sentence."],
+                  "instruction": "Summarize in one sentence."}
+    follow_score = followbench_score(follow_row, "A short summary.", FakeJudge())
+    assert follow_score["pass_all"] == 1 and follow_score["level"] == 1
