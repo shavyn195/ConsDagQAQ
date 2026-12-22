@@ -1,3 +1,15 @@
+# CIPT 当前状态（2026-12-22，A800 实验前环境就绪）
+
+- Git：`codex/v6-three-seed-readout` 已推送至 `2f0f415`（含 CC-OPD 泄漏修复、Qwen3-4B 统一 backbone、vLLM 不可用自动回退 HF generate），本地工作区干净，远端一致。
+- 服务器环境：`/root/autodl-tmp/envs/cipt` 依赖与 lock 完全一致（`lock_diff=[]`）；`en_core_web_sm` 3.8.0 已离线安装并验证；`punkt`/`punkt_tab` 可加载；`Qwen3-4B-Instruct-2507` 已下载并验证（7.6 GB，398 张量 + tokenizer 正常）。当前仍为无卡模式（`gpu_available=False`）。
+- 服务器数据（用服务器最新代码 + `hardware/a800/device.yaml` 在 CPU 上重跑 prepare，覆盖旧产物）：
+  - CM-DPO：15,000 实例 → sft 12,000 / pairs 11,903 / eval 3,000（接受率 70.5%）
+  - CC-OPD：HIR 16,968 行 → `train.jsonl` 16,936 / `eval.jsonl` 32 / `eval_ids.json` 32；实测 train∩eval=∅、eval 全为 ifeval_like（方案 A 固化切分）
+  - CIPT：1,500 配对（must_use 518 / ordering 496 / forbid 486），丢弃率 0
+- 服务器校验：42 项 CPU 单测全过、数据 sha256 通过、A800 `--no-gpu` preflight 通过、代码 hash `549aeb9dc9e2` 一致；无 `runs/`/`logs/` 残留（避免旧 checkpoint 静默续训）。
+- 磁盘：数据盘 50 GB 已用 25 GB（50%）、可用 26 GB；其中旧 `/root/autodl-tmp/CIPT_A800` 占 15 GB（清理清单仍待用户确认后删除，删后可用约 41 GB）。无溢出风险，但实验前建议确认清理。
+- 结论：代码、依赖、模型、训练/评测数据均已就绪，租到 A800 后可直接跑实验；仍存在已登记缺口的论文级评测适配器（A13 TravelPlanner 180 题、B7 LLM 裁判、B10 评测协议），当前实验结论只按现有 held-out 规则评测口径解读。
+
 # CIPT 当前状态（2026-12-22，CC-OPD train/eval 隔离修复）
 
 - 第三轮复查确认三条线隔离状态：CM-DPO ✅ 无泄漏（实例级 1:4 分桶，构造上不可能重叠）；CIPT ✅ 无泄漏（互补切片）；CC-OPD ❌ 两处泄漏，本轮已修复。

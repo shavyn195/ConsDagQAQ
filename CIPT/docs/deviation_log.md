@@ -40,7 +40,7 @@
 | B5 | 训练规模 | 1024 轨迹/step × 1500 verl-steps | A800 配置保持 1024 轨迹/step，步数由探针决定；smoke 每步 8 步 | 偏差 | 探针结果待回填 |
 | B6 | 优势归一化 | 未说明 | 不做白化（与官方代码一致：advantages = token_level_rewards） | 一致（官方代码） | — |
 | B7 | 评测 | 7 个 benchmark，含 LLM 裁判（gpt-5.4-mini / gpt-4o） | 规则验证器评测（IFEval 式）；LLM 裁判 benchmark 需要 API key | 偏差 | REPRO_NUMBERS 只先回填规则评测列 |
-| B8 | rollout 引擎 | vLLM 0.8.5 | 4060 demo 用 HF generate；A800 配置默认 vLLM（不可用时退回 HF） | 偏差 | 解码参数 T=1.0 / top-p=1.0 不变 |
+| B8 | rollout 引擎 | vLLM 0.8.5 | 4060 demo 用 HF generate；A800 配置默认 vLLM（不可用时自动退回 HF generate，2026-12-22 已实现回退） | 偏差 | 解码参数 T=1.0 / top-p=1.0 不变 |
 | B9 | demo 规模 | — | 4060：每步 4 条指令 × 2 条响应、响应 ≤96 token | 偏差（仅 demo） | 只验证逻辑 |
 | B10 | 评测解码与集合 | App. A.6：T=0.6、n=3 取均值，7 个 benchmark | held-out 32 条 ifeval_like 行，greedy（T=0），官方 IFEval 检查器 strict 通过率；训练时排除这 32 行 | 偏差 | 检查器来自 Rubrics-To-Tokens 的 Benchmark/IFBench（`third_party/IFBench`，Apache-2.0）；与论文数值不可直接比较；有 API 后再补 LLM 裁判 benchmark |
 | B11 | train/eval 隔离（2026-12-22 修复） | 论文未说明（隐含 train/test 不相交） | 修复前：训练侧 `rows[:-32]` 按位置截断，评测侧按 kind 过滤取末 32 条 ifeval_like，两套口径不一致——hir.jsonl 末 32 行全是 llm_checker，评测集 32/32 全在训练前缀内；GRPO-IR teacher 更是未排除任何 held-out。修复后：prepare 阶段物化 `train.jsonl`/`eval.jsonl`/`eval_ids.json`（按 id 排除），ppo/grpo/evaluate 一律读固化切分；回归测试 `test_heldout_isolation` | 缺陷（已修复） | **修复前产出的所有 CC-OPD 评测数字不可用**，包括 2026-12-22 上午的 `eval_base.json`（strict instr 18/186≈9.7%）与 `eval_cc_opd.json`（20/186≈10.8%）以及更早的 demo 数字；`--with-teacher` 路径的 teacher/评测数字同罪。修复后 demo 已重测 |
