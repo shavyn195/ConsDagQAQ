@@ -113,8 +113,13 @@ def batch_specs(batch: list[dict], constraints: str) -> tuple[list, list]:
 
 
 def run_cipt(cfg, *, records, sft_dir: str, run_dir: str, steps: int | None = None, use_pair: bool = True, use_flip: bool = True,
-             use_inv: bool = True, constraints: str = "gold", label: str = "cipt", log: RunLogger | None = None) -> dict:
-    """Stage 2：CIPT（Eq.5–7）。use_pair / use_flip / use_inv 三项可独立关闭（消融开关）。"""
+             use_inv: bool = True, constraints: str = "gold", label: str = "cipt", log: RunLogger | None = None,
+             beta: float | None = None, mu: float | None = None, lam_flip: float | None = None,
+             lam_inv: float | None = None) -> dict:
+    """Stage 2：CIPT（Eq.5–7）。use_pair / use_flip / use_inv 三项可独立关闭（消融开关）；
+    beta / mu / lam_flip / lam_inv 缺省取 objective.DEFAULTS（λ 敏感性实验通过 CLI 传入）。"""
+    from .objective import DEFAULTS
+    kw = {k: v for k, v in {"beta": beta, "mu": mu, "lam_flip": lam_flip, "lam_inv": lam_inv}.items() if v is not None}
     tcfg = cfg.get("train.cipt")
     device = cfg.resolve_device()
     policy, tok = load_peft(cfg, "cipt.planner", sft_dir, trainable=True)
@@ -128,7 +133,10 @@ def run_cipt(cfg, *, records, sft_dir: str, run_dir: str, steps: int | None = No
     run_dir = Path(run_dir)
     start = load_checkpoint(run_dir, policy, opt, sch)
     log = log or RunLogger("cipt_" + label, cfg.path("log_dir"), {"steps": total, "device": cfg.name, "use_pair": use_pair,
-                                                                   "use_flip": use_flip, "use_inv": use_inv, "constraints": constraints})
+                                                                   "use_flip": use_flip, "use_inv": use_inv, "constraints": constraints,
+                                                                   "beta": kw.get("beta", DEFAULTS["beta"]), "mu": kw.get("mu", DEFAULTS["mu"]),
+                                                                   "lam_flip": kw.get("lam_flip", DEFAULTS["lam_flip"]),
+                                                                   "lam_inv": kw.get("lam_inv", DEFAULTS["lam_inv"])})
     per, accum, max_len = int(tcfg["per_device_batch"]), int(tcfg["grad_accum"]), int(tcfg["max_len"])
     order, step, t0 = list(range(len(records))), start, time.time()
     while step < total:
@@ -146,7 +154,7 @@ def run_cipt(cfg, *, records, sft_dir: str, run_dir: str, steps: int | None = No
                 pa0, pb0, pa1, pb1, pa0i, pb0i = pol_lp[k:k + 6]
                 ra0, rb0, ra1, rb1 = ref_lp[4 * bi:4 * bi + 4]
                 o = cipt_loss(pa0, pb0, pa1, pb1, ra0, rb0, ra1, rb1, pa0_impl=pa0i, pb0_impl=pb0i,
-                              use_pair=use_pair, use_flip=use_flip, use_inv=use_inv)
+                              use_pair=use_pair, use_flip=use_flip, use_inv=use_inv, **kw)
                 (o["loss"] / (accum * len(batch))).backward()
                 for kk in ("loss", "l_pair", "l_flip", "l_inv", "flip_rate"):
                     agg[kk] += float(o[kk])

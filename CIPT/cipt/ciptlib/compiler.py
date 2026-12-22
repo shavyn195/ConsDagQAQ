@@ -135,11 +135,15 @@ def compiler_metrics(records: list[dict], preds: dict) -> dict:
 
 
 def retained_pairs(records: list[dict], preds: dict) -> tuple[list[dict], dict]:
-    """只保留干预约束及其参数在两个上下文下都被正确表示的样本；返回 (保留样本, 丢弃统计)。"""
+    """§2.2：仅在干预约束及其参数被正确表示时保留（干预约束在 C_0/C_1 的最后一条）；
+    非干预的干扰约束预测错了不作为保留门槛——proposal 的过滤标准是"干预及其参数被正确表示"。"""
     keep, stats = [], {"total": len(records), "compiler_mismatch": 0}
     for r in records:
         p = preds.get(r["id"], {})
-        if p.get("c_0_explicit") == r["c_0"] and p.get("c_1_explicit") == r["c_1"]:
+        iv = r.get("intervention", {})
+        ok0 = iv.get("before") in (p.get("c_0_explicit") or [])
+        ok1 = iv.get("after") in (p.get("c_1_explicit") or [])
+        if ok0 and ok1:
             keep.append(r)
         else:
             stats["compiler_mismatch"] += 1

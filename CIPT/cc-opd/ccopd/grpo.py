@@ -20,8 +20,8 @@ from .ppo import _student_logps, rollout
 from .reward import grpo_advantages, ppo_policy_loss
 from .verifier import verify_response
 
-PAPER_TEACHER = {"lr": 1e-6, "group_size": 8, "rollout_batch": 64, "warmup_steps": 20, "temperature": 0.99, "top_p": 0.99,
-                 "max_steps": 500}
+PAPER_TEACHER = {"lr": 1e-6, "group_size": 8, "rollout_batch": 64, "ppo_batch": 256, "warmup_steps": 20,
+                 "temperature": 0.99, "top_p": 0.99, "top_k": 100, "clip_low": 0.2, "clip_high": 0.27, "max_steps": 500}
 
 
 def run_grpo_teacher(cfg, *, data_path: str, run_dir: str, steps: int | None = None, lr: float | None = None,
@@ -31,10 +31,10 @@ def run_grpo_teacher(cfg, *, data_path: str, run_dir: str, steps: int | None = N
     model, tok = load_causal_lm(cfg, "cc_opd.teacher", lora_train_key="cc_opd")
     model.to(device).train()
     enable_gradient_checkpointing(model)
-    rows = [r for r in read_jsonl(data_path) if r["kind"] == "ifeval_like"]  # 仅规则可验证行
+    rows = [r for r in read_jsonl(data_path) if r["kind"] == "ifeval_like"]  # 仅规则可验证行（deviation B3）
     total = steps or int(cfg.get("demo.steps", default=0)) or PAPER_TEACHER["max_steps"]
     lr = lr or PAPER_TEACHER["lr"]
-    opt = make_optimizer(trainable_parameters(model), lr, weight_decay=0.01)
+    opt = make_optimizer(trainable_parameters(model), lr, weight_decay=0.0)  # Table 5 未列 weight decay → 0
     sch = warmup_constant(opt, min(PAPER_TEACHER["warmup_steps"], max(1, total // 10)), total)
     run_dir = Path(run_dir)
     start = load_checkpoint(run_dir, model, opt, sch)
@@ -44,8 +44,9 @@ def run_grpo_teacher(cfg, *, data_path: str, run_dir: str, steps: int | None = N
     order, step, t0 = list(range(len(rows))), start, time.time()
     while step < total:
         random.Random(step).shuffle(order)
-        batch_rows = [rows[i] for i in order[:int(tcfg["rollout_batch"])]]
-        samples = rollout(cfg, model, tok, batch_rows, group, temperature=PAPER_TEACHER["temperature"], top_p=PAPER_TEACHER["top_p"])
+        batch_rows = [rows[i] for i in order[:PAPER_TEACHER["rollout_batch"]]]  # Table 5：rollout batch 64
+        samples = rollout(cfg, model, tok, batch_rows, group, temperature=PAPER_TEACHER["temperature"],
+                          top_p=PAPER_TEACHER["top_p"], top_k=PAPER_TEACHER["top_k"])
         rewards = [verify_response(tok.decode(s["response_ids"], skip_special_tokens=True), s["row"]["ground_truth"], s["row"]["kind"]) for s in samples]
         keep = [i for i, r in enumerate(rewards) if r is not None]
         samples = [samples[i] for i in keep]
@@ -55,18 +56,30 @@ def run_grpo_teacher(cfg, *, data_path: str, run_dir: str, steps: int | None = N
         rewards = [rewards[i] for i in keep]
         group_ids = [k // group for k in range(len(samples))]
         adv_seq = grpo_advantages(torch.tensor(rewards, dtype=torch.float32), group_ids, None)
-        model.eval()
         old = _student_logps(cfg, model, samples, micro, pad, grad=False)
         model.train()
-        opt.zero_grad(set_to_none=True)
+        # Table 5：ppo batch 256 切分更新（64×8=512 轨迹 → 2 次 optimizer step），非对称 clip 0.2/0.27、无 dual-clip
         loss_val, n = 0.0, 0
-        for i, s in enumerate(samples):  # 逐样本反向，及时释放计算图
-            new = _student_logps(cfg, model, [s], 1, pad, grad=True)[0]
-            adv = adv_seq[i] * torch.ones(len(s["response_ids"]), device=device)
-            o = ppo_policy_loss(new, old[i].to(device), adv, torch.ones(len(s["response_ids"]), device=device))
-            (o["loss"] / len(samples)).backward()
-            loss_val, n = loss_val + float(o["loss"]), n + 1
-        gn = finish_step(opt, sch)
+        grads = []
+        for m0 in range(0, len(samples), PAPER_TEACHER["ppo_batch"]):
+            opt.zero_grad(set_to_none=True)
+            g = samples[m0:m0 + PAPER_TEACHER["ppo_batch"]]
+            g_tokens = sum(len(s["response_ids"]) for s in g)
+            for i0 in range(0, len(g), micro):
+                chunk = g[i0:i0 + micro]
+                new = _student_logps(cfg, model, chunk, micro, pad, grad=True)
+                batch_loss = 0.0
+                for j, s in enumerate(chunk):
+                    i = m0 + i0 + j
+                    adv = adv_seq[i] * torch.ones(len(s["response_ids"]), device=device)
+                    o = ppo_policy_loss(new[j], old[i].to(device), adv, torch.ones(len(s["response_ids"]), device=device),
+                                        clip_low=PAPER_TEACHER["clip_low"], clip_high=PAPER_TEACHER["clip_high"],
+                                        clip_ratio_c=0.0)
+                    batch_loss = batch_loss + o["loss"] * len(s["response_ids"]) / g_tokens
+                    loss_val, n = loss_val + float(o["loss"]), n + 1
+                batch_loss.backward()
+            grads.append(finish_step(opt, sch))
+        gn = sum(grads) / max(1, len(grads))
         step += 1
         log.log(step, loss=loss_val / max(1, n), reward=sum(rewards) / len(rewards), grad_norm=gn, time=round(time.time() - t0, 1))
         if step % max(1, total // 10) == 0 or step == total:

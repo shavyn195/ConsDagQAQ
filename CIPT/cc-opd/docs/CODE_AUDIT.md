@@ -27,7 +27,8 @@
 | Table 4：constraint subsample ratio ρ=1.00 | `cc-opd/ccopd/ppo.py:100-122`（ρ<1 时按比例子采样并乘 1/ρ） | 一致（默认 ρ=1） |
 | §6：32×96GB，Ray + verl，1500 verl-steps | `cc-opd/ccopd/ppo.py:139`（单卡循环）；`PAPER["verl_steps"]=1500` | 偏差：自写单卡循环，步数由探针决定（B1/B5） |
 | Table 5 / §5.1：teacher = GRPO-IR 训练后的模型，checkpoint 未公开 | `cc-opd/ccopd/grpo.py:23` `PAPER_TEACHER`；`cc-opd/scripts/run_cc_opd.py --skip-teacher`（self-distillation） | 偏差：降级为 self-distillation 或自训 teacher（B2） |
-| Table 5：reward=1 当且仅当全部约束满足；group size 8；组内 mean/std 归一化；LR 1e-6；warmup 20；T=0.99/top-p 0.99；最多 500 步 | `cc-opd/ccopd/grpo.py:23,36,38,48`；`cc-opd/ccopd/reward.py:54` `grpo_advantages` | 一致（group size 取自设备配置的 rollouts_per_prompt，A800 为 8） |
+| Table 5：reward=1 当且仅当全部约束满足；group size 8；组内 mean/std 归一化；PPO batch 256；clip 0.2/0.27（非对称，无 dual-clip）；weight decay 0；rollout batch 64、top-k 100；LR 1e-6；warmup 20；T=0.99/top-p 0.99；最多 500 步 | `cc-opd/ccopd/grpo.py:23` `PAPER_TEACHER`；`ppo.py:23` `rollout(top_k=...)`；`reward.py:38` `ppo_policy_loss(clip_low=0.2, clip_high=0.27, clip_ratio_c=0.0)` | 一致（2026-12-22 审计后对齐：此前 wd=0.01、rollout batch 128、对称 clip、top-k 关闭、无 ppo-batch 切分均为未登记偏离；回归测试 `test_asymmetric_clip_matches_hand_computation`） |
+| Table 5：PPO 各 mini-batch 的梯度尺度 | verl masked_mean（每个 ppo-batch 内按响应 token 数平均） | `grpo.py`/`ppo.py` 更新循环：`o["loss"] * n_tokens / group_tokens` | 一致（2026-12-22 修复：此前分母为全 rollout 批的 len(samples)，A800 下每个 mini-batch 有效梯度被稀释 8 倍） |
 | Table 5：自由文本约束由 DeepSeek-V3.1 判分 | `cc-opd/ccopd/verifier.py:26` `verify_response`（仅 ifeval_like 规则验证） | 偏差：无 LLM 裁判，只用规则可验证行（B3） |
 | App. A.6：T=0.6、top-p=1.0、max_tokens=4096、n=3，七个 benchmark | `cc-opd/scripts/run_cc_opd.py`（训练入口）；评测脚本未在本阶段实现 LLM 裁判 benchmark | 偏差：本阶段只提供规则验证器（B7） |
 | App. A.6：评测 T=0.6、n=3 | `cc-opd/ccopd/evaluate.py:20` `evaluate_ifeval`（greedy，held-out 32 行，官方 IFEval 检查器）；`ppo.py:151` 训练排除 held-out | 偏差：解码口径不同（deviation B10） |

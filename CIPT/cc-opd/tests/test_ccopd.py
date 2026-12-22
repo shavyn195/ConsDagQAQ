@@ -28,6 +28,20 @@ def test_rollout_cuts_at_eos():
     assert _cut_at_eos([3, 0, 4, 0], eos_id=0) == [3, 0]          # 只看首个 EOS
 
 
+def test_asymmetric_clip_matches_hand_computation():
+    # Table 5 teacher 的非对称 clip（0.2/0.27）：ratio=1.3 超过上界 1.27 → 截到 1.27（对称 0.2 时截到 1.2）
+    new_lp, old_lp = math.log(1.3), torch.zeros(1)
+    o = ppo_policy_loss(torch.tensor([new_lp]), old_lp, torch.ones(1), torch.ones(1),
+                        clip_low=0.2, clip_high=0.27, clip_ratio_c=0.0)
+    assert abs(o["loss"].item() - (-1.27)) < 1e-6
+    o_sym = ppo_policy_loss(torch.tensor([new_lp]), old_lp, torch.ones(1), torch.ones(1), clip_ratio_c=0.0)
+    assert abs(o_sym["loss"].item() - (-1.2)) < 1e-6
+    # ratio=0.75 低于下界 0.8：adv>0 时取 max(−0.75, −0.8) = −0.75（不裁剪），与对称 clip 相同
+    o_lo = ppo_policy_loss(torch.tensor([math.log(0.75)]), old_lp, torch.ones(1), torch.ones(1),
+                           clip_low=0.2, clip_high=0.27, clip_ratio_c=0.0)
+    assert abs(o_lo["loss"].item() - (-0.75)) < 1e-6
+
+
 def test_reward_shaping_matches_hand_computation():
     student = torch.tensor([-1.0, -2.0])
     teacher = torch.tensor([-1.5, -2.5])

@@ -90,8 +90,38 @@ def test_pairs_satisfy_strict_reversal():
         assert r["c_0"][:-1] == r["c_1"][:-1] and r["intervention"]["index"] == len(r["c_0"]) - 1   # 单约束干预
         assert r["necessity"] == feasible(w, r["a"], r["c_1"][:-1])         # 必要性反转标签
         assert r["kind"] in ("forbid_swap", "must_use_swap", "ordering_swap")
+        # §2.2 候选枚举：a/b 都是候选池成员（no-op d=0 或单编辑 d=1）
+        assert r["d_a"] in (0, 1) and r["d_b"] in (0, 1)
+        if r["kind"] in ("forbid_swap", "must_use_swap"):
+            # C_1（干预后）下 no-op 可行且 d=0 最优 → b 是 no-op；a 是 C_0 下唯一可行的单编辑
+            assert r["b"] == r["baseline"] and r["d_b"] == 0
+            assert r["a"] != r["baseline"] and r["d_a"] == 1
+        else:  # ordering_swap：common 含 must_use audit，no-op 不可行，a/b 是 audit 位置变体
+            assert "audit" in r["a"] and "audit" in r["b"] and r["a"] != r["b"]
     assert set(out["stats"]["by_kind"]) >= {"forbid_swap", "must_use_swap"}
     assert out["stats"]["discard_rate"] < 0.5
+
+
+def test_candidate_pool_and_eq3_rank():
+    from ciptlib.pairs import _candidate_pool, _rank
+    w = make_world(0)
+    fixed = {st: "a" for st in ("ingest", "clean", "analyze", "compose", "deliver")}
+    pool, drops = _candidate_pool(w, fixed)
+    assert [d for _, d in pool if d == 0] == [0]                 # no-op（gold 基线）在池
+    assert sum(1 for _, d in pool if d == 1) >= 5                # 单编辑变体（stage 换体 + audit 位置）
+    # 功能失败剔除：audit 插在 clean 之前会因 clean_data 未产出而 execute 失败 → 不进池；
+    # 池中所有 audit 变体的插入位置必在 clean 之后
+    base = [f"{st}_a" for st in ("ingest", "clean", "analyze", "compose", "deliver")]
+    assert pairs.execute(w, base[:1] + ["audit"] + base[1:]) is False
+    audits = [g for g, _ in pool if "audit" in g]
+    assert audits and all(g.index("audit") > g.index("clean_a") for g in audits)
+    assert all(pairs.execute(w, g) for g, _ in pool)
+    # Eq.3：K_C(a) = (可行优先, −d 次之)。禁掉 no-op 用到的 ingest_a → 唯一可行是换 ingest 的单编辑
+    a, d = _rank(pool, w, [{"type": "forbid", "tool": "ingest_a"}])
+    assert a[0] == "ingest_b" and d == 1
+    # 无干预约束时 no-op 可行且 d=0 → 最优
+    b, d0 = _rank(pool, w, [])
+    assert b == base and d0 == 0
 
 
 def test_compiler_parsing_metrics_and_retention():
@@ -108,6 +138,12 @@ def test_compiler_parsing_metrics_and_retention():
     bad = {rec["id"]: {"c_0_explicit": [], "c_1_explicit": rec["c_1"], "c_0_implicit": [], "c_1_implicit": []}}
     keep, stats = retained_pairs(recs, bad)
     assert len(keep) == 0 and stats["compiler_mismatch"] == 1 and stats["discard_rate"] == 1.0
+    # §2.2 门槛只看干预约束：非干预的干扰约束预测错了，但干预约束（before/after）正确 → 保留
+    iv = rec["intervention"]
+    near = {rec["id"]: {"c_0_explicit": [{"type": "budget", "value": 999}] + [iv["before"]],
+                        "c_1_explicit": rec["c_1"], "c_0_implicit": [], "c_1_implicit": []}}
+    keep, stats = retained_pairs(recs, near)
+    assert len(keep) == 1 and stats["compiler_mismatch"] == 0
 
 
 # ---------------- batch_specs：reference 配对索引（回归：旧实现对展平列表截前缀，batch>1 时错配） ----------------

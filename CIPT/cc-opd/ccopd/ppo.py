@@ -65,8 +65,10 @@ def _cut_at_eos(ids: list[int], eos_id: int) -> list[int]:
 
 
 @torch.no_grad()
-def rollout(cfg, student, tok, rows: list[dict], n: int, *, temperature: float = 1.0, top_p: float = 1.0) -> list[dict]:
-    """每条指令采样 n 条响应，返回 [{row, prompt_ids, response_ids}]（CC-OPD 默认 T=1.0 / top-p=1.0）。"""
+def rollout(cfg, student, tok, rows: list[dict], n: int, *, temperature: float = 1.0, top_p: float = 1.0,
+            top_k: int | None = None) -> list[dict]:
+    """每条指令采样 n 条响应，返回 [{row, prompt_ids, response_ids}]。
+    CC-OPD student 默认 T=1.0 / top-p=1.0 / top-k 关闭；GRPO teacher 按 Table 5 传 T=0.99 / top-p=0.99 / top-k=100。"""
     student.eval()
     tok.padding_side = "left"
     max_new = int(cfg.get("train.cc_opd.max_response_len"))
@@ -77,7 +79,8 @@ def rollout(cfg, student, tok, rows: list[dict], n: int, *, temperature: float =
         prompts = [encode_prompt(tok, r["prompt"]) for r in chunk]
         enc = tok.pad({"input_ids": prompts}, padding=True, return_tensors="pt")
         enc = {k: v.to(device) for k, v in enc.items()}
-        gen = student.generate(**enc, max_new_tokens=max_new, do_sample=True, temperature=temperature, top_p=top_p, top_k=0,
+        gen = student.generate(**enc, max_new_tokens=max_new, do_sample=True, temperature=temperature, top_p=top_p,
+                               top_k=(top_k if top_k is not None else 0),
                                num_return_sequences=n, pad_token_id=tok.pad_token_id, eos_token_id=tok.eos_token_id)
         plen = enc["input_ids"].shape[1]
         for j, r in enumerate(chunk):
@@ -187,15 +190,19 @@ def run_cc_opd(cfg, *, data_path: str, teacher_adapter: str | None, run_dir: str
         grads = []
         for m0 in range(0, len(samples), mb_size):
             opt.zero_grad(set_to_none=True)
-            for i0 in range(m0, min(m0 + mb_size, len(samples)), micro):
-                chunk = samples[i0:i0 + micro]
+            group = samples[m0:m0 + mb_size]
+            g_tokens = sum(len(s["response_ids"]) for s in group)
+            for i0 in range(0, len(group), micro):
+                chunk = group[i0:i0 + micro]
                 new = _student_logps(cfg, student, chunk, micro, pad, grad=True)
                 batch_loss = 0.0
                 for j, s in enumerate(chunk):
-                    i = i0 + j
+                    i = m0 + i0 + j
                     o = ppo_policy_loss(new[j], old[i].to(device), advs[i].to(device),
                                         torch.ones(len(s["response_ids"]), device=device))
-                    batch_loss = batch_loss + o["loss"] / len(samples)  # 对整批响应 token 取平均
+                    # 分母是本 mini-batch 的响应 token 数（verl masked_mean 语义）；
+                    # 此前用全 rollout 批的 len(samples)，A800 下每个 mini-batch 的有效梯度被稀释 8 倍
+                    batch_loss = batch_loss + o["loss"] * len(s["response_ids"]) / g_tokens
                     for k in stats:
                         stats[k] += float(o[k])
                     n_updates += 1

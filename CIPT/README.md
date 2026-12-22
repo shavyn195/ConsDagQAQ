@@ -67,7 +67,7 @@ bash run_all.sh --stage {demo|smoke|cmdpo|ccopd|cipt|eval|all} --device {rtx4060
 | CC-OPD prepare | HIR 16,968 行 | ifeval_like 6,998 / constraint_table 3,608 / llm_checker 6,362 |
 | CC-OPD distill（self-distillation） | 每步 4 指令 × 2 响应 | 30 步，~12 s/步，reward_mean 首步 0.93、末步 0.64、均值 0.90（self-distillation 下 KL=0，只剩 δ 塑形项）；vanilla OPD 对照 loss 恒为 0（teacher=student 时为空操作）。2026-12-22 修复 EOS 截断与 mini-batch 分组后重跑 |
 | CC-OPD eval（held-out 32 题，IFEval + IFBench 规则检查器） | base / CC-OPD | 整题 strict 通过 0 / 0；单条指令 strict 通过 18/186（9.7%）/ 20/186（10.8%） |
-| CIPT prepare | 64 配对（forbid 27 / must_use 19 / ordering 18），丢弃率 0 | 全部为必要性反转 |
+| CIPT prepare | 64 配对（must_use 21 / ordering 24 / forbid 19），丢弃率 0 | 2026-12-22 起 a/b 由候选池（no-op + 单编辑）按 Eq.3 排序产生；训练/评测侧 demo 数字为旧构造数据所测，待重跑 |
 | CIPT compiler | 30 步 | loss 1.54 → 0.69；精确率 0.28 / 召回率 0.30（gold 谓词级） |
 | CIPT planner SFT | 30 步 | loss 0.41 → 0.0003（目标是模板化工作流 JSON，极易拟合） |
 | CIPT 训练 | 30 步，β=µ=λ_f=λ_i=1 | l_pair 1.39 → 1.07，l_flip 1.38 → 0.44，flip_rate 0.25 → 0.75–1.0，~10 s/步 |

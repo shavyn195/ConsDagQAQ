@@ -1,3 +1,14 @@
+# CIPT 当前状态（2026-12-22，第二轮审计修复：PPO 归一化 / Eq.3 候选排序 / GRPO Table 5 对齐）
+
+- 第二轮独立审计（GLM-5.3）结论：核心算法符号级忠实、单测数值正确；本轮修复其发现的问题，**只改代码与文档，未跑 GPU**（用户指示）。单元测试 39 项全部通过。
+- **必修项 1——CC-OPD PPO loss 归一化**：分母原为全 rollout 批的 `len(samples)`（A800=1024），与 verl 的 mini-batch masked_mean 语义不符，每个 mini-batch 的有效梯度被稀释 8 倍。已改为 mini-batch 内响应 token 加权（`ppo.py`、`grpo.py` 同步），梯度尺度与 verl 一致。
+- **必修项 2——CIPT Eq.3 候选排序**：`build_pair` 重写为候选池（no-op d=0 + 单编辑变体 d=1，功能失败候选不进池）在 C_0/C_1 下按 K_C=(可行,−d) 各取最优 → (a,b)。forbid/must_use 干预下 b 恒为 no-op；ordering_swap 在 common 中加 must_use audit（ordering 约束在缺项时通过，否则 no-op 恒最优、配对全丢）。回归测试 `test_candidate_pool_and_eq3_rank`；CPU 验证 64 对丢弃率 0、kind 分布 21/24/19。
+- **GRPO teacher 对齐 Table 5**（此前为未登记偏离）：wd 0.01→0、rollout batch 128→64、新增 ppo-batch 256 切分、对称 clip→非对称 0.2/0.27 且关 dual-clip、top-k 0→100。回归测试 `test_asymmetric_clip_matches_hand_computation`。
+- **轻微项**：`retained_pairs` 门槛从全列表相等放宽为只查干预约束（§2.2 的字面标准）；β/µ/λ_f/λ_i 经 CLI 透传至 `cipt_loss`（λ 敏感性实验可用）；新增登记 C10（约束 schema 缺 scope/evidence spans）、C11（§2.4 无在线复验/自由 edit policy）；C2 收窄（d∈{0,1} 进入排序）、C3 改写（necessity 恒 True 为数学事实，§2.3 分池加权未生效）。
+- **审计中不成立的两条**：HIR"残留空 bullet"——16,968 行实测 0 行空 criteria（`build_cf_instruction` 保留空 "-" 为官方 inline_remove 语义，已登记）；"C3 表述与代码事实相反"——原表述方向正确但已按上述改写得更精确。
+- **维持登记未改**（A800/有 API 阶段处理）：CM-DPO 程序化合成替代 π_base/RT-MED（A3/A4）、三大 benchmark 适配器（A13/B7）、CC-OPD 评测协议 greedy vs 论文 T=0.6/n=3（B10）、非必要反转与必要性分池（C3）。
+- 注意：CIPT 数据构造已变更，**训练/评测侧的 demo 数字仍为旧构造数据所测**，下一轮 GPU 验证时须重跑 `cipt prepare → sft → cipt → eval`。
+
 # CIPT 当前状态（2026-12-22，外部复查修复 + demo 复跑）
 
 - 外部复查（独立于开发者的代码审阅）发现 4 个问题，当日全部修复并补回归测试，单元测试 37 项全部通过：

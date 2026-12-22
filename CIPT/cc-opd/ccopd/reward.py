@@ -36,12 +36,16 @@ def cc_opd_reward(student_lp: torch.Tensor, teacher_full_lp: torch.Tensor, delta
 
 
 def ppo_policy_loss(new_lp: torch.Tensor, old_lp: torch.Tensor, advantages: torch.Tensor, mask: torch.Tensor, *,
-                    clip_ratio: float = PAPER["clip_ratio"], clip_ratio_c: float = PAPER["clip_ratio_c"]) -> dict:
-    """标准 ratio-clipped PPO（ε=0.2）+ verl 的 dual-clip（A<0 时 loss 不超过 c·|A|）。"""
+                    clip_ratio: float = PAPER["clip_ratio"], clip_ratio_c: float = PAPER["clip_ratio_c"],
+                    clip_low: float | None = None, clip_high: float | None = None) -> dict:
+    """标准 ratio-clipped PPO（ε=0.2）+ verl 的 dual-clip（A<0 时 loss 不超过 c·|A|）。
+    clip_low / clip_high 支持 Table 5 teacher 的非对称 clip（0.2/0.27）；缺省均为对称 clip_ratio。"""
+    lo = 1 - (clip_low if clip_low is not None else clip_ratio)
+    hi = 1 + (clip_high if clip_high is not None else clip_ratio)
     ratio = torch.exp(new_lp - old_lp)
     a = advantages
     pg = -a * ratio
-    pg2 = -a * torch.clamp(ratio, 1 - clip_ratio, 1 + clip_ratio)
+    pg2 = -a * torch.clamp(ratio, lo, hi)
     loss = torch.maximum(pg, pg2)
     if clip_ratio_c > 0:
         loss = torch.where(a < 0, torch.minimum(loss, -a * clip_ratio_c), loss)

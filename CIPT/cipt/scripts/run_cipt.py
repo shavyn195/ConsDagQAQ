@@ -33,6 +33,10 @@ def main():
     ap.add_argument("--constraints", choices=["gold", "predicted"], default="gold")
     ap.add_argument("--strict", action="store_true",
                     help="评测 predicted 约束时不回退 gold：compiler 未预测出的样本计入 n_fallback 而非冒充 gold 结果")
+    ap.add_argument("--beta", type=float, default=None, help="Eq.5 的 β（缺省 DEFAULTS=1.0；λ 敏感性实验用）")
+    ap.add_argument("--mu", type=float, default=None, help="Eq.6 的 µ（缺省 1.0）")
+    ap.add_argument("--lam-flip", type=float, default=None, help="Eq.7 的 λ_f（缺省 1.0）")
+    ap.add_argument("--lam-inv", type=float, default=None, help="Eq.7 的 λ_i（缺省 1.0）")
     ap.add_argument("--label", default="cipt")
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
@@ -74,7 +78,8 @@ def main():
         if a.stage in ("cipt", "all"):
             print(json.dumps(run_cipt(cfg, records=kept, sft_dir=str(run_root / "planner_sft"), run_dir=str(run_root / a.label),
                                       steps=a.steps, use_pair=not a.no_pair, use_flip=not a.no_flip, use_inv=not a.no_inv,
-                                      constraints=a.constraints, label=a.label)))
+                                      constraints=a.constraints, label=a.label, beta=a.beta, mu=a.mu,
+                                      lam_flip=a.lam_flip, lam_inv=a.lam_inv)))
     if a.stage in ("eval", "all"):
         for name in ("planner_sft", a.label):
             model, tok = load_peft(cfg, "cipt.planner", run_root / name / "adapter", trainable=False)

@@ -1,8 +1,12 @@
 """配对干预数据构造（CIPT_Research_Proposal §2.2，Eq.3–4）。
 
-对同一工作流基线、同一目标，构造一对编辑脚本 (a, b) 与两组约束 (C_0, C_1)，C_1 由 C_0 做单约束干预得到：
-    G_a ∈ F(C_0), G_b ∉ F(C_0), G_b ∈ F(C_1), G_a ∉ F(C_1)     （严格可行性反转，Eq.4）
-所有条件都由执行器 + 约束检查器重新验证；不满足的"假反事实"直接丢弃并统计丢弃率。
+候选集 = no-op（gold 基线，d=0）∪ 单编辑变体（d=1，功能失败的候选不进池）；
+按 Eq.3 K_C(a) = (1[G_a ∈ F_w(g,C)], −d(a)) 在 C_0 / C_1 下各取最优 → (a, b)，
+C_1 由 C_0 做单约束干预得到，四条件 G_a∈F(C_0), G_b∉F(C_0), G_b∈F(C_1), G_a∉F(C_1) 由执行器复验（Eq.4）。
+不满足的"假反事实"直接丢弃并统计丢弃率。
+
+已知限制（deviation C3/C11）：单约束干预下 necessity = feasible(a, C_common) 恒为 True（a∈F(C_0) ⊹ a 满足共同
+约束），非必要反转需要多约束联合干预，当前不构造；proposal §2.3 的必要性分池加权因此未生效。
 """
 from __future__ import annotations
 
@@ -14,26 +18,54 @@ from .world import STAGES, base_workflow, constraint_ok, execute, feasible, make
 INTERVENTIONS = ("forbid_swap", "must_use_swap", "ordering_swap")
 
 
-def _tags(rng: random.Random, fixed: dict) -> list[str]:
-    return [fixed.get(st, "a") for st in STAGES]
+def _base(fixed: dict) -> list[str]:
+    """no-op 基线（gold 工作流）：每阶段用 fixed 选定的变体。"""
+    return [f"{st}_{fixed.get(st, 'a')}" for st in STAGES]
 
 
-def _workflow(world, fixed: dict, k_stage: str, tag: str) -> list[str]:
-    tags = {st: fixed.get(st, "a") for st in STAGES}
-    tags[k_stage] = tag
-    return [f"{st}_{tags[st]}" for st in STAGES]
+def _candidate_pool(world: dict, fixed: dict) -> tuple[list[tuple[list[str], int]], int]:
+    """§2.2 候选集：no-op（d=0）+ 各阶段单编辑变体与 audit 位置变体（d=1）。
+    功能失败的候选不进池；返回 (候选池, 被剔除的功能失败候选数)。"""
+    base = _base(fixed)
+    cands = [(list(base), 0)]
+    for i, st in enumerate(STAGES):  # 每阶段单编辑：换成另一变体
+        v = list(base)
+        v[i] = f"{st}_{'b' if fixed.get(st, 'a') == 'a' else 'a'}"
+        cands.append((v, 1))
+    for i in _analyze_positions(base):  # audit 插到 analyze 之前 / 之后
+        cands.append((base[:i] + ["audit"] + base[i:], 1))
+    pool, dropped = [], 0
+    for g, d in cands:
+        if execute(world, g):
+            pool.append((g, d))
+        else:
+            dropped += 1
+    return pool, dropped
 
 
-def _common_constraints(world: dict, a: list[str], b: list[str]) -> list[dict]:
-    """a、b 都满足的干扰约束（预算、截止时间、角色/数据策略），让 compiler 不能靠单条约束蒙对。"""
-    tools_a = [world["tools"][n] for n in a]
-    tools_b = [world["tools"][n] for n in b]
-    cost = max(sum(t.cost for t in tools_a), sum(t.cost for t in tools_b))
-    dur = max(sum(t.duration for t in tools_a), sum(t.duration for t in tools_b))
-    cs = [{"type": "budget", "value": round(cost + 15, 1)}, {"type": "deadline", "value": dur + 40}]
-    levels = {t.data_level for t in tools_a + tools_b}
-    cs.append({"type": "data_policy", "level": "confidential" if "confidential" in levels else "internal"})
-    return cs
+def _analyze_positions(base: list[str]) -> list[int]:
+    """audit 的候选插入位置：analyze 之前 / 之后（两个单编辑）。"""
+    i = next(k for k, n in enumerate(base) if n.startswith("analyze"))
+    return [i, i + 1]
+
+
+def _common_constraints(world: dict, pool: list[tuple[list[str], int]]) -> list[dict]:
+    """a、b（以及全部候选）都满足的干扰约束（预算、截止时间、角色/数据策略），让 compiler 不能靠单条约束蒙对。"""
+    cost = max(sum(world["tools"][n].cost for n in g) for g, _ in pool)
+    dur = max(sum(world["tools"][n].duration for n in g) for g, _ in pool)
+    levels = {world["tools"][n].data_level for g, _ in pool for n in g}
+    return [{"type": "budget", "value": round(cost + 15, 1)}, {"type": "deadline", "value": dur + 40},
+            {"type": "data_policy", "level": "confidential" if "confidential" in levels else "internal"}]
+
+
+def _rank(pool: list[tuple[list[str], int]], world: dict, constraints: list[dict]) -> tuple[list[str], int] | None:
+    """Eq.3：K_C(a) = (1[G_a ∈ F_w(g,C)], −d(a))——可行优先于编辑代价；空池返回 None。"""
+    best = None
+    for g, d in pool:
+        key = (feasible(world, g, constraints), -d)
+        if best is None or key > best[0]:
+            best = (key, g, d)
+    return None if best is None else (best[1], best[2])
 
 
 def _request(constraints: list[dict], *, explicit: bool, rng: random.Random) -> str:
@@ -58,42 +90,45 @@ def _request(constraints: list[dict], *, explicit: bool, rng: random.Random) -> 
 
 
 def build_pair(seed: int) -> dict | None:
-    """构造一个严格反转的配对样本；任何条件不成立返回 None（计入丢弃统计）。"""
+    """构造一个严格反转的配对样本：候选池在 C_0/C_1 下按 Eq.3 各取最优 → (a, b)。
+    任何条件不成立返回 {"discard": 原因}（计入丢弃统计）。"""
     rng = random.Random(seed)
     world = make_world(seed)
-    fixed = {st: rng.choice(["a", "b"]) for st in STAGES if st != "analyze"}
+    fixed = {st: rng.choice(["a", "b"]) for st in STAGES}
     kind = rng.choice(INTERVENTIONS)
-    # ---- 构造 a / b ----
-    if kind in ("forbid_swap", "must_use_swap"):
-        stage = rng.choice(["ingest", "clean", "analyze", "compose", "deliver"])
-        a = _workflow(world, fixed, stage, "a")
-        b = _workflow(world, fixed, stage, "b")
-        ta, tb = f"{stage}_a", f"{stage}_b"
-        if kind == "forbid_swap":
-            before, after = {"type": "forbid", "tool": tb}, {"type": "forbid", "tool": ta}
-        else:
-            before, after = {"type": "must_use", "tool": ta}, {"type": "must_use", "tool": tb}
-    else:  # ordering_swap：audit 与 analyze 无数据依赖，可交换
-        a = _workflow(world, fixed, "analyze", "a")
-        b = list(a)
-        i = b.index("analyze_a")
-        a = a[:i] + ["audit"] + a[i:]          # audit 在 analyze 之前
-        b.insert(i + 1, "audit")                # audit 在 analyze 之后
-        before = {"type": "ordering", "first": "audit", "second": "analyze_a"}
-        after = {"type": "ordering", "first": "analyze_a", "second": "audit"}
-    common = _common_constraints(world, a, b)
-    c_0 = common + [before]
-    c_1 = common + [after]
-    # ---- 执行器验证 Eq.4 的四个条件 ----
-    if not (execute(world, a) and execute(world, b)):
+    pool, func_drops = _candidate_pool(world, fixed)
+    if not pool:
         return {"discard": "functional_failure", "kind": kind}
+    base = next((g for g, d in pool if d == 0), None)
+    # ---- 干预约束：单约束干预（列表最后一条），C_1 与 C_0 共享其余全部 ----
+    if kind in ("forbid_swap", "must_use_swap"):
+        stage = rng.choice(STAGES)
+        base_t = f"{stage}_{fixed.get(stage, 'a')}"
+        alt_t = f"{stage}_{'b' if fixed.get(stage, 'a') == 'a' else 'a'}"
+        before, after = ({"type": "forbid", "tool": base_t}, {"type": "forbid", "tool": alt_t}) if kind == "forbid_swap" \
+            else ({"type": "must_use", "tool": alt_t}, {"type": "must_use", "tool": base_t})
+        common = _common_constraints(world, pool)
+    else:  # ordering_swap：audit 与 analyze 无数据依赖，可交换；must_use audit 防止 no-op 恒可行（ordering 在缺项时通过）
+        ana = next(n for n in base if n.startswith("analyze"))
+        before, after = {"type": "ordering", "first": ana, "second": "audit"}, {"type": "ordering", "first": "audit", "second": ana}
+        common = _common_constraints(world, pool) + [{"type": "must_use", "tool": "audit"}]
+    c_0, c_1 = common + [before], common + [after]
+    # ---- Eq.3 排序：两组约束下各自的最优候选 ----
+    ra, rb = _rank(pool, world, c_0), _rank(pool, world, c_1)
+    if ra is None or rb is None:
+        return {"discard": "functional_failure", "kind": kind}
+    a, d_a = ra
+    b, d_b = rb
+    if a == b:
+        return {"discard": "no_reversal", "kind": kind}
+    # ---- 执行器复验 Eq.4 的四个条件 ----
     conds = (feasible(world, a, c_0), not feasible(world, b, c_0), feasible(world, b, c_1), not feasible(world, a, c_1))
     if not all(conds):
         return {"discard": "no_reversal", "kind": kind}
-    necessity = feasible(world, a, c_1[:-1])  # 去掉干预约束后原图是否重新可行（必要性反转）
-    return {"id": f"cipt_{seed}", "seed": seed, "kind": kind, "necessity": bool(necessity),
+    necessity = feasible(world, a, c_1[:-1])  # 去掉干预约束后原图是否仍可行（单约束干预下恒 True，见文件头）
+    return {"id": f"cipt_{seed}", "seed": seed, "kind": kind, "necessity": bool(necessity), "functional_drops": func_drops,
             "world": {"tools": {k: v.__dict__ for k, v in world["tools"].items()}, "goal": world["goal"]},
-            "a": a, "b": b, "c_0": c_0, "c_1": c_1,
+            "a": a, "b": b, "baseline": base, "d_a": d_a, "d_b": d_b, "c_0": c_0, "c_1": c_1,
             "intervention": {"index": len(c_0) - 1, "before": before, "after": after},
             "request_0_explicit": _request(c_0, explicit=True, rng=rng), "request_1_explicit": _request(c_1, explicit=True, rng=rng),
             "request_0_implicit": _request(c_0, explicit=False, rng=rng), "request_1_implicit": _request(c_1, explicit=False, rng=rng)}
