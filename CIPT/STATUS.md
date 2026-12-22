@@ -15,7 +15,10 @@
 - **GPT6 修复轮**：提交 `f81fa6c` / `f392528` / `68c3fff` / `cddc69a`；服务器 code_hash=`b6b85b5f2ecd` 与 `.cipt_code_hash` 一致。新增 `docs/PAPER_ALIGNMENT_V2.md`；CIPT 增加 bounded edit 执行/生成闭环、canonical-only planner 输入、predicted 默认不回退 gold；CM-DPO 默认验证模式 `paper`、severity 默认 `normalized`（`--severity-mode raw` 保留）；CC-OPD 最大 prompt 长度过滤与固定采样。
 - **新协议复现实验已启动（20:53）**：
   - CM-DPO 全流程：`run_all.sh --stage cmdpo --device a800 --seed 0`（`run_all.sh` 预检通过，run_stage PID 14580）；数据 `data/processed/cmdpo/paper_alignment_v2/a800/experiment`（15000 instances → sft 12000 / pairs 11903 / eval 3000，接受率 70.53%）；run-root `runs/cmdpo/paper_alignment_v2/a800/experiment/seed0`；SFT 已进入 step 3（loss≈0.68，~34s/step，GPU 43GB/100%）。
-  - CC-OPD 缩减探针排队 driver PID 14581：等 CM-DPO 全部 marker（含 eval_plain）完成后，prepare 新路径 `data/processed/ccopd/paper_alignment_v2/a800/experiment`，`--stage distill --steps 150 --rollout-batch 32 --skip-teacher --seed 0 --run-root runs/ccopd/shuffled_epochs_v3/a800/experiment/seed0`，随后 eval（base+cc_opd）。
+  - CC-OPD 正式 + CIPT 自动接力 driver PID 17242（2026-12-22 21:50 替换原缩减探针 driver 14581）：等 CM-DPO 全部 marker（含 eval_plain）完成后，依次执行
+    1) `run_all.sh --stage ccopd --device a800 --seed 0 --with-teacher`（含独立 teacher 训练、CC-OPD、vanilla OPD 对照及 base/teacher/CC-OPD/OPD 四臂评测；新路径 `runs/ccopd/shuffled_epochs_v3/a800/experiment/seed0`、`data/processed/ccopd/paper_alignment_v2/a800/experiment`）；
+    2) `run_all.sh --stage cipt --device a800 --seed 0`（predicted 主臂 + no-flip/no-pair 消融 + 生成评测；`runs/cipt/compiled_sft_v4/a800/experiment/seed0`、`data/processed/cipt/bounded_edits_v3/a800/experiment`）。
+    任一步失败则 fail-fast 停止并在 `logs/chain_ccopd_cipt_driver.log` 记录。
 
 # CIPT 当前状态（2026-12-22 深夜，第四轮 GPT6 审计：逐条斟酌后修真实缺陷）
 
