@@ -37,7 +37,7 @@ def steps_for(stage: str, device: str, with_teacher: bool, seed: int) -> list[tu
     suffix = f"{PROTOCOL}/{device}/{mode}"
     cmdpo_root = f"runs/cmdpo/{suffix}/seed{seed}"
     ccopd_root = f"runs/ccopd/shuffled_epochs_v3/{device}/{mode}/seed{seed}"
-    cipt_root = f"runs/cipt/compiled_sft_v4/{device}/{mode}/seed{seed}"
+    cipt_root = f"runs/cipt/compiled_sft_v5/{device}/{mode}/seed{seed}"
     cmdpo_data_size = (["--n", "64"] if mode in ("demo", "smoke") else
                        ["--target-pairs", "15000", "--target-eval", "3000"])
     cmdpo = [

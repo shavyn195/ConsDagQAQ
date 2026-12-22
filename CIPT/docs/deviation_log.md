@@ -16,7 +16,7 @@
 | C3/C4 | 预算 necessity 修正省钱额、增加可从世界恢复的 restricted budget；实际存在 necessity 池，不再被 strict 过滤 | 真 bug 修复 + 提案方法 |
 | C5/C9/C12/C13 | 四路预测无 gold/显式回退；两种形式认证，验证单干预共享条件及 Eq.3；全量分母分别报告两种形式 | 真 bug 修复 |
 | C2/C11/C16 | 输入 G0/稳定节点，输出 canonical 单替换或 audit 插入；真实生成后执行/验证/选择或拒绝；xN 为无请求约束的 planner 控制 | 提案方法补齐（有界顺序世界） |
-| C1/C7 | canonical-only 接口依 §2.3 省略 invariance（λi=0）；λs=0、保留 SFT 预热；两个不同 compiler view 的 pair/flip 均训练；strict/necessity 独立流以 1:1 权重采样。新步数按较大池计算，完整 DPO epoch 覆盖两池各自所有样本，较小池重复 | 方法范围选择，非完整 evidence-conditioned 配置；训练覆盖修复 |
+| C1/C7 | canonical-only 接口依 §2.3 省略 invariance（λi=0）；λs=0、保留 SFT 预热；两个不同 compiler view 的 pair/flip 均训练；strict/necessity 独立流以 1:1 权重采样。新 `compiled_sft_v5` 步数按较大池计算，完整 DPO epoch 覆盖两池各自所有样本，较小池重复 | 方法范围选择，非完整 evidence-conditioned 配置；训练覆盖修复，旧 CIPT checkpoint 不续接 |
 | C15 | 离线遍历可跨任意多个小数据 epoch；尾部保持固定 batch 衔接；不再每步重洗 | 真 bug 修复 |
 | C17 | 尚无同工作流 CM-DPO/CC-OPD 移植与普通偏好/随机扰动/认证干预等预算数据对照 | 待实现实验，不可声称主比较完成 |
 | C18 | implicit ordering 请求区分 cheaper/slower 与 pricier/faster analyze variant；`bounded_edits_v3` 重建数据 | 真 bug 修复；旧 ordering 标签不可复用 |

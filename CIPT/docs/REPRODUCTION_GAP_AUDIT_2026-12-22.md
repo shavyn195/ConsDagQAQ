@@ -6,7 +6,7 @@
 
 | 论文 | 论文数据/评测口径 | 当前代码或本地资产 | 判定与动作 |
 |---|---|---|---|
-| CM-DPO Table 2 / §6.1 | 15,000 verified preference pairs：travel 8,400、retail 6,600；接受率分别 59.2%、55.9% | 旧 `paper_alignment_v2` 的 `--n 15000` 实为实例数；已核对其为 12,000 SFT、11,903 pairs、3,000 held-out，且仅 travel。 | 真正的数量语义已修：新 `paper_alignment_v3` 的正式编排使用 `--target-pairs 15000`，达不到就停止。仍只有 travel；不得称为论文双域完整复现。smoke/demo 仍用小实例数。 |
+| CM-DPO Table 2 / §6.1 | 15,000 verified preference pairs：travel 8,400、retail 6,600；接受率分别 59.2%、55.9% | 旧 `paper_alignment_v2` 的 `--n 15000` 实为实例数；已核对其为 12,000 SFT、11,903 pairs、3,000 held-out，且仅 travel。 | 新 `paper_alignment_v3` 的生成逻辑已按 verified pairs 停止，并在完整内存运行中命中 15,000 pairs / 3,000 held-out（接受率 70.64%）。仍只有 travel，不能声称已复现双域统计。smoke/demo 仍用小实例数。 |
 | CM-DPO §6.2 / App.15 | TravelPlanner validation 180、NaturalPlan 200、PlanBench Blocksworld 150；测试集口径另有说明。 | 当前主链仅 DCCG held-out；未发现可直接调用的完整 NaturalPlan/PlanBench 适配入口或随仓库的对应数据。 | 代码/数据适配是实质缺口；不能把内部 3,000 题替代为论文 benchmark。TravelPlanner 官方格式和评测器尚未接入。 |
 | CC-OPD App.A.2 | HIR-16K 共 16,968；类别 6,998 ifeval_like、3,608 constraint_table、6,362 llm_checker。 | 仓库有 HIR 处理代码及 16,968 条来源；当前可物化训练集 16,936 + 内部 held-out 32。只有部分 ifeval_like 规则行进入当前 teacher 可训练集；CC-OPD 本身训练数据需核对 run manifest。 | 总源数据量对齐，不能据此称训练监督完整等同论文。公开 benchmark 当前资产不齐。 |
 | CC-OPD §4.1 / App.A.6 | IFEval、IFBench、MulDimIF、ComplexBench、InfoBench、FollowBench、CFBench 七项；前三项官方规则评测，后四项 LLM judge；T=0.6、top-p=1、每题 3 次、4096 tokens。 | 本项目只运行内部 32 条 ifeval_like 的 greedy 规则评测。可见上游代码和 MulDimIF 数据，未找到完整七项数据/当前论文 judge 配置。 | 32 条不是外部 benchmark。现有官方资产能否无损适配需单独验收；缺失数据不可合成替代，LLM judge 也不能离线伪装。 |
@@ -32,4 +32,4 @@
 - CC-OPD：固定 `train.jsonl` / `eval.jsonl` / ID manifest 与各类数量；任何外部 benchmark 只在确认原始公开数据、license、官方 scorer 和解码协议后加入。
 - 三线正式结果都绑定代码、配置、数据与模型指纹，smoke 不能覆盖正式结果。
 
-本次审阅没有启动远端 GPU 训练，也没有覆盖运行中 CM-DPO 目录。这里的“可修”仅表示代码/数据生成能力已改，正式 15,000 pairs 尚未在本机实际生成和逐项验收。
+本次审阅没有启动远端 GPU 训练，也没有覆盖运行中 CM-DPO 目录。15,000-pair 合成器已在内存中完整验收（18,899 instances、623 generation failures、21,235 pair candidates、15,000 accepted、3,000 held-out、15,119 SFT、70.64% candidate acceptance、pair IDs unique）。本机落盘被 A800 配置预检阻止：磁盘 98.75% 已用、23.81 GB 可用，低于 76 GB 预算及 15% 余量要求；没有绕过预检。

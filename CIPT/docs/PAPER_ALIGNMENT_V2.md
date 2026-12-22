@@ -1,6 +1,6 @@
 # CM-DPO / CC-OPD / CIPT：当前复现边界与修复验收
 
-日期：2026-12-22。原 `paper_alignment_v2` 保留为运行历史；新增 CM-DPO `paper_alignment_v3`，ordering 语义修正使用 `bounded_edits_v3` / `compiled_sft_v4`，CC-OPD 使用 `shuffled_epochs_v3`。采用 Qwen + LoRA，不要求 Meta 权重或论文绝对数值一致。
+日期：2026-12-22。原 `paper_alignment_v2` 保留为运行历史；新增 CM-DPO `paper_alignment_v3`，ordering 语义修正使用 `bounded_edits_v3` / `compiled_sft_v5`，CC-OPD 使用 `shuffled_epochs_v3`。采用 Qwen + LoRA，不要求 Meta 权重或论文绝对数值一致。
 
 ## 已修复的实际问题
 
@@ -54,7 +54,7 @@ python scripts/run_stage.py --stage ccopd --device a800 --seed 0 --with-teacher
 python scripts/run_stage.py --stage cipt --device a800 --seed 0
 ```
 
-以上是待执行命令，本次没有启动远程实验。CM-DPO 写入 `runs/cmdpo/paper_alignment_v2/<device>/<mode>/seed<N>`；CC-OPD 使用 `runs/ccopd/shuffled_epochs_v3/<device>/<mode>/seed<N>`，CIPT 使用 `runs/cipt/compiled_sft_v4/<device>/<mode>/seed<N>`，数据位于 `data/processed/cipt/bounded_edits_v3/<device>/<mode>`。数据固定 seed 0、按数据协议/设备/模式隔离。CIPT 主臂默认 predicted，gold 只作 oracle 分析，顺序为 prepare → compiler → predicted SFT → CIPT。单独调用 `--stage sft` 或 `--stage cipt` 前必须已有匹配数据和 compiler adapter；缓存指纹不符时会重新预测，不能用 gold 补位。`--stage cipt` 含 no-pair/no-flip；`--stage eval` 指正式 experiment 目录，评已有独立 teacher 时同样传 `--with-teacher`。
+以上是待执行命令，本次没有启动远程实验。CM-DPO 写入 `runs/cmdpo/paper_alignment_v3/<device>/<mode>/seed<N>`；CC-OPD 使用 `runs/ccopd/shuffled_epochs_v3/<device>/<mode>/seed<N>`，CIPT 使用 `runs/cipt/compiled_sft_v5/<device>/<mode>/seed<N>`，数据位于 `data/processed/cipt/bounded_edits_v3/<device>/<mode>`。数据固定 seed 0、按数据协议/设备/模式隔离。CIPT 主臂默认 predicted，gold 只作 oracle 分析，顺序为 prepare → compiler → predicted SFT → CIPT。单独调用 `--stage sft` 或 `--stage cipt` 前必须已有匹配数据和 compiler adapter；缓存指纹不符时会重新预测，不能用 gold 补位。`--stage cipt` 含 no-pair/no-flip；`--stage eval` 指正式 experiment 目录，评已有独立 teacher 时同样传 `--with-teacher`。
 
 旧 adapter/数字保留为历史，不可直接接续 compiled-SFT 或与新 sampling 口径混报。旧 `bounded_edits_v2` ordering 文本有歧义，CIPT 必须用 `bounded_edits_v3` 重新生成数据，并从新协议根目录重训 compiler、planner SFT 和 CIPT。若 compiler 没有留下任何训练对，程序停止并提示检查 retention，不能改用 gold 假装端到端已跑通。
 
