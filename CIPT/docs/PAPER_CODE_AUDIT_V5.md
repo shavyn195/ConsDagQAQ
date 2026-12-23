@@ -6,7 +6,7 @@
 
 - **已对齐**：论文明确规定，且代码、固定数据或 scorer contract 已实测符合。
 - **可补齐**：目标资产或定义可获得，且不依赖原论文私有模型/权重。本轮应继续实现并重新审计。
-- **替代复现**：论文指定的闭源 judge/生成模型不可用时，统一使用用户授权的 Tongyi `qwen-max`（2026-12-23 决定：不混用 DeepSeek 或其他 Qwen 型号），记录提供方、模型、提示词版本、样本哈希和解析失败；结果不得标作原模型分数。
+- **替代复现**：论文用 DeepSeek 的位置（CC-OPD `llm_checker`）固定用 DeepSeek 官方 API `deepseek-v4-pro`（论文 DeepSeek-V3.1 现行 API 不可用）；论文用 GPT 的位置（CM-DPO 生成/编辑、ComplexBench/FollowBench/CFBench）统一由 Tongyi `qwen-max` 替代（2026-12-23 决定，不再改动）。记录提供方、模型、提示词版本、样本哈希和解析失败；结果不得标作原模型分数。
 - **硬件/权重适配**：维持 Qwen/LoRA/A800，不再把它列为待消除偏差，也不声称与 Llama 全参绝对分数相同。
 
 ## CM-DPO
@@ -32,7 +32,7 @@
 | §2 Eq.1–7：sampled-token KL、同 rollout 的 full/leave-one-out prompt、δ 聚合和 clip | `cc-opd/ccopd/ppo.py`、`grpo.py`、`hir.py` | `compute_opd_advantage`、逐 token KL/LOO shaping、重复约束定位已修正并有测试 | 数学主链已对齐；对官方 upstream reference cases 做数值单测回归 |
 | Table 4 student：128 prompts × 8、2048/1024、T=1、top-p=1、top-k=-1、1,500 steps；vanilla OPD 6000 | `cc-opd/ccopd/ppo.py`、`scripts/run_cc_opd.py`、device config | 单卡实现保留目标超参；HF top-k=0 表示不截断；vLLM 和 HF fallback 有清楚区分 | 训练参数可对齐，verl/Ray 分布式执行是硬件适配。执行后核对有效 rollout/prompt 数、step count、LoRA dropout、LR 与 optimizer schedule |
 | Table 5 独立 GRPO-IR teacher | `cc-opd/ccopd/grpo.py`、run stage orchestration | 独立 Qwen LoRA teacher 路径已实现但未正式运行；公开论文 teacher checkpoint 不可得 | 运行独立 teacher 作为可复现替代。规则监督能覆盖 6,739 ifeval_like + 3,608 table；其余 6,362 `llm_checker` 依赖 judge，227 条 checker 当前无法解释 |
-| 数据：HIR 16,968 与 split | `cc-opd/ccopd/hir.py`、evidence v4 | 16,968 source、固定 32 held-out；teacher 可规则训练子集已 audit；qwen-max key 已配置且 live smoke 通过 | 数量/切分对齐；必须把统一 qwen-max judge 用于 `llm_checker` 6,362 条在 rollout 生成的 response 并缓存判分，才可恢复全监督覆盖。保留 227 个不支持 checker 的单独计数并适配或排除，不伪标 |
+| 数据：HIR 16,968 与 split | `cc-opd/ccopd/hir.py`、evidence v4 | 16,968 source、固定 32 held-out；teacher 可规则训练子集已 audit；DeepSeek key 已配置且 live smoke 通过 | 数量/切分对齐；必须把 DeepSeek `deepseek-v4-pro` judge 用于 `llm_checker` 6,362 条在 rollout 生成的 response 并缓存判分，才可恢复全监督覆盖。保留 227 个不支持 checker 的单独计数并适配或排除，不伪标 |
 | App.A.6：eval T=.6/top-p=1/n=3/max_tokens=4096 | `scripts/evaluate_benchmarks.py`、`common/official_benchmarks.py` | 七套数据已准备；IFEval/IFBench/MulDimIF 为发布规则 scorer；ComplexBench/FollowBench/CFBench 统一使用 qwen-max judge 替代入口，InfoBench 资产仍缺；本机与服务器 key 已配置并完成 live smoke | 运行协议可统一。只有前三套规则 scorer contract 和 mock judge contract 已验证；复杂 benchmark 未完成作者所有 rule/extraction 分支，FollowBench 未实现官方 HSR/SSR，API 真实评分未执行。Tongyi 替代分数不可标作原 judge 分数 |
 | CC-OPD 七个 benchmark 列表 | eval data / scorers | 当前被误列入 CC 的 NaturalPlan 属 CM-DPO；七套真实清单是 IFEval、IFBench、MulDimIF、ComplexBench、InfoBench、FollowBench、CFBench | 修正文档/主表结构；NaturalPlan 放 CM-DPO 表，避免把 benchmark 数凑成七 |
 
@@ -66,7 +66,7 @@
 
 1. 数据报告增加候选数、acceptance、token gap、raw/normalized ΔV、near/mid/large 和分域分布；按论文目标校准生成器，保持 pair 真实通过 verifier。
 2. 修正 TravelPlanner、PlanBench、NaturalPlan adapter 和准确的 benchmark table membership。
-3. `DASHSCOPE_API_KEY` is read only from the environment. Mock contracts pass for CC-OPD checker, ComplexBench, FollowBench, and CFBench. `qwen-max` is the single chosen substitute judge; local and server git-ignored `env/judge.env` now hold the key and live API smoke passed on both machines (parseable JSON). No bulk teacher judge scoring or benchmark judge score has been produced yet; before a formal run, verify prompt/parse quality on a small labeled sample, then run and cache all replacement judgments. FollowBench official HSR/SSR and ComplexBench official mixed rule pipeline remain open.
+3. Judge keys are read only from the environment. Mock contracts pass for CC-OPD checker, ComplexBench, FollowBench, and CFBench. Fixed mapping: GPT slots use `qwen-max` (`DASHSCOPE_API_KEY`, local/server `env/judge.env`); CC-OPD `llm_checker` uses DeepSeek `deepseek-v4-pro` (`DEEPSEEK_API_KEY`, local/server `env/deepseek.env`). Local and server live smoke passed for both. No bulk teacher judge scoring or benchmark judge score has been produced yet; before a formal run, verify prompt/parse quality on a small labeled sample, then run and cache all replacement judgments. FollowBench official HSR/SSR and ComplexBench official mixed rule pipeline remain open.
 4. 逐项跑数据/scorer contract、公开 verifier example、公式单测、split 防泄漏测试。三 seed 正式训练和 API 大批量评分独立登记；不把计划或 smoke 说成正式成绩。
 
 ### 目前结论

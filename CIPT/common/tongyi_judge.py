@@ -1,8 +1,14 @@
-"""Tongyi-compatible judge client for benchmark scorers.
+"""OpenAI-compatible judge clients for benchmark / HIR scorers.
 
-The API key is read only from DASHSCOPE_API_KEY. It is never written to run
-identity, request logs, checkpoints, or error messages. This module deliberately
-does not claim equivalence with the closed-source judges used in the papers.
+Model mapping is fixed by source paper:
+- GPT slots (CM-DPO generation/editing and ComplexBench/FollowBench/CFBench)
+  use Alibaba Tongyi ``qwen-max`` (key only from DASHSCOPE_API_KEY).
+- DeepSeek slots (CC-OPD llm_checker free-text judge) use DeepSeek
+  ``deepseek-v4-pro`` (key only from DEEPSEEK_API_KEY).
+
+Keys are read only from environment variables and are never written to run
+identity, request logs, checkpoints, or error messages. Models are substitutes
+and scores must not be labelled as the original closed models' scores.
 """
 from __future__ import annotations
 
@@ -22,15 +28,20 @@ DEFAULT_MODEL = "qwen-max"
 
 
 class TongyiJudge:
-    def __init__(self, model: str = DEFAULT_MODEL, *, api_key: str | None = None,
-                 base_url: str = DEFAULT_BASE_URL, timeout: float = 120.0,
+    ENV_KEY = "DASHSCOPE_API_KEY"
+    DEFAULT_MODEL = DEFAULT_MODEL
+    DEFAULT_BASE_URL = DEFAULT_BASE_URL
+    LABEL = "Tongyi"
+
+    def __init__(self, model: str | None = None, *, api_key: str | None = None,
+                 base_url: str | None = None, timeout: float = 120.0,
                  retries: int = 5, sleep: Callable[[float], None] = time.sleep,
                  opener=urllib.request.urlopen):
-        self.model = model
-        self.api_key = api_key if api_key is not None else os.environ.get("DASHSCOPE_API_KEY")
+        self.model = model or self.DEFAULT_MODEL
+        self.api_key = api_key if api_key is not None else os.environ.get(self.ENV_KEY)
         if not self.api_key:
-            raise RuntimeError("DASHSCOPE_API_KEY is required for Tongyi benchmark judging")
-        self.base_url = base_url.rstrip("/")
+            raise RuntimeError(f"{self.ENV_KEY} is required for {self.LABEL} benchmark judging")
+        self.base_url = (base_url or self.DEFAULT_BASE_URL).rstrip("/")
         self.timeout = timeout
         self.retries = retries
         self.sleep = sleep
@@ -65,7 +76,15 @@ class TongyiJudge:
                     self.sleep(min(2 ** attempt, 20))
         # Avoid including request headers or exception repr: some URL errors
         # include sensitive request context on some Python/platform versions.
-        raise RuntimeError(f"Tongyi judge failed after {self.retries} attempts ({type(last_error).__name__})")
+        raise RuntimeError(f"{self.LABEL} judge failed after {self.retries} attempts ({type(last_error).__name__})")
+
+
+class DeepSeekJudge(TongyiJudge):
+    """Official DeepSeek API client (OpenAI-compatible endpoint, no /v1 suffix)."""
+    ENV_KEY = "DEEPSEEK_API_KEY"
+    DEFAULT_MODEL = "deepseek-v4-pro"
+    DEFAULT_BASE_URL = "https://api.deepseek.com"
+    LABEL = "DeepSeek"
 
 
 def cached_complete(judge: TongyiJudge, prompt: str, *, cache_path: str | os.PathLike | None = None,

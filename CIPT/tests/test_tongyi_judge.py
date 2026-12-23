@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from common.tongyi_judge import TongyiJudge, cached_complete, parse_binary_criteria
+from common.tongyi_judge import DeepSeekJudge, TongyiJudge, cached_complete, parse_binary_criteria
 
 
 class _Response:
@@ -45,6 +45,19 @@ def test_tongyi_judge_contract_fails_closed():
     for text in ("[1]", "[1,2]", "true", "[1, 0, 0]"):
         with pytest.raises((ValueError, json.JSONDecodeError)):
             parse_binary_criteria(text, 2)
+
+
+def test_deepseek_judge_uses_dedicated_env_and_default_model():
+    client = DeepSeekJudge(api_key="unit-test-key", opener=lambda *_args, **_kwargs: None)
+    assert client.model == "deepseek-v4-pro"
+    assert client.base_url == "https://api.deepseek.com"
+    old = __import__("os").environ.pop("DEEPSEEK_API_KEY", None)
+    try:
+        with pytest.raises(RuntimeError, match="DEEPSEEK_API_KEY"):
+            DeepSeekJudge(api_key="", opener=lambda *_args, **_kwargs: None)
+    finally:
+        if old is not None:
+            __import__("os").environ["DEEPSEEK_API_KEY"] = old
 
 
 def test_tongyi_judge_cache_keys_model_and_prompt():
