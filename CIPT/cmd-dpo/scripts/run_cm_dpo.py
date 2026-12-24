@@ -28,7 +28,7 @@ def main():
     ap.add_argument("--device-config", required=True)
     ap.add_argument("--stage", choices=["sft", "dpo", "eval", "all"], default="all")
     ap.add_argument("--data", default="data/processed/cmdpo/dual_domain_v10")
-    ap.add_argument("--run-root", default="runs/cmdpo/dual_domain_v10")
+    ap.add_argument("--run-root", default="runs/cmdpo/dual_domain_v11")
     ap.add_argument("--sft-dir", default=None)
     ap.add_argument("--dpo-dir", default=None)
     ap.add_argument("--sft-lr", type=float, help="Override SFT rate for the tiny demo")
@@ -53,7 +53,7 @@ def main():
         raise RuntimeError("Pre-v10 travel labels require regeneration or re-verification under App.12.2")
     if info.get("protocol") == "rtmed_v1" and not info.get("target_reached"):
         raise RuntimeError("RT-MED dataset incomplete")
-    protocol = info.get("generation", info.get("protocol", "custom")) + "_exact_epochs"
+    protocol = info.get("generation", info.get("protocol", "custom")) + "_exact_epochs_token_v11"
     if a.stage in ("sft", "all"):
         preflight(cfg, "cmdpo_sft")
         bind_run(sft_dir, {"protocol": protocol, "config": cfg.raw, "seed": a.seed,

@@ -7,7 +7,8 @@ from pathlib import Path
 import _bootstrap
 from challenge import rule_control, summarize, limited_search, rephrase
 from ciptlib.compiler import compiler_metrics
-from ciptlib.paired_metrics import paired_decisions, compare_worlds
+from ciptlib.paired_metrics import paired_decisions, compare_worlds, edit_diagnostics
+from ciptlib.inference import verify_with_baseline
 from ciptlib.edits import apply_edits, parse_script
 from ciptlib.pairs import load_world
 from ciptlib.train import context_constraints
@@ -70,6 +71,29 @@ def replay(records, rows, budget):
     return dict(errors)
 
 
+def baseline_slot(records, rows):
+    """Replay the same beam pool. This compares selection, not a different decoding run."""
+    by_id = {r["id"]: r for r in records}
+    decisions = []
+    for row in rows:
+        gid, form, k = row["id"],row["form"],row["which"]
+        rec = by_id[gid]
+        w = load_world(rec)
+        cs = context_constraints(rec,"predicted",form,k)
+        decision = dict(id=gid,form=form,which=k,accepted=False,success=False)
+        if cs is not None:
+            generated = row["generated"]
+            scores = row.get("candidate_logps")
+            if len(generated)>2 and scores is None:
+                raise ValueError("Cannot compare beam scores")
+            proposals = list(zip(generated, scores or [0.]*len(generated), strict=True))
+            decision.update(verify_with_baseline(w,rec["baseline"],cs,proposals))
+            gold = [] if form == "unconstrained" else rec[f"c_{k}"]
+            decision["success"] = decision["accepted"] and feasible(w,decision["workflow"],gold)
+        decisions.append(decision)
+    return decisions
+
+
 def audit(folder,data):
     identity=load(folder/"experiment.identity.json")
     if identity["test"]!=fingerprint_files([data/"pairs.jsonl"]):
@@ -112,6 +136,15 @@ def audit(folder,data):
                 if summarize(gen["rows"])!=report[key]:
                     raise ValueError("Recorded metrics do not match responses")
                 report.setdefault("candidate_errors",{})[key]=replay(records,gen["rows"],int(key))
+                report.setdefault("edits",{})[key] = {
+                    form: edit_diagnostics(records,gen["rows"],form)
+                    for form in ("explicit","implicit","unconstrained")}
+                if int(key) > 1:
+                    checked = baseline_slot(records,gen["rows"])
+                    report.setdefault("baseline_slot",{})[key] = {
+                        form: {field: value for field,value in edit_diagnostics(records,checked,form).items()
+                               if "top1" not in field}
+                        for form in ("explicit","implicit","unconstrained")}
                 for form in ("explicit","implicit"):
                     decisions[arm,form,int(key)] = paired_decisions(records,gen["rows"],form)
         profile["paired"] = {}

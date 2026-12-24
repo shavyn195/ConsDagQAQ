@@ -14,15 +14,13 @@ from pathlib import Path
 
 import torch
 
-from cmdpo.data import collate, prompt_ids, read_jsonl, write_jsonl
-from cmdpo.objective import sft_loss
-from cmdpo.train import _supervised_head, supervised_window
+from cmdpo.data import prompt_ids
+from cmdpo.train import backward_sft_window, supervised_window
 from cmdpo.schema import split_trace
 from common.logging_utils import RunLogger
-from common.modeling import enable_gradient_checkpointing, load_causal_lm, no_cache, trainable_parameters
+from common.modeling import enable_gradient_checkpointing, load_causal_lm, trainable_parameters
 from common.training import epoch_window, finish_step, load_checkpoint, make_optimizer, save_checkpoint, warmup_constant
 from .pairs import compiler_context
-from common.runtime import autocast
 from .train import COMPILER_SYSTEM, encode
 
 
@@ -96,33 +94,12 @@ def run_compiler(cfg, *, records, run_dir: str, steps: int | None = None, log: R
     step, t0 = start, time.time()
     while step < total:
         window = supervised_window(len(examples), step, per * accum, seed)
-        losses, n_mb = [], 0
-        for mb in range(accum):
-            batch = []
-            for idx in window[mb * per:(mb + 1) * per]:
-                ex = encode(tok, examples[idx]["prompt"], examples[idx]["target"], tcfg["max_len"], system=COMPILER_SYSTEM)
-                if ex is None:
-                    raise ValueError(f"Overlength compiler example {idx}")
-                batch.append(ex)
-            if not batch:
-                continue
-            b = collate(batch, tok.pad_token_id)
-            b = {k: v.to(device) for k, v in b.items()}
-            with autocast(cfg, device), no_cache(model):
-                loss = sft_loss(*_supervised_head(model,b)) / accum
-            loss.backward()
-            losses.append(loss.item() * accum)
-            n_mb += 1
-        if n_mb == 0:
-            raise RuntimeError("本步没有任何可用样本（检查 max_len 是否小于 compiler prompt+target 长度）")
-        if n_mb != accum:
-            scale = accum / n_mb
-            for p in trainable_parameters(model):
-                if p.grad is not None:
-                    p.grad.mul_(scale)
+        encoded = [encode(tok, examples[i]["prompt"], examples[i]["target"], tcfg["max_len"],
+                          system=COMPILER_SYSTEM) for i in window]
+        loss = backward_sft_window(cfg, model, device, encoded, per, tok.pad_token_id)
         gn = finish_step(opt, sch)
         step += 1
-        log.log(step, loss=sum(losses) / max(1, len(losses)), grad_norm=gn, time=round(time.time() - t0, 1))
+        log.log(step, loss=loss, grad_norm=gn, time=round(time.time() - t0, 1))
         if step % min(50, max(1, total // 10)) == 0 or step == total:
             save_checkpoint(run_dir, model, opt, sch, step)
     log.close()

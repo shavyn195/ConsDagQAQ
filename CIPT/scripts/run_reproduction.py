@@ -31,7 +31,7 @@ def build_plan(device, seeds, lines, inference_python, backend, training_python=
     if challenge_worlds < 0 or challenge_worlds % 6:
         raise ValueError("Challenge size must be a multiple of six")
     jobs = []
-    cipt_version = "compiled_sft_v7_frozen_v1" if frozen_cipt else "compiled_sft_v7"
+    cipt_version = "compiled_sft_v11_frozen_v1" if frozen_cipt else "compiled_sft_v11"
     data_version = "frozen_typed_v1" if frozen_cipt else "bounded_edits_v5"
     ci_data = f"data/processed/cipt/{data_version}/{device}/experiment"
     challenge_data = f"data/processed/cipt/frozen_eval_v1/{device}/n{challenge_worlds}"
@@ -40,14 +40,14 @@ def build_plan(device, seeds, lines, inference_python, backend, training_python=
         return [training_python, "cipt/scripts/frozen_proposals.py", "--device-config",
                 f"hardware/{device}/device.yaml", "--out", path, "--start", str(start),
                 "--n", str(size), "--max-worlds", str(size * 8)]
-    protocol = "rtmed_order_v10"
+    protocol = "rtmed_order_v11"
     if rtmed_data and (Path(rtmed_data) / "manifest.json").is_file():
         editor = json.loads((Path(rtmed_data) / "manifest.json").read_text(encoding="utf-8"))["mode"]
         if editor not in ("minimal", "rewrite", "feedback"):
             raise ValueError("Invalid editor")
         protocol += "_" + editor
     if paired_editors:
-        protocol = "rtmed_paired_v10"
+        protocol = "rtmed_paired_v11"
     for seed in seeds:
         for line in lines:
             for name, command in stage.steps_for(line, device, True, seed):
@@ -64,10 +64,10 @@ def build_plan(device, seeds, lines, inference_python, backend, training_python=
                         command = proposals(ci_data, 1000000, 15000)
                     else:
                         command[command.index("--data")+1] = ci_data
-                        command = [x.replace("/compiled_sft_v7/", f"/{cipt_version}/") for x in command]
+                        command = [x.replace("/compiled_sft_v11/", f"/{cipt_version}/") for x in command]
                 if line == "cmdpo" and rtmed_data:
                     command[command.index("--data") + 1] = Path(rtmed_data).as_posix()
-                    command = [s.replace("runs/cmdpo/dual_domain_v10/", f"runs/cmdpo/{protocol}/") for s in command]
+                    command = [s.replace("runs/cmdpo/dual_domain_v11/", f"runs/cmdpo/{protocol}/") for s in command]
                 jobs.append({"seed": seed, "name": name, "command": [training_python, *command[1:]]})
             if line == "cmdpo" and paired_editors:
                 root = f"runs/cmdpo/{protocol}/{device}/experiment/seed{seed}"
@@ -128,9 +128,9 @@ def build_plan(device, seeds, lines, inference_python, backend, training_python=
                         arms.append((arm, adapter))
                 benchmarks, model_key, samples, temperature = ("ifeval", "ifbench", "muldimif", "complexbench", "infobench", "followbench", "cfbench"), "cc_opd.student", "3", "0.6"
             elif line == "cmdpo":
-                root = f"runs/cmdpo/dual_domain_v10/{device}/experiment/seed{seed}"
+                root = f"runs/cmdpo/dual_domain_v11/{device}/experiment/seed{seed}"
                 if rtmed_data:
-                    root = root.replace("dual_domain_v10", protocol)
+                    root = root.replace("dual_domain_v11", protocol)
                 arms = [("base", None), ("sft", f"{root}/sft"), ("cm_dpo", f"{root}/cm_dpo"), ("dpo_plain", f"{root}/dpo_plain"),
                         ("cm_dpo_raw", f"{root}/cm_dpo_raw"), ("cm_dpo_nosoft", f"{root}/cm_dpo_nosoft")]
                 if paired_editors:
@@ -172,6 +172,8 @@ def main():
     ap.add_argument("--preflight-only", action="store_true")
     ap.add_argument("--execute", action="store_true")
     args = ap.parse_args()
+    if args.execute and args.preflight_only:
+        ap.error("Choose either preflight or execution")
     if not args.inference_python:
         from common.device_config import load_device_config
         cfg = load_device_config(args.device)
@@ -182,8 +184,10 @@ def main():
     if len(set(args.seeds)) != len(args.seeds) or any(s < 0 for s in args.seeds):
         ap.error("Seeds must be unique nonnegative integers")
     jobs = build_plan(args.device, args.seeds, args.lines, args.inference_python, args.backend, args.training_python, args.rtmed_data, args.frozen_cipt, args.challenge_worlds, args.coupled, args.paired_editors, args.cc_controls, args.full_hir)
-    payload = {"request": "execute" if args.execute else ("preflight" if args.preflight_only else "plan_only"),
-               "protocols": {"cmdpo": "dual_domain_v10", "ccopd": "table_teacher_v5", "cipt": "compiled_sft_v7"},
+    from validate_matrix import validate_jobs
+    validation = validate_jobs(jobs)
+    payload = {"plan_validation": validation, "request": "execute" if args.execute else ("preflight" if args.preflight_only else "plan_only"),
+               "protocols": {"cmdpo": "dual_domain_v11", "ccopd": "table_teacher_v5", "cipt": "compiled_sft_v11"},
                "seeds": args.seeds, "data_seed": 0, "jobs": jobs,
                "cmdpo_data": args.rtmed_data.as_posix() if args.rtmed_data else "procedural control",
                "substitutions": ["Qwen + LoRA", "Qwen-Max / DeepSeek judge", "local stratified PlanBench/NaturalPlan IDs",
@@ -194,9 +198,13 @@ def main():
         payload["substitutions"] = ["Qwen + LoRA", "bounded workflow, frozen SFT self-CC-OPD",
                                     "HF rollouts on one GPU"]
         payload.pop("cmdpo_data")
+    if args.rtmed_data and args.rtmed_data.is_dir() and (args.rtmed_data / "manifest.json").exists():
+        manifest = json.loads((args.rtmed_data / "manifest.json").read_text(encoding="utf8"))
+        payload["cmdpo_world_seed"] = manifest.get("world_seed",0)
+        payload["cmdpo_selection"] = ("paired_intersection" if manifest.get("paired") else manifest["mode"])
     payload["protocols"] = {k:v for k,v in payload["protocols"].items() if k in args.lines}
     if args.frozen_cipt:
-        payload["protocols"]["cipt"] = "compiled_sft_v7_frozen_v1"
+        payload["protocols"]["cipt"] = "compiled_sft_v11_frozen_v1"
     if args.challenge_worlds:
         payload["challenge_worlds"] = args.challenge_worlds
         payload["coupled"] = args.coupled
@@ -214,7 +222,7 @@ def main():
         payload["rtmed_manifest_present"] = (args.rtmed_data / "manifest.json").is_file()
         if args.paired_editors:
             payload["rewrite_manifest_present"] = (args.rtmed_data / "rewrite" / "manifest.json").is_file()
-        payload["protocols"]["cmdpo"] = "rtmed_paired_v10" if args.paired_editors else "rtmed_order_v10"
+        payload["protocols"]["cmdpo"] = "rtmed_paired_v11" if args.paired_editors else "rtmed_order_v11"
     args.plan.parent.mkdir(parents=True, exist_ok=True)
     args.plan.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
     print(f"{len(jobs)} jobs, seeds={args.seeds}; plan: {args.plan}; execution={args.execute}")

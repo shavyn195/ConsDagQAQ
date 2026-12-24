@@ -1,6 +1,8 @@
 """训练循环的通用件：优化器、调度、梯度累积、checkpoint（只存 LoRA adapter + optimizer state）。"""
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 import os
 import random
@@ -64,6 +66,17 @@ def _finish_checkpoint(run_dir: Path) -> None:
     ready.unlink()
 
 
+def adapter_digest(folder: Path) -> str:
+    """Bind each optimizer/RNG state to the exact staged adapter, including its config."""
+    h = hashlib.sha256()
+    for path in sorted(folder.iterdir()):
+        if path.is_file() and path.suffix in (".bin", ".safetensors", ".json"):
+            h.update(path.name.encode("utf-8"))
+            with path.open("rb") as stream:
+                h.update(hashlib.file_digest(stream, "sha256").digest())
+    return h.hexdigest()
+
+
 def save_checkpoint(run_dir: Path, model, optimizer, scheduler, step: int, extra: dict | None = None) -> None:
     """保存 LoRA adapter + 优化器/调度器状态；只存 adapter，不存全参。"""
     run_dir = Path(run_dir)
@@ -73,8 +86,17 @@ def save_checkpoint(run_dir: Path, model, optimizer, scheduler, step: int, extra
     pending = run_dir / ".checkpoint-pending"
     pending.mkdir(exist_ok=True)
     target.save_pretrained(pending / "adapter")
+    # PEFT serializes the set of LoRA targets in process-dependent order.
+    # Stabilize this unordered field only, before binding weights to optimizer state.
+    config_path = pending / "adapter" / "adapter_config.json"
+    if config_path.is_file():
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+        if isinstance(config.get("target_modules"), list):
+            config["target_modules"].sort()
+            config_path.write_text(json.dumps(config, indent=2, sort_keys=True) + "\n",
+                                   encoding="utf-8", newline="\n")
     tmp = pending / "trainer_state.pt"
-    torch.save({"step": step, "optimizer": optimizer.state_dict(), "scheduler": scheduler.state_dict() if scheduler else None,
+    torch.save({"step": step, "adapter_digest": adapter_digest(pending / "adapter"), "optimizer": optimizer.state_dict(), "scheduler": scheduler.state_dict() if scheduler else None,
                 "rng": {"python": random.getstate(), "torch": torch.get_rng_state(),
                         "cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
                         "numpy": np.random.get_state()},
@@ -98,8 +120,12 @@ def load_checkpoint(run_dir: Path, model, optimizer=None, scheduler=None, map_lo
     run_dir = Path(run_dir)
     _finish_checkpoint(run_dir)
     if not (run_dir / "trainer_state.pt").exists():
+        if (run_dir / "adapter" / "adapter_config.json").exists():
+            raise RuntimeError(f"Orphan adapter without optimizer state in {run_dir}")
         return 0
     state = torch.load(run_dir / "trainer_state.pt", map_location=map_location or "cpu", weights_only=False)
+    if "adapter_digest" in state and state["adapter_digest"] != adapter_digest(run_dir / "adapter"):
+        raise RuntimeError(f"Checkpoint adapter/state mismatch: {run_dir}")
     if hasattr(model, "peft_config"):
         weights = _adapter_weights(run_dir / "adapter")
         if weights is None:

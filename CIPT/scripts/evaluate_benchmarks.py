@@ -7,6 +7,7 @@ No training gold/reference field is passed to either model backend.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -19,7 +20,43 @@ from common.runtime import set_seed
 
 
 def read_rows(path):
-    return [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
+    # JSON permits U+2028 and U+0085 *inside* a response. Only split at physical lines.
+    with Path(path).open(encoding="utf-8") as handle:
+        return [json.loads(line) for line in handle if line.strip()]
+
+
+def row_seed(seed, item_id, sample=0):
+    key = json.dumps([seed, item_id, sample], ensure_ascii=False).encode()
+    return int.from_bytes(hashlib.sha256(key).digest()[:4], "big")
+
+
+def resume_cache(path, expected):
+    """Accept only complete JSON records. Quarantine a torn final write, never skip interior corruption."""
+    if not path.exists():
+        return set()
+    done = set()
+    with path.open("rb+") as handle:
+        while True:
+            start = handle.tell()
+            line = handle.readline()
+            if not line:
+                break
+            try:
+                row = json.loads(line)
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                if line.endswith(b"\n"):
+                    raise ValueError("Corrupt complete generation record") from None
+                path.with_suffix(".partial").write_bytes(line)
+                handle.truncate(start)
+                break
+            key = row["id"], row["sample"]
+            if key in done or key not in expected or not isinstance(row["response"], str):
+                raise ValueError("Unexpected or repeated generation record")
+            done.add(key)
+            if not line.endswith(b"\n"):
+                handle.write(b"\n")
+                break
+    return done
 
 
 def chat_prompt(tokenizer, row):
@@ -47,16 +84,19 @@ def generate(args, rows, cfg):
         if adapter:
             kwargs["max_lora_rank"] = max(8, int(json.loads((adapter / "adapter_config.json").read_text())["r"]))
         llm = LLM(**kwargs)
-        params = SamplingParams(n=args.samples, temperature=args.temperature, top_p=args.top_p,
-                                max_tokens=args.max_tokens, seed=args.seed)
-        outputs = llm.generate(prompts, params, lora_request=LoRARequest("eval", 1, str(adapter)) if adapter else None)
-        if len(outputs) != len(rows):
-            raise RuntimeError("vLLM output cardinality mismatch")
-        for row, output in zip(rows, outputs):
-            if len(output.outputs) != args.samples:
-                raise RuntimeError("vLLM sample cardinality mismatch")
-            for i, item in enumerate(output.outputs):
-                yield {"id": row["id"], "sample": i, "response": item.text}
+        request = LoRARequest("eval", 1, str(adapter)) if adapter else None
+        for start in range(0, len(rows), 32):
+            chunk = rows[start:start+32]
+            params = [SamplingParams(n=args.samples, temperature=args.temperature, top_p=args.top_p,
+                                     max_tokens=args.max_tokens, seed=row_seed(args.seed, r["id"])) for r in chunk]
+            outputs = llm.generate(prompts[start:start+32], params, lora_request=request)
+            if len(outputs) != len(chunk):
+                raise RuntimeError("vLLM output cardinality mismatch")
+            for row, output in zip(chunk, outputs):
+                if len(output.outputs) != args.samples:
+                    raise RuntimeError("vLLM sample cardinality mismatch")
+                for i, item in enumerate(output.outputs):
+                    yield {"id": row["id"], "sample": i, "response": item.text}
     else:
         import torch
         from common.modeling import load_causal_lm, load_peft
@@ -73,6 +113,7 @@ def generate(args, rows, cfg):
                           "pad_token_id": tokenizer.pad_token_id}
                 if args.temperature > 0:
                     kwargs.update(temperature=args.temperature, top_p=args.top_p, top_k=0)
+                torch.manual_seed(row_seed(args.seed, row["id"], sample))
                 with torch.inference_mode():
                     output = model.generate(**batch, **kwargs)
                 text = tokenizer.decode(output[0, batch.input_ids.shape[1]:], skip_special_tokens=True)
@@ -113,20 +154,16 @@ def main():
         adapter = _resolve_adapter(args.adapter)
         if args.adapter and adapter is None:
             raise FileNotFoundError(args.adapter)
-        bind_run(args.out, {"protocol": "official_eval_v6", "data": fingerprint_files([args.data]),
+        if responses_path.exists() and not (args.out / "experiment.identity.json").exists():
+            raise ValueError("Response cache missing generation identity")
+        bind_run(args.out, {"protocol": "official_eval_v11_seed_by_id", "data": fingerprint_files([args.data]),
                  "config": cfg.raw, "model_key": args.model_key, "seed": args.seed,
                  "adapter": fingerprint_files(sorted(adapter.glob("*"))) if adapter else None,
                  "decoding": {k: getattr(args, k) for k in ("backend", "samples", "temperature", "top_p", "max_tokens", "max_model_len")}})
-        done = set()
-        if responses_path.exists():
-            for row in read_rows(responses_path):
-                key = row["id"], row["sample"]
-                if key in done or not isinstance(row["response"], str):
-                    raise ValueError("Corrupt response cache")
-                done.add(key)
         expected = {(r["id"], k) for r in rows for k in range(args.samples)}
-        if not done <= expected:
-            raise ValueError("Cached responses do not match input")
+        if len(expected) != len(rows)*args.samples:
+            raise ValueError("Duplicate benchmark IDs")
+        done = resume_cache(responses_path, expected)
         pending = [r for r in rows if any((r["id"], k) not in done for k in range(args.samples))]
         set_seed(args.seed)
         # Incremental writes preserve evidence on interruption. Scoring keeps a full denominator.
@@ -136,6 +173,9 @@ def main():
                     continue
                 handle.write(json.dumps(record, ensure_ascii=False) + "\n")
                 handle.flush()
+                done.add((record["id"], record["sample"]))
+        if done != expected:
+            raise RuntimeError("Incomplete generation, rerun with unchanged settings")
     if args.stage in ("score", "all"):
         identity_file = args.out / "experiment.identity.json"
         identity = json.loads(identity_file.read_text(encoding="utf-8")) if identity_file.exists() else None
@@ -144,11 +184,15 @@ def main():
         if identity and (identity["data"] != fingerprint_files([args.data]) or
                          identity["decoding"]["samples"] != args.samples):
             raise ValueError("Scoring data/sample count differs from generation identity")
+        responses = read_rows(responses_path)
+        expected = {(r["id"], k) for r in rows for k in range(args.samples)}
+        if len(responses) != len(rows)*args.samples or {(r["id"], r["sample"]) for r in responses} != expected:
+            raise ValueError("Incomplete or mismatched cache. No judge requests sent.")
         if rows[0]["benchmark"] in ("followbench", "infobench", "complexbench", "cfbench"):
             from common.tongyi_judge import load_keys
             load_keys("tongyi")
         set_seed(args.seed)
-        metrics = score_samples(rows, read_rows(responses_path), args.samples)
+        metrics = score_samples(rows, responses, args.samples)
         if metrics["n_missing"]:
             raise RuntimeError("Incomplete generation cache. Resume the generation stage before scoring.")
         if rows[0]["benchmark"] == "travelplanner":
@@ -167,6 +211,9 @@ def main():
         tmp.write_text(json.dumps(metrics, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         tmp.replace(args.out / destination)
         if metrics.get("accuracy") is None:
+            prior = args.out / "metrics.json"
+            if prior.exists():
+                prior.replace(args.out / "prior_metrics.json")
             raise RuntimeError("No valid judge decisions in a sample round. See invalid_judge_round.json")
         print(json.dumps({k: v for k, v in metrics.items() if k not in ("rows", "data")}))
 

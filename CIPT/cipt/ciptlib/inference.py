@@ -70,6 +70,17 @@ def select_verified(world: dict, baseline: list[str], constraints: list[dict], c
     return {"accepted": True, "script": script, "workflow": workflow, "edit_cost": cost, "logp": -neg_lp}
 
 
+def verify_with_baseline(world, baseline, constraints, candidates):
+    """Diagnostic at fixed verification budget K. Spend one check on G0, then at most K-1 edits."""
+    if not candidates:
+        raise ValueError("A positive verification budget is required")
+    # G0 is the unique cost-zero workflow. Its likelihood cannot decide a tie
+    # between different workflows. No caller supplies the original gold constraints.
+    if feasible(world, baseline, constraints):
+        return {"accepted":True, "workflow":list(baseline), "script":[], "edit_cost":0}
+    return select_verified(world, baseline, constraints, candidates[:-1])
+
+
 @torch.no_grad()
 def evaluate_generated(cfg, model, tok, records: list[dict], constraints: str = "predicted", candidates: int = 1) -> dict:
     """All-denominator generation metrics; explicit, implicit and unconstrained xN.
@@ -144,7 +155,8 @@ def evaluate_generated(cfg, model, tok, records: list[dict], constraints: str = 
         n = max(1, counts["n_total"])
         counts["n_false_accept"] = counts["n_accepted"] - counts["n_success"]
         counts["n_success_noop"] = sum(row["success"] and row.get("edit_cost") == 0 for row in rows if row["form"] == form)
-        forms[form] = {**counts, "false_accept_all": counts["n_false_accept"] / n, "success_all": counts["n_success"] / n,
+        from .paired_metrics import edit_diagnostics
+        forms[form] = {**counts, "edits": edit_diagnostics(records, rows, form), "false_accept_all": counts["n_false_accept"] / n, "success_all": counts["n_success"] / n,
                        "compile_coverage": counts["n_compiled"] / n, "acceptance_all": counts["n_accepted"] / n,
                        "rejection_all": 1 - counts["n_accepted"] / n,
                        "mean_accepted_edit_cost": counts["edit_cost_sum"] / max(1, counts["n_accepted"])}

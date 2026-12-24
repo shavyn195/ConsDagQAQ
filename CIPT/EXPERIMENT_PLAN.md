@@ -1,5 +1,5 @@
-> 当前入口为 [V10 复现审计、4060 实测和正式实验条件](docs/REPRODUCTION_V10.md)。旧旅行标签禁止直接复用。正式 API 配对数据尚未齐备，A800 未验收。
-> [V9 教师与训练对照](docs/CM_CC_REPRODUCTION_V9.md) · [V8 冻结提案实验](docs/CIPT_CHALLENGE_V8.md) · [V7 公式对照](docs/PAPER_ALIGNMENT_V7.md)。下方为历史记录。
+> 当前入口为 [V11 本机验收、失败样本与正式命令](docs/REPRODUCTION_V11.md)。更新了损失归一化、断点检查和评测恢复逻辑。正式 RT-MED 清单尚缺，未做 A800 验证。
+> [V10 论文核对和数据审计](docs/REPRODUCTION_V10.md) · [V9 教师与训练对照](docs/CM_CC_REPRODUCTION_V9.md) · [V7 公式对照](docs/PAPER_ALIGNMENT_V7.md)。下方为历史记录。
 
 # 旧版执行口径（2026-12-23）
 

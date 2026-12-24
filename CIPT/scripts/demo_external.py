@@ -9,7 +9,7 @@ import run_stage as rs
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--with-judges", action="store_true", help="Also test four Qwen-Max evaluation suites")
-    ap.add_argument("--root", type=Path, default=Path("runs/demo_external_v10"))
+    ap.add_argument("--root", type=Path, default=Path("runs/demo_external_v11"))
     args = ap.parse_args()
     data = rs.ROOT / "data/processed/benchmarks/official_eval_v6"
     suites = ["ifeval", "ifbench", "muldimif", "planbench", "naturalplan", "travelplanner"]
@@ -18,8 +18,8 @@ if __name__ == "__main__":
     for suite in suites:
         cc = suite not in ("planbench", "naturalplan", "travelplanner")
         model = "cc_opd.student" if cc else "cmd_dpo.backbone"
-        adapter = ("runs/ccopd/table_teacher_v5/rtx4060/demo/seed0/distill_cc_opd" if cc else
-                   "runs/cmdpo/rtmed_order_v10/rtx4060/probe/seed0/cm_dpo")
+        adapter = ("runs/ccopd/table_teacher_v5/rtx4060/local_v11/seed0/distill_cc_opd" if cc else
+                   "runs/cmdpo/dual_domain_v11/rtx4060/local_v11/seed0/cm_dpo")
         root = rs.ROOT / args.root / suite
         root.mkdir(parents=True, exist_ok=True)
         path = root / "one.jsonl"

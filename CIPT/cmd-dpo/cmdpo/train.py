@@ -17,7 +17,7 @@ from common.runtime import autocast
 from common.modeling import enable_gradient_checkpointing, load_causal_lm, load_peft, no_cache, trainable_parameters
 from common.training import epoch_slice, finish_step, load_checkpoint, make_optimizer, save_checkpoint, warmup_constant
 from . import data as D
-from .objective import PAPER, cm_dpo_loss, sequence_logps, sft_loss
+from .objective import PAPER, cm_dpo_loss, sequence_logps
 
 
 def _total_steps(steps: int | None, epochs: int, n: int, eff_batch: int) -> int:
@@ -45,6 +45,26 @@ def _supervised_head(model, batch):
     return logits, labels[:, -n:], mask[:, -n:]
 
 
+def backward_sft_window(cfg, model, device, encoded, per, pad_id):
+    """One effective batch, one response-token denominator, including EOS and partial batches."""
+    if per < 1 or not encoded or any(ex is None for ex in encoded):
+        raise ValueError("Missing or overlength SFT example")
+    counts = [sum(m and y != -100 for m, y in zip(ex["response_mask"][1:], ex["labels"][1:]))
+              for ex in encoded]
+    if not all(counts):
+        raise ValueError("SFT example has no supervised response tokens")
+    total = sum(counts)
+    value = 0.0
+    for i in range(0, len(encoded), per):
+        batch = D.collate(encoded[i:i+per], pad_id)
+        batch = {k: v.to(device) for k, v in batch.items()}
+        with autocast(cfg, device), no_cache(model):
+            loss = -sequence_logps(*_supervised_head(model, batch)).sum() / total
+        loss.backward()
+        value += loss.detach().item()
+    return value
+
+
 def run_sft(cfg, *, data_path: str, run_dir: str, steps: int | None = None, epochs: int | None = None,
             lr: float | None = None, trace: bool = True, log: RunLogger | None = None, seed: int = 0) -> dict:
     """Stage 1：在带 reasoning trace 的 gold 计划上做 SFT（LoRA）。trace=False 时只训最终计划。"""
@@ -66,29 +86,18 @@ def run_sft(cfg, *, data_path: str, run_dir: str, steps: int | None = None, epoc
                                                                "device": cfg.name, "seed": seed})
     step, t0 = start, time.time()
     while step < total:
-        losses = []
         window = supervised_window(len(records), step, per * accum, seed)
-        for mb in range(accum):
-            examples = []
-            for idx in window[mb * per:(mb + 1) * per]:
-                r = records[idx]
-                ex = D.encode_example(tok, r["system_prompt"], r["query"], r["target_with_trace" if trace else "target"], tcfg["max_len"])
-                if ex is None:
-                    raise ValueError(f"Overlength CM SFT example {idx}")
-                examples.append(ex)
-            if not examples:
-                continue
-            batch = D.collate(examples, tok.pad_token_id)
-            batch = {k: v.to(device) for k, v in batch.items()}
-            with autocast(cfg, device), no_cache(model):
-                loss = sft_loss(*_supervised_head(model, batch))
-            (loss * (len(examples) / len(window))).backward()
-            losses.append(loss.item())
-        if not losses:
-            raise RuntimeError(f"本步没有任何可用样本（检查 max_len={tcfg['max_len']} 是否小于 prompt+target 长度）")
+        encoded = []
+        for idx in window:
+            r = records[idx]
+            ex = D.encode_example(tok, r["system_prompt"], r["query"], r["target_with_trace" if trace else "target"], tcfg["max_len"])
+            if ex is None:
+                raise ValueError(f"Overlength CM SFT example {idx}")
+            encoded.append(ex)
+        loss = backward_sft_window(cfg, model, device, encoded, per, tok.pad_token_id)
         gn = finish_step(opt, sch)
         step += 1
-        log.log(step, loss=sum(losses) / max(1, len(losses)), grad_norm=gn, lr=sch.get_last_lr()[0], time=round(time.time() - t0, 1))
+        log.log(step, loss=loss, grad_norm=gn, lr=sch.get_last_lr()[0], time=round(time.time() - t0, 1))
         if step % min(50, max(1, total // 10)) == 0 or step == total:
             save_checkpoint(run_dir, model, opt, sch, step)
     log.close()
@@ -148,13 +157,13 @@ def run_dpo(cfg, *, data_path: str, sft_dir: str, run_dir: str, steps: int | Non
             (out["loss"] * (len(idxs) / len(window))).backward()
             n_mb += 1
             for k in agg:
-                agg[k] += float(out[k])
+                agg[k] += float(out[k].detach()) * len(idxs)
         if n_mb == 0:
             raise RuntimeError("本步没有任何可用样本（检查 max_len 是否小于 prompt 长度）")
         gn = finish_step(opt, sch)
         step += 1
-        log.log(step, loss=agg["loss"] / n_mb, l_hard=agg["l_hard"] / n_mb, l_soft=agg["l_soft"] / n_mb,
-                acc=agg["accuracies"] / n_mb, grad_norm=gn, lr=sch.get_last_lr()[0], time=round(time.time() - t0, 1))
+        log.log(step, loss=agg["loss"] / len(window), l_hard=agg["l_hard"] / len(window), l_soft=agg["l_soft"] / len(window),
+                acc=agg["accuracies"] / len(window), grad_norm=gn, lr=sch.get_last_lr()[0], time=round(time.time() - t0, 1))
         if step % min(50, max(1, total // 10)) == 0 or step == total:
             save_checkpoint(run_dir, policy, opt, sch, step)
     log.close()

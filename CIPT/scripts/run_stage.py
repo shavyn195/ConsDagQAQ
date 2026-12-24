@@ -29,7 +29,7 @@ if sys.platform == "win32":
     ENV["PYTHONPATH"] = str(ROOT / "scripts/windows_sdpa") + os.pathsep + ENV["PYTHONPATH"]
 PY = sys.executable
 PROTOCOL = "table_teacher_v5"
-CMDPO_PROTOCOL = "dual_domain_v10"
+CMDPO_PROTOCOL = "dual_domain_v11"
 DATA_SEED = 0  # 数据划分固定 seed 0；训练 seed 由 --seed 控制（多 seed 共用同一份数据切分）
 
 
@@ -42,7 +42,7 @@ def steps_for(stage: str, device: str, with_teacher: bool, seed: int) -> list[tu
     suffix = f"{PROTOCOL}/{device}/{mode}"
     cmdpo_root = f"runs/cmdpo/{CMDPO_PROTOCOL}/{device}/{mode}/seed{seed}"
     ccopd_root = f"runs/ccopd/table_teacher_v5/{device}/{mode}/seed{seed}"
-    cipt_root = f"runs/cipt/compiled_sft_v7/{device}/{mode}/seed{seed}"
+    cipt_root = f"runs/cipt/compiled_sft_v11/{device}/{mode}/seed{seed}"
     cmdpo_data_size = (["--target-pairs", "48", "--target-eval", ("4" if mode == "demo" else "16")] if mode in ("demo", "smoke") else
                        ["--target-pairs", "15000", "--target-eval", "3000"])
     retail_demo = ["--retail-world", '{"products_per_category":4}'] if mode in ("demo", "smoke") else []
@@ -180,8 +180,8 @@ def steps_for(stage: str, device: str, with_teacher: bool, seed: int) -> list[tu
 
 
 def _cmd_hash(cmd: list[str]) -> str:
-    """命令指纹（去掉解释器路径：4060 与服务器不同）——涵盖 device-config、run-root 与 seed 等全部参数。"""
-    return hashlib.sha256(" ".join(cmd[1:]).encode()).hexdigest()[:16]
+    """Hash the interpreter and all argument boundaries."""
+    return hashlib.sha256(json.dumps(cmd, ensure_ascii=False).encode()).hexdigest()[:16]
 
 
 def expected_outputs(step, cmd):
@@ -201,6 +201,8 @@ def expected_outputs(step, cmd):
                 for variant in ("original", "rephrased") for file in ["preference.json",*[f"generated_{k}.json" for k in ks]]]]
     if step.endswith("_generate") or step.endswith("_score"):
         return [ROOT / arg("--out") / ("responses.jsonl" if step.endswith("_generate") else "metrics.json")]
+    if step == "cipt_release_prepare":
+        return [ROOT / arg("--out") / p for p in ("pairs.jsonl", "stats.json")]
     if step in ("cmdpo_prepare", "ccopd_prepare", "cipt_prepare"):
         files = {"cmdpo_prepare": ["pairs.jsonl", "sft.jsonl", "eval.jsonl", "manifest.json"],
                  "ccopd_prepare": ["train.jsonl", "eval_ids.json", "hir.jsonl"] + ([] if "--full-hir" in cmd else ["eval.jsonl"]),
@@ -226,7 +228,59 @@ def expected_outputs(step, cmd):
                        "distill_opd" if "--no-shaping" in cmd else
                        "distill_self_cc_opd" if "--skip-teacher" in cmd else "distill_cc_opd"),
            "sft": "planner_sft" if "run_cipt.py" in cmd[1] else "sft", "dpo": arg("--label", "cm_dpo")}.get(stage)
-    return [root / arm / p for p in ("trainer_state.pt", "adapter/adapter_model.safetensors")] if arm else []
+    return [root / arm / p for p in ("trainer_state.pt", "adapter/adapter_model.safetensors", "adapter/adapter_config.json")] if arm else []
+
+
+def artifact_hashes(paths, *, allow_empty=False):
+    out = {}
+    for path in paths:
+        if not path.is_file() or (not path.stat().st_size and not allow_empty):
+            return None
+        with path.open("rb") as stream:
+            out[str(path)] = hashlib.file_digest(stream, "sha256").hexdigest()
+    return out
+
+
+def dependency_files(step, cmd):
+    def arg(key):
+        return cmd[cmd.index(key) + 1] if key in cmd else None
+
+    files = []
+    if step == "cipt_release_prepare":
+        files.append(ROOT / arg("--data") / "pairs.jsonl")
+    if step.endswith("_score"):
+        files += [ROOT / arg("--out") / p for p in ("responses.jsonl","experiment.identity.json")]
+    if step.endswith(("_score","_generate")):
+        files.append(ROOT / arg("--data"))
+    if arg("--data") and arg("--stage") in ("sft","dpo","cipt","compiler","teacher","distill","eval"):
+        files.extend(sorted((ROOT / arg("--data")).glob("*.json*")))
+    if step in ("cipt_challenge_audit","cipt_coupled_audit"):
+        folder = ROOT / arg("--folder")
+        files.extend([folder / "summary.json", ROOT / arg("--data") / "pairs.jsonl",
+                      *sorted(folder.glob("*/*/generated_*.json"))])
+    if step == "cipt_compare_caps":
+        files.extend(ROOT / arg(key) / "audit.json" for key in ("--original", "--stress"))
+    adapters = [ROOT / arg(key) for key in ("--adapter","--eval-adapter") if arg(key) and arg(key)!="base"]
+    if arg("--run-root"):
+        root, task = ROOT / arg("--run-root"), arg("--stage")
+        if step in ("cipt_challenge","cipt_coupled"):
+            files.extend(ROOT / arg(flag) / "pairs.jsonl" for flag in ("--training-data","--eval-data"))
+            adapters.extend(root / arm for arm in ["compiler", *cmd[cmd.index("--arms")+1:]])
+        if task == "dpo" or (task=="eval" and cmd[1].endswith("run_cm_dpo.py") and not arg("--eval-adapter")):
+            adapters.append(root / "sft")
+            if task == "eval":
+                adapters.append(root / (arg("--label") or "cm_dpo"))
+        if task == "distill" and "--skip-teacher" not in cmd:
+            adapters.append(root / "teacher")
+        if cmd[1].endswith("run_cipt.py") and task in ("sft","cipt","eval"):
+            adapters.append(root / "compiler")
+            if task != "sft":
+                adapters.append(root / "planner_sft")
+            if task == "eval":
+                adapters.append(root / (arg("--label") or "cipt"))
+    for folder in adapters:
+        files.extend(folder / "adapter" / f for f in ("adapter_config.json","adapter_model.safetensors"))
+    return files
 
 
 def run(step: str, cmd: list[str], stage: str, log_dir: Path, force: bool, seed: int) -> bool:
@@ -235,10 +289,16 @@ def run(step: str, cmd: list[str], stage: str, log_dir: Path, force: bool, seed:
     outputs = expected_outputs(step, cmd)
     h, ch = code_hash(), _cmd_hash(cmd)
     partial = any((p.parent / ".checkpoint-pending/READY").exists() for p in outputs)
-    if outputs and not partial and all(p.is_file() and p.stat().st_size > 0 for p in outputs) and marker.exists() and not force and json.loads(marker.read_text()).get("code_hash") == h \
-            and json.loads(marker.read_text()).get("cmd_hash") == ch:
-        print(f"[skip] {step}（已完成且代码与运行参数均未变）")
-        return True
+    deps = artifact_hashes(dependency_files(step, cmd), allow_empty=True)
+    if outputs and not partial and marker.exists() and not force and deps is not None:
+        try:
+            done = json.loads(marker.read_text(encoding="utf8"))
+        except json.JSONDecodeError:
+            done = {}
+        if (done.get("code_hash") == h and done.get("cmd_hash") == ch and done.get("inputs") == deps
+                and done.get("outputs") and done["outputs"] == artifact_hashes(outputs)):
+            print(f"[skip] {step} (verified inputs and outputs)")
+            return True
     marker.parent.mkdir(parents=True, exist_ok=True)
     log_dir.mkdir(parents=True, exist_ok=True)
     print(f"[run ] {step}: {' '.join(cmd)}")
@@ -255,7 +315,8 @@ def run(step: str, cmd: list[str], stage: str, log_dir: Path, force: bool, seed:
         print(f"[FAIL] {step} exited without all expected artifacts", file=sys.stderr)
         return False
     tmp = marker.with_suffix(".pending")
-    tmp.write_text(json.dumps({"code_hash": h, "cmd_hash": ch, "time": time.time(), "seconds": round(time.time() - t0, 1)}))
+    tmp.write_text(json.dumps({"code_hash": h, "cmd_hash": ch, "inputs": deps,
+                               "outputs": artifact_hashes(outputs), "time": time.time(), "seconds": round(time.time() - t0, 1)}))
     tmp.replace(marker)
     print(f"[done] {step}  {round(time.time() - t0, 1)}s")
     return True

@@ -1,0 +1,571 @@
+{
+  "purpose": "Offline RTX 4060 local validation only, Qwen3-0.6B LoRA r8. CM procedural control. CC rules-only.",
+  "review_code": "59a8dbecce2d",
+  "cm": {
+    "eval_base": {
+      "n": 4,
+      "pr": 0.0,
+      "dr": 0.0,
+      "by_domain": {
+        "retail": {
+          "n": 2,
+          "pr": 0.0,
+          "dr": 0.0,
+          "soft_mean": null
+        },
+        "travel": {
+          "n": 2,
+          "pr": 0.0,
+          "dr": 0.0,
+          "soft_mean": null,
+          "robust_pr": 0.0,
+          "paper_only_passes": 0
+        }
+      },
+      "soft_mean": null,
+      "violations": {
+        "cost": 0,
+        "time": 0,
+        "pace": 0,
+        "feature": 0,
+        "compat": 0
+      },
+      "parse_failure": 4
+    },
+    "eval_cm_dpo": {
+      "n": 4,
+      "pr": 0.25,
+      "dr": 0.75,
+      "by_domain": {
+        "retail": {
+          "n": 2,
+          "pr": 0.0,
+          "dr": 1.0,
+          "soft_mean": null
+        },
+        "travel": {
+          "n": 2,
+          "pr": 0.5,
+          "dr": 0.5,
+          "soft_mean": 0.14285714285714285,
+          "robust_pr": 0.5,
+          "paper_only_passes": 0
+        }
+      },
+      "soft_mean": 0.14285714285714285,
+      "violations": {
+        "cost": 1,
+        "time": 0,
+        "pace": 0,
+        "feature": 1,
+        "compat": 0
+      },
+      "parse_failure": 1
+    },
+    "eval_sft": {
+      "n": 4,
+      "pr": 0.25,
+      "dr": 1.0,
+      "by_domain": {
+        "retail": {
+          "n": 2,
+          "pr": 0.0,
+          "dr": 1.0,
+          "soft_mean": null
+        },
+        "travel": {
+          "n": 2,
+          "pr": 0.5,
+          "dr": 1.0,
+          "soft_mean": 0.14285714285714285,
+          "robust_pr": 0.5,
+          "paper_only_passes": 0
+        }
+      },
+      "soft_mean": 0.14285714285714285,
+      "violations": {
+        "cost": 2,
+        "time": 0,
+        "pace": 0,
+        "feature": 1,
+        "compat": 0
+      },
+      "parse_failure": 0
+    }
+  },
+  "cc": {
+    "eval_base": {
+      "arm": "base",
+      "n": 4,
+      "strict_prompt_pass": 0,
+      "strict_prompt_rate": 0.0,
+      "strict_instr_pass": 1,
+      "strict_instr_rate": 0.043478260869565216,
+      "unsupported": 0,
+      "max_new_tokens": 96
+    },
+    "eval_cc_opd": {
+      "arm": "cc_opd",
+      "n": 4,
+      "strict_prompt_pass": 0,
+      "strict_prompt_rate": 0.0,
+      "strict_instr_pass": 1,
+      "strict_instr_rate": 0.043478260869565216,
+      "unsupported": 0,
+      "max_new_tokens": 96
+    },
+    "eval_opd_vanilla": {
+      "arm": "opd_vanilla",
+      "n": 4,
+      "strict_prompt_pass": 0,
+      "strict_prompt_rate": 0.0,
+      "strict_instr_pass": 0,
+      "strict_instr_rate": 0.0,
+      "unsupported": 0,
+      "max_new_tokens": 96
+    },
+    "eval_teacher": {
+      "arm": "teacher",
+      "n": 4,
+      "strict_prompt_pass": 0,
+      "strict_prompt_rate": 0.0,
+      "strict_instr_pass": 2,
+      "strict_instr_rate": 0.08695652173913043,
+      "unsupported": 0,
+      "max_new_tokens": 96
+    }
+  },
+  "training": {
+    "ccopd_distill": {
+      "logged_steps": 1,
+      "last": {
+        "trajectories": 8,
+        "updates": 1,
+        "loss": "-0.8832",
+        "ratio_mean": "1",
+        "clipfrac": "0",
+        "grad_norm": "4.368",
+        "reward_mean": "0.8832",
+        "time": "10.2"
+      }
+    },
+    "ccopd_opd_vanilla": {
+      "logged_steps": 1,
+      "last": {
+        "trajectories": 8,
+        "updates": 1,
+        "loss": "-0.0009908",
+        "ratio_mean": "1",
+        "clipfrac": "0",
+        "grad_norm": "0.1091",
+        "reward_mean": "0.0009908",
+        "time": "8.1"
+      }
+    },
+    "ccopd_teacher": {
+      "logged_steps": 8,
+      "last": {
+        "trajectories": 8,
+        "updates": 1,
+        "nonzero_advantages": 2,
+        "loss": "0",
+        "reward": "0.125",
+        "grad_norm": "0.4165",
+        "time": "64.4"
+      }
+    },
+    "cmdpo_dpo": {
+      "logged_steps": 1,
+      "last": {
+        "loss": "0.6957",
+        "l_hard": "0.6957",
+        "l_soft": "0",
+        "acc": "1",
+        "grad_norm": "6.622",
+        "lr": "5e-07",
+        "time": "11.1"
+      }
+    },
+    "cmdpo_sft": {
+      "logged_steps": 24,
+      "last": {
+        "loss": "0.1006",
+        "grad_norm": "0.2378",
+        "lr": "0.00015",
+        "time": "116.5"
+      }
+    },
+    "release_compiler": {
+      "loss": "8.756e-05",
+      "grad_norm": "0.001819",
+      "time": "97.8"
+    },
+    "release_sft": {
+      "loss": "0.5597",
+      "grad_norm": "22.89",
+      "time": "52.8"
+    },
+    "release_cipt": {
+      "loss": "3.799",
+      "l_pair": "1.345",
+      "l_flip": "2.303",
+      "l_inv": "0",
+      "l_sft": "1.512",
+      "flip_rate": "0",
+      "grad_norm": "65.41",
+      "time": "41.5"
+    }
+  },
+  "cm_resume": {
+    "tensors": 224,
+    "bitwise_equal": 224,
+    "max_abs_error": 0.0,
+    "state_match": {
+      "step": true,
+      "optimizer": true,
+      "scheduler": true,
+      "adapter_digest": true
+    },
+    "adapter_matches_own_checkpoint": [
+      true,
+      true
+    ],
+    "steps": [
+      2,
+      2
+    ]
+  },
+  "replay": {
+    "protocol": "rtmed_v1",
+    "world_seed": 5370010,
+    "generation": "rtmed_chat_v4",
+    "verifier": "paper_order_v10",
+    "editor_model": "deepseek-v4-pro",
+    "editor_thinking": false,
+    "draft_model": "qwen-max",
+    "paired": false,
+    "selection": "minimal_before_rewrite",
+    "source_raw_sha256": "a48c7a30cdaa4b912511104069fa3b30740ffa9b5b024f670e08a847bcf11584",
+    "replay_api_requests": 0,
+    "domains": {
+      "travel": {
+        "world_trials": 8,
+        "raw_drafts": 7,
+        "retained": 1,
+        "reasons": {
+          "editor_infeasible": 4,
+          "draft_feasible": 2,
+          "accepted": 1,
+          "explicit_or_empty_query": 1
+        },
+        "acceptance_per_draft": 0.14285714285714285,
+        "paired_audit": {
+          "minimal_verified": 1,
+          "minimal_trace_max": 2363,
+          "minimal_trace_over_4096": 0,
+          "minimal_chosen_max": 2332,
+          "minimal_chosen_over_4096": 0,
+          "minimal_rejected_max": 2242,
+          "minimal_rejected_over_4096": 0,
+          "rewrite_verified": 1,
+          "rewrite_trace_max": 2421,
+          "rewrite_trace_over_4096": 0,
+          "rewrite_chosen_max": 2375,
+          "rewrite_chosen_over_4096": 0,
+          "rewrite_rejected_max": 2242,
+          "rewrite_rejected_over_4096": 0
+        }
+      },
+      "retail": {
+        "world_trials": 8,
+        "raw_drafts": 8,
+        "retained": 3,
+        "reasons": {
+          "draft_feasible": 3,
+          "editor_infeasible": 1,
+          "accepted": 3,
+          "draft_schema": 1
+        },
+        "acceptance_per_draft": 0.375,
+        "paired_audit": {
+          "minimal_verified": 3,
+          "minimal_trace_max": 2118,
+          "minimal_trace_over_4096": 0,
+          "minimal_chosen_max": 2053,
+          "minimal_chosen_over_4096": 0,
+          "minimal_rejected_max": 2054,
+          "minimal_rejected_over_4096": 0,
+          "rewrite_verified": 1,
+          "rewrite_trace_max": 2128,
+          "rewrite_trace_over_4096": 0,
+          "rewrite_chosen_max": 2053,
+          "rewrite_chosen_over_4096": 0,
+          "rewrite_rejected_max": 2054,
+          "rewrite_rejected_over_4096": 0
+        }
+      }
+    },
+    "draft_budget": null,
+    "target_reached": false,
+    "audit_tokenizer": "models/.hf_home/tokenizer-Qwen3-4B-Instruct-2507"
+  },
+  "cipt": {
+    "compiler": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "exact_match": {
+        "explicit": [
+          12,
+          12
+        ],
+        "implicit": [
+          12,
+          12
+        ]
+      },
+      "unconstrained": {
+        "n": 6,
+        "valid_empty": 6,
+        "accuracy_all": 1.0
+      }
+    },
+    "retention": {
+      "total": 24,
+      "compiler_mismatch": 0,
+      "reversal_broken": 0,
+      "discard_rate": 0.0,
+      "by_kind_total": {
+        "recipient_swap": 12,
+        "release_tighten": 12
+      },
+      "by_kind_retained": {
+        "recipient_swap": 12,
+        "release_tighten": 12
+      },
+      "by_reversal_retained": {
+        "strict_feasibility": 12,
+        "necessity": 12
+      }
+    },
+    "cipt_predicted_generated": {
+      "explicit": {
+        "n_total": 12,
+        "n_compiled": 12,
+        "n_accepted": 8,
+        "n_success": 8,
+        "edit_cost_sum": 8,
+        "n_false_accept": 0,
+        "n_success_noop": 0,
+        "false_accept_all": 0.0,
+        "success_all": 0.6666666666666666,
+        "compile_coverage": 1.0,
+        "acceptance_all": 0.6666666666666666,
+        "rejection_all": 0.33333333333333337,
+        "mean_accepted_edit_cost": 1.0,
+        "edits": {
+          "required": 6,
+          "repaired": 2,
+          "unchanged_allowed": 6,
+          "preserved": 0,
+          "unnecessary_edits": 6,
+          "minimum_cost_success": 2,
+          "top1_generated": 12,
+          "distinct_top1": 1,
+          "constant_top1": true,
+          "worlds": 6,
+          "minimum_reversal": 0
+        }
+      },
+      "implicit": {
+        "n_total": 12,
+        "n_compiled": 12,
+        "n_accepted": 8,
+        "n_success": 8,
+        "edit_cost_sum": 8,
+        "n_false_accept": 0,
+        "n_success_noop": 0,
+        "false_accept_all": 0.0,
+        "success_all": 0.6666666666666666,
+        "compile_coverage": 1.0,
+        "acceptance_all": 0.6666666666666666,
+        "rejection_all": 0.33333333333333337,
+        "mean_accepted_edit_cost": 1.0,
+        "edits": {
+          "required": 6,
+          "repaired": 2,
+          "unchanged_allowed": 6,
+          "preserved": 0,
+          "unnecessary_edits": 6,
+          "minimum_cost_success": 2,
+          "top1_generated": 12,
+          "distinct_top1": 1,
+          "constant_top1": true,
+          "worlds": 6,
+          "minimum_reversal": 0
+        }
+      },
+      "unconstrained": {
+        "n_total": 6,
+        "n_compiled": 6,
+        "n_accepted": 6,
+        "n_success": 6,
+        "edit_cost_sum": 6,
+        "n_false_accept": 0,
+        "n_success_noop": 0,
+        "false_accept_all": 0.0,
+        "success_all": 1.0,
+        "compile_coverage": 1.0,
+        "acceptance_all": 1.0,
+        "rejection_all": 0.0,
+        "mean_accepted_edit_cost": 1.0,
+        "edits": {
+          "required": 0,
+          "repaired": 0,
+          "unchanged_allowed": 6,
+          "preserved": 0,
+          "unnecessary_edits": 6,
+          "minimum_cost_success": 0,
+          "top1_generated": 6,
+          "distinct_top1": 1,
+          "constant_top1": true
+        }
+      }
+    },
+    "planner_sft_predicted_generated": {
+      "explicit": {
+        "n_total": 12,
+        "n_compiled": 12,
+        "n_accepted": 8,
+        "n_success": 8,
+        "edit_cost_sum": 8,
+        "n_false_accept": 0,
+        "n_success_noop": 0,
+        "false_accept_all": 0.0,
+        "success_all": 0.6666666666666666,
+        "compile_coverage": 1.0,
+        "acceptance_all": 0.6666666666666666,
+        "rejection_all": 0.33333333333333337,
+        "mean_accepted_edit_cost": 1.0,
+        "edits": {
+          "required": 6,
+          "repaired": 2,
+          "unchanged_allowed": 6,
+          "preserved": 0,
+          "unnecessary_edits": 6,
+          "minimum_cost_success": 2,
+          "top1_generated": 12,
+          "distinct_top1": 1,
+          "constant_top1": true,
+          "worlds": 6,
+          "minimum_reversal": 0
+        }
+      },
+      "implicit": {
+        "n_total": 12,
+        "n_compiled": 12,
+        "n_accepted": 8,
+        "n_success": 8,
+        "edit_cost_sum": 8,
+        "n_false_accept": 0,
+        "n_success_noop": 0,
+        "false_accept_all": 0.0,
+        "success_all": 0.6666666666666666,
+        "compile_coverage": 1.0,
+        "acceptance_all": 0.6666666666666666,
+        "rejection_all": 0.33333333333333337,
+        "mean_accepted_edit_cost": 1.0,
+        "edits": {
+          "required": 6,
+          "repaired": 2,
+          "unchanged_allowed": 6,
+          "preserved": 0,
+          "unnecessary_edits": 6,
+          "minimum_cost_success": 2,
+          "top1_generated": 12,
+          "distinct_top1": 1,
+          "constant_top1": true,
+          "worlds": 6,
+          "minimum_reversal": 0
+        }
+      },
+      "unconstrained": {
+        "n_total": 6,
+        "n_compiled": 6,
+        "n_accepted": 6,
+        "n_success": 6,
+        "edit_cost_sum": 5,
+        "n_false_accept": 0,
+        "n_success_noop": 1,
+        "false_accept_all": 0.0,
+        "success_all": 1.0,
+        "compile_coverage": 1.0,
+        "acceptance_all": 1.0,
+        "rejection_all": 0.0,
+        "mean_accepted_edit_cost": 0.8333333333333334,
+        "edits": {
+          "required": 0,
+          "repaired": 0,
+          "unchanged_allowed": 6,
+          "preserved": 1,
+          "unnecessary_edits": 5,
+          "minimum_cost_success": 1,
+          "top1_generated": 6,
+          "distinct_top1": 2,
+          "constant_top1": false
+        }
+      }
+    }
+  },
+  "external": {
+    "ifbench": {
+      "n_expected_outputs": 1,
+      "n_missing": 0,
+      "accuracy": 0.0
+    },
+    "ifeval": {
+      "n_expected_outputs": 1,
+      "n_missing": 0,
+      "accuracy": 0.0
+    },
+    "muldimif": {
+      "n_expected_outputs": 1,
+      "n_missing": 0,
+      "accuracy": 0.0
+    },
+    "naturalplan": {
+      "n_expected_outputs": 1,
+      "n_missing": 0,
+      "accuracy": 0.0
+    },
+    "planbench": {
+      "n_expected_outputs": 1,
+      "n_missing": 0,
+      "accuracy": 0.0
+    },
+    "travelplanner": {
+      "n_expected_outputs": 1,
+      "n_missing": 0,
+      "accuracy": 0.0
+    }
+  },
+  "cm_resume_before_sorting": {
+    "tensors": 224,
+    "bitwise_equal": 224,
+    "max_abs_error": 0.0,
+    "state_match": {
+      "step": true,
+      "optimizer": true,
+      "scheduler": true,
+      "adapter_digest": false
+    },
+    "steps": [
+      2,
+      2
+    ],
+    "adapter_matches_own_checkpoint": [
+      true,
+      true
+    ],
+    "config_equal_after_sorting_target_modules": true
+  }
+}

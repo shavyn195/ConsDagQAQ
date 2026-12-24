@@ -142,7 +142,7 @@ def audit(directory: Path, tokenizer=None, max_len=4096) -> dict:
     for row in evals:
         build = build_retail if row.get("domain") == "retail" else build_travel
         inst = build(row["seed"])
-        if inst is None or inst["kb"] != row["kb"] or inst["profile"] != row["profile"]:
+        if inst is None or any(inst[k] != row.get(k) for k in ("kb","profile","prefs","query","system_prompt")):
             errors.append(f"{row['id']}: eval world differs from source")
         eval_outputs.append(inst["gold"].render() if inst else "")
     oracle = score_outputs(evals, eval_outputs)

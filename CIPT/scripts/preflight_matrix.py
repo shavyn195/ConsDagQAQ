@@ -61,6 +61,9 @@ def check(args):
         subprocess.run(argv, cwd=ROOT, env=ENV, check=True)
     if "cmdpo" in args.lines and args.rtmed_data:
         check_dataset(args.rtmed_data)
+        cm = json.loads((args.rtmed_data / "manifest.json").read_text(encoding="utf-8"))
+        if bool(cm.get("paired")) != args.paired_editors:
+            raise ValueError("Paired intersection requires --paired-editors. Use replay_primary.py for minimal-only results.")
         if args.paired_editors:
             check_paired(args.rtmed_data)
     if args.device != "a800":

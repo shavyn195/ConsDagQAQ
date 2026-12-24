@@ -48,13 +48,13 @@ def test_stage_seed_isolation_and_vanilla_opd_teacher():
 
     cmdpo = {step: cmd for step, cmd in rs.steps_for("cmdpo", "a800", with_teacher=False, seed=1)}
     assert cmdpo["cmdpo_prepare"][cmdpo["cmdpo_prepare"].index("--seed") + 1] == "0"
-    assert "runs/cmdpo/dual_domain_v10/a800/experiment/seed1" in " ".join(cmdpo["cmdpo_sft"])
+    assert "runs/cmdpo/dual_domain_v11/a800/experiment/seed1" in " ".join(cmdpo["cmdpo_sft"])
     assert "--target-pairs 15000 --target-eval 3000" in " ".join(cmdpo["cmdpo_prepare"])
     assert "--domains mixed" in " ".join(cmdpo["cmdpo_prepare"])
     assert "--seed" in cmdpo["cmdpo_sft"] and "1" in cmdpo["cmdpo_sft"]
 
     cipt = {step: cmd for step, cmd in rs.steps_for("cipt", "a800", with_teacher=False, seed=1)}
-    assert "eval_cipt_noflip" in cipt and "runs/cipt/compiled_sft_v7/a800/experiment/seed1" in " ".join(cipt["cipt_noflip"])
+    assert "eval_cipt_noflip" in cipt and "runs/cipt/compiled_sft_v11/a800/experiment/seed1" in " ".join(cipt["cipt_noflip"])
     assert "data/processed/cipt/bounded_edits_v5/a800/experiment" in " ".join(cipt["cipt_prepare"])
 
 

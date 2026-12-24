@@ -67,3 +67,43 @@ def compare_worlds(reference, candidate):
                 "exact_p_unadjusted":min(1.,(2*cumulative)/(1<<n))}
         out[pool] = detail
     return out
+
+
+def edit_diagnostics(records, rows, form):
+    """Score already-decided actions. No ground truth is sent back to decoding."""
+    import json
+    from .edits import parse_script
+    worlds = {r["id"]: r for r in records}
+    selected = [r for r in rows if r["form"] == form]
+    sides = ("0",) if form == "unconstrained" else ("0", "1")
+    if len(selected) != len(worlds)*len(sides) or {(r["id"],r["which"]) for r in selected} != {
+            (gid, side) for gid in worlds for side in sides}:
+        raise ValueError("Incomplete edit diagnostic input")
+    required = repaired = unchanged = preserved = overedit = optimal = 0
+    actions = Counter()
+    for row in selected:
+        rec = worlds[row["id"]]
+        best = 0 if form == "unconstrained" else rec["d_a" if row["which"]=="0" else "d_b"]
+        ok = row["success"]
+        if best:
+            required += 1
+            repaired += int(ok)
+        else:
+            unchanged += 1
+            preserved += int(ok and row["edit_cost"] == 0)
+            overedit += int(ok and row["edit_cost"] > 0)
+        optimal += int(ok and row["edit_cost"] == best)
+        if row.get("generated"):
+            try:
+                action = json.dumps(parse_script(row["generated"][0]), sort_keys=True)
+            except ValueError:
+                action = "<invalid>"
+            actions[action] += 1
+    result = dict(required=required, repaired=repaired, unchanged_allowed=unchanged,
+                  preserved=preserved, unnecessary_edits=overedit, minimum_cost_success=optimal,
+                  top1_generated=sum(actions.values()), distinct_top1=len(actions),
+                  constant_top1=sum(actions.values()) > 1 and len(actions) == 1)
+    if form != "unconstrained":
+        paired = paired_decisions(records, rows, form)
+        result.update(worlds=len(paired), minimum_reversal=sum(r["minimum_reversal"] for r in paired.values()))
+    return result

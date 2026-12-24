@@ -12,8 +12,8 @@ from pathlib import Path
 import torch
 
 from cmdpo.data import collate, prompt_ids
-from cmdpo.train import _supervised_head
-from cmdpo.objective import PAPER as CM_PAPER, sequence_logps, sft_loss
+from cmdpo.train import _supervised_head, backward_sft_window, supervised_window
+from cmdpo.objective import PAPER as CM_PAPER, sequence_logps
 from common.logging_utils import RunLogger
 from common.runtime import autocast
 from common.modeling import enable_gradient_checkpointing, load_causal_lm, load_peft, no_cache, trainable_parameters
@@ -52,18 +52,6 @@ def _logps(cfg, model, tok, device, specs: list[tuple[str, str]], max_len: int, 
     return out
 
 
-def _sft_batch_loss(cfg, model, tok, device, examples, max_len, accum):
-    exs = [e for e in (encode(tok, p, t, max_len) for p, t in examples) if e is not None]
-    if len(exs) != len(examples):
-        raise ValueError("Overlength planner SFT example")
-    if not exs:
-        return None
-    b = collate(exs, tok.pad_token_id)
-    b = {k: v.to(device) for k, v in b.items()}
-    with autocast(cfg, device), no_cache(model):
-        return sft_loss(*_supervised_head(model, b)) / accum
-
-
 def run_planner_sft(cfg, *, records, run_dir: str, steps: int | None = None, log: RunLogger | None = None,
                     seed: int = 0, constraints: str = "predicted", lr: float | None = None) -> dict:
     """Stage 1: SFT on the same certified contexts as the preference stage."""
@@ -86,23 +74,12 @@ def run_planner_sft(cfg, *, records, run_dir: str, steps: int | None = None, log
                                                            "constraints": constraints, "lr": lr, "n_pairs": len(records)})
     step, t0 = start, time.time()
     while step < total:
-        window = epoch_window(len(examples), step, per * accum, seed)
-        losses = []
-        for mb in range(accum):
-            loss = _sft_batch_loss(cfg, model, tok, device, [examples[i] for i in window[mb * per:(mb + 1) * per]], tcfg["max_len"], accum)
-            if loss is None:
-                continue
-            loss.backward()
-            losses.append(loss.item() * accum)
-        if not losses:
-            raise RuntimeError("No usable planner SFT examples; check max_len")
-        if len(losses) != accum:
-            for p in trainable_parameters(model):
-                if p.grad is not None:
-                    p.grad.mul_(accum / len(losses))
+        window = supervised_window(len(examples), step, per * accum, seed)
+        encoded = [encode(tok, *examples[i], tcfg["max_len"]) for i in window]
+        loss = backward_sft_window(cfg, model, device, encoded, per, tok.pad_token_id)
         gn = finish_step(opt, sch)
         step += 1
-        log.log(step, loss=sum(losses) / max(1, len(losses)), grad_norm=gn, time=round(time.time() - t0, 1))
+        log.log(step, loss=loss, grad_norm=gn, time=round(time.time() - t0, 1))
         if step % min(50, max(1, total // 10)) == 0 or step == total:
             save_checkpoint(run_dir, model, opt, sch, step)
     log.close()

@@ -83,7 +83,7 @@ def planner_data(cfg, run_root, data_path, records, train, held, constraints):
 
 def bind_planner_sft(run_root, constraints, compiler_id, kept, sft_lr=None):
     """Reject legacy gold warmup and changed retained sets, including stage=cipt."""
-    bind_run(run_root / "planner_sft", {"protocol": "compiled_sft_v7", "constraints": constraints,
+    bind_run(run_root / "planner_sft", {"protocol": "compiled_sft_v11", "constraints": constraints,
              **({"sft_lr": sft_lr} if sft_lr else {}), "compiler": compiler_id, "retained_ids": [r["id"] for r in kept], "planner_input": "canonical_only"})
 
 
@@ -91,7 +91,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--device-config", required=True)
     ap.add_argument("--stage", choices=["prepare", "compiler", "sft", "cipt", "eval", "all"], default="all")
-    ap.add_argument("--run-root", default="runs/cipt/compiled_sft_v7")
+    ap.add_argument("--run-root", default="runs/cipt/compiled_sft_v11")
     ap.add_argument("--data", default="data/processed/cipt/bounded_edits_v5")
     ap.add_argument("--sft-lr", type=float, help="Override planner SFT learning rate for the tiny demo")
     ap.add_argument("--steps", type=int, default=None)
@@ -129,7 +129,7 @@ def main():
     if not records or any(r.get("protocol") != pairs.PROTOCOL for r in records):
         raise SystemExit(f"需要 {pairs.PROTOCOL} 数据；先用新的 --data 目录执行 --stage prepare")
     if a.stage != "prepare":
-        bind_run(run_root, {"protocol": "compiled_sft_v7", "config": cfg.raw,
+        bind_run(run_root, {"protocol": "compiled_sft_v11", "config": cfg.raw,
                             "data": fingerprint_files([Path(a.data) / "pairs.jsonl"]), "seed": a.seed})
     split = max(1, len(records) // 5)
     train, held = records[split:], records[:split]
