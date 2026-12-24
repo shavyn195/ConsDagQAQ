@@ -103,3 +103,24 @@ def test_old_gold_sft_checkpoint_cannot_be_adopted_by_predicted_stage():
             pass
         else:
             raise AssertionError("Legacy gold SFT silently reused")
+
+
+def test_compiler_pass_resumes_only_content_matched_shards():
+    import pytest
+    mod = _cli()
+    rows = [{"id": str(i)} for i in range(5)]
+    seen = []
+    def fake(cfg, model, tok, records):
+        key = records[0]["id"]
+        seen.append(key)
+        if len(seen) == 2:
+            raise RuntimeError("interrupted")
+        return {r["id"]: {} for r in records}
+    with tempfile.TemporaryDirectory() as d, patch.object(mod, "predict", fake):
+        args = (None, None, None, rows, Path(d))
+        with pytest.raises(RuntimeError):
+            mod.predict_shards(*args, ["A"], 2)
+        assert len(mod.predict_shards(*args, ["A"], 2)) == 5
+        assert seen == ["0", "2", "2", "4"]
+        mod.predict_shards(*args, ["B"], 2)
+        assert seen[-3:] == ["0", "2", "4"]

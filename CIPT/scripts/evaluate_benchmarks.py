@@ -100,6 +100,8 @@ def main():
     if args.backend == "vllm" and args.temperature == 0 and args.samples != 1:
         ap.error("greedy vLLM requires --samples 1")
     rows = read_rows(args.data)
+    if not rows:
+        raise ValueError("Empty benchmark")
     args.out.mkdir(parents=True, exist_ok=True)
     responses_path = args.out / "responses.jsonl"
     if args.stage in ("generate", "all"):
@@ -111,28 +113,61 @@ def main():
         adapter = _resolve_adapter(args.adapter)
         if args.adapter and adapter is None:
             raise FileNotFoundError(args.adapter)
-        bind_run(args.out, {"protocol": "official_eval_v1", "data": fingerprint_files([args.data]),
+        bind_run(args.out, {"protocol": "official_eval_v6", "data": fingerprint_files([args.data]),
                  "config": cfg.raw, "model_key": args.model_key, "seed": args.seed,
                  "adapter": fingerprint_files(sorted(adapter.glob("*"))) if adapter else None,
                  "decoding": {k: getattr(args, k) for k in ("backend", "samples", "temperature", "top_p", "max_tokens", "max_model_len")}})
+        done = set()
         if responses_path.exists():
-            raise FileExistsError(f"Refusing to overwrite {responses_path}; use --stage score or a new --out")
+            for row in read_rows(responses_path):
+                key = row["id"], row["sample"]
+                if key in done or not isinstance(row["response"], str):
+                    raise ValueError("Corrupt response cache")
+                done.add(key)
+        expected = {(r["id"], k) for r in rows for k in range(args.samples)}
+        if not done <= expected:
+            raise ValueError("Cached responses do not match input")
+        pending = [r for r in rows if any((r["id"], k) not in done for k in range(args.samples))]
         set_seed(args.seed)
         # Incremental writes preserve evidence on interruption. Scoring keeps a full denominator.
-        with responses_path.open("w", encoding="utf-8") as handle:
-            for record in generate(args, rows, cfg):
+        with responses_path.open("a", encoding="utf-8") as handle:
+            for record in (generate(args, pending, cfg) if pending else ()):
+                if (record["id"], record["sample"]) in done:
+                    continue
                 handle.write(json.dumps(record, ensure_ascii=False) + "\n")
                 handle.flush()
     if args.stage in ("score", "all"):
         identity_file = args.out / "experiment.identity.json"
         identity = json.loads(identity_file.read_text(encoding="utf-8")) if identity_file.exists() else None
+        if identity is None:
+            raise ValueError("Cannot verify generation identity")
         if identity and (identity["data"] != fingerprint_files([args.data]) or
                          identity["decoding"]["samples"] != args.samples):
             raise ValueError("Scoring data/sample count differs from generation identity")
+        if rows[0]["benchmark"] in ("followbench", "infobench", "complexbench", "cfbench"):
+            from common.tongyi_judge import load_keys
+            load_keys("tongyi")
+        set_seed(args.seed)
         metrics = score_samples(rows, read_rows(responses_path), args.samples)
+        if metrics["n_missing"]:
+            raise RuntimeError("Incomplete generation cache. Resume the generation stage before scoring.")
+        if rows[0]["benchmark"] == "travelplanner":
+            queries = {row["id"]: row["source"]["query"] for row in rows}
+            for sample in range(args.samples):
+                with (args.out / f"validation_{sample}.jsonl").open("w", encoding="utf-8") as f:
+                    for row in metrics["rows"]:
+                        if row["sample"] == sample:
+                            f.write(json.dumps({"idx": int(row["id"]), "query": queries[row["id"]],
+                                                "plan": row.get("plan", [])}, ensure_ascii=False) + "\n")
+
         metrics["generation_identity"] = identity
         metrics["data"] = fingerprint_files([args.data, responses_path])
-        (args.out / "metrics.json").write_text(json.dumps(metrics, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        destination = "metrics.json" if metrics.get("accuracy") is not None else "invalid_judge_round.json"
+        tmp = args.out / (destination + ".pending")
+        tmp.write_text(json.dumps(metrics, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        tmp.replace(args.out / destination)
+        if metrics.get("accuracy") is None:
+            raise RuntimeError("No valid judge decisions in a sample round. See invalid_judge_round.json")
         print(json.dumps({k: v for k, v in metrics.items() if k not in ("rows", "data")}))
 
 

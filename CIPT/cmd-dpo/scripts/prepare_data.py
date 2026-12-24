@@ -29,7 +29,7 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--domains", choices=["travel", "retail", "mixed"], default="travel",
                     help="mixed: Table 2 travel:retail=8400:6600; requires --target-pairs")
-    ap.add_argument("--out", default="data/processed/cmdpo/dual_domain_v4")
+    ap.add_argument("--out", default="data/processed/cmdpo/dual_domain_v10")
     ap.add_argument("--world", default=None, help="JSON，覆盖世界规模参数（demo 用小世界）")
     ap.add_argument("--retail-world", default="{}", help="JSON retail world overrides; formal default: 7 products/category")
     a = ap.parse_args()
@@ -56,7 +56,7 @@ def main():
     D.write_jsonl(f"{a.out}/eval.jsonl", out["eval"])
     D.write_jsonl(f"{a.out}/stats.json", [out["stats"]])
     files = [Path(a.out) / f"{name}.jsonl" for name in ("sft", "pairs", "eval")]
-    manifest = {"protocol": "dual_domain_v4" if a.domains == "mixed" else "single_domain",
+    manifest = {"verifier":"paper_order_v10", "protocol": "dual_domain_v10" if a.domains == "mixed" else "single_domain",
                 "domains": a.domains, "seed": a.seed, "travel_world_kwargs": world or {},
                 "retail_world_kwargs": json.loads(a.retail_world),
                 "target_pairs": a.target_pairs, "target_eval": a.target_eval,

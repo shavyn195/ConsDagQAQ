@@ -16,9 +16,9 @@ REMOTE="/root/autodl-tmp/CIPT"
 
 SYNC_DIRS="common cmd-dpo cc-opd cipt hardware scripts docs env tests data third_party papers"
 EXCLUDE="--exclude=__pycache__ --exclude=*.pyc --exclude=.pytest_cache --exclude=models --exclude=runs --exclude=logs --exclude=archive
- --exclude=.git --exclude=.cache --exclude='*.incomplete' --exclude=env/server.json --exclude='*.tar.gz'
- --exclude=third_party/TravelPlanner --exclude=third_party/TravelPlannerLeaderboard_snapshot --exclude=third_party/IFEval/nltk_data
- --exclude=data/raw --exclude=.hf_home"
+ --exclude=.git --exclude=.cache --exclude=*.env --exclude=.env* --exclude='*.incomplete' --exclude=server.json --exclude=judge.env --exclude=deepseek.env --exclude='*.tar.gz'
+ --exclude=TravelPlanner --exclude=TravelPlannerLeaderboard_snapshot --exclude=nltk_data
+ --exclude=raw --exclude=processed --exclude=.hf_home"
 FILES="run_all.sh README.md EXPERIMENT_PLAN.md STATUS.md .gitignore .cipt_code_hash"
 
 SSH_OPTS="-p $PORT -o StrictHostKeyChecking=no"
@@ -28,7 +28,7 @@ else
   SSH="ssh $SSH_OPTS"; RSH="ssh -p $PORT -o StrictHostKeyChecking=no"
 fi
 $SSH "$USER@$HOST" "mkdir -p $REMOTE"
-for d in $SYNC_DIRS; do [[ -d "$d" ]] && rsync -az --delete $EXCLUDE -e "$RSH" "$d/" "$USER@$HOST:$REMOTE/$d/"; done
+for d in $SYNC_DIRS; do [[ -d "$d" ]] && rsync -az $EXCLUDE -e "$RSH" "$d/" "$USER@$HOST:$REMOTE/$d/"; done
 for f in $FILES; do [[ -f "$f" ]] && rsync -az -e "$RSH" "$f" "$USER@$HOST:$REMOTE/"; done
 $SSH "$USER@$HOST" "cd $REMOTE && find . -name __pycache__ -type d -prune -exec rm -rf {} + && cat .cipt_code_hash && echo ' <- 服务器代码 hash'"
 echo "同步完成：$REMOTE"

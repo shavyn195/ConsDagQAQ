@@ -12,6 +12,7 @@ from pathlib import Path
 import torch
 
 from cmdpo.data import collate, prompt_ids
+from cmdpo.train import _supervised_head
 from cmdpo.objective import PAPER as CM_PAPER, sequence_logps, sft_loss
 from common.logging_utils import RunLogger
 from common.runtime import autocast
@@ -47,24 +48,24 @@ def _logps(cfg, model, tok, device, specs: list[tuple[str, str]], max_len: int, 
         b = collate(exs, tok.pad_token_id)
         b = {k: v.to(device) for k, v in b.items()}
         with autocast(cfg, device), no_cache(model):
-            logits = model(input_ids=b["input_ids"], attention_mask=b["attention_mask"]).logits
-            out.extend(x.squeeze(0) for x in sequence_logps(logits, b["labels"], b["response_mask"]).split(1))
+            out.extend(sequence_logps(*_supervised_head(model, b)).unbind())
     return out
 
 
 def _sft_batch_loss(cfg, model, tok, device, examples, max_len, accum):
     exs = [e for e in (encode(tok, p, t, max_len) for p, t in examples) if e is not None]
+    if len(exs) != len(examples):
+        raise ValueError("Overlength planner SFT example")
     if not exs:
         return None
     b = collate(exs, tok.pad_token_id)
     b = {k: v.to(device) for k, v in b.items()}
     with autocast(cfg, device), no_cache(model):
-        logits = model(input_ids=b["input_ids"], attention_mask=b["attention_mask"]).logits
-        return sft_loss(logits, b["labels"], b["response_mask"]) / accum
+        return sft_loss(*_supervised_head(model, b)) / accum
 
 
 def run_planner_sft(cfg, *, records, run_dir: str, steps: int | None = None, log: RunLogger | None = None,
-                    seed: int = 0, constraints: str = "predicted") -> dict:
+                    seed: int = 0, constraints: str = "predicted", lr: float | None = None) -> dict:
     """Stage 1: SFT on the same certified contexts as the preference stage."""
     examples = planner_examples(records, constraints)
     if not examples:
@@ -76,12 +77,13 @@ def run_planner_sft(cfg, *, records, run_dir: str, steps: int | None = None, log
     tcfg = cfg.get("train.cipt")
     per, accum = int(tcfg["per_device_batch"]), int(tcfg["grad_accum"])
     total = steps or int(cfg.get("demo.steps", default=0)) or CM_PAPER["epochs_sft"] * math.ceil(len(examples) / (per * accum))
-    opt = make_optimizer(trainable_parameters(model), CM_PAPER["lr_sft"] * cfg.lr_scale("cipt"))
+    lr = (lr or CM_PAPER["lr_sft"]) * cfg.lr_scale("cipt")
+    opt = make_optimizer(trainable_parameters(model), lr)
     sch = warmup_constant(opt, int(0.03 * total), total)
     run_dir = Path(run_dir)
     start = load_checkpoint(run_dir, model, opt, sch)
     log = log or RunLogger("cipt_sft", cfg.path("log_dir"), {"steps": total, "device": cfg.name, "seed": seed,
-                                                           "constraints": constraints, "n_pairs": len(records)})
+                                                           "constraints": constraints, "lr": lr, "n_pairs": len(records)})
     step, t0 = start, time.time()
     while step < total:
         window = epoch_window(len(examples), step, per * accum, seed)
@@ -101,7 +103,7 @@ def run_planner_sft(cfg, *, records, run_dir: str, steps: int | None = None, log
         gn = finish_step(opt, sch)
         step += 1
         log.log(step, loss=sum(losses) / max(1, len(losses)), grad_norm=gn, time=round(time.time() - t0, 1))
-        if step % max(1, total // 10) == 0 or step == total:
+        if step % min(50, max(1, total // 10)) == 0 or step == total:
             save_checkpoint(run_dir, model, opt, sch, step)
     log.close()
     return {"steps": step, "run_dir": str(run_dir)}
@@ -111,6 +113,16 @@ def context_constraints(r: dict, constraints: str, form: str, which: str) -> lis
     """None means compilation failed. Predicted mode has no oracle fallback."""
     if constraints not in ("gold", "predicted"):
         raise ValueError(f"Unknown constraint source: {constraints}")
+    if form == "unconstrained":
+        if constraints == "gold":
+            return []
+        pred = r.get("pred", {})
+        if not pred.get("c_N_unconstrained_valid"):
+            return None
+        cs = pred.get("c_N_unconstrained")
+        return cs if isinstance(cs, list) and all(valid_constraint(c, load_world(r)) for c in cs) else None
+    if constraints == "predicted" and r.get("pred", {}).get(f"c_{which}_{form}_valid") is False:
+        return None
     cs = r[f"c_{which}"] if constraints == "gold" else r.get("pred", {}).get(f"c_{which}_{form}")
     if not isinstance(cs, list) or (constraints == "predicted" and not cs):
         return None
@@ -171,13 +183,18 @@ def intervention_window(records: list[dict], step: int, span: int, seed: int = 0
 def run_cipt(cfg, *, records, sft_dir: str, run_dir: str, steps: int | None = None, use_pair: bool = True, use_flip: bool = True,
              use_inv: bool = True, constraints: str = "gold", label: str = "cipt", log: RunLogger | None = None,
              beta: float | None = None, mu: float | None = None, lam_flip: float | None = None,
-             lam_inv: float | None = None, seed: int = 0) -> dict:
+             lam_inv: float | None = None, seed: int = 0, lam_sft: float = 0.1, method: str = "cipt") -> dict:
     """Stage 2: pair + flip on canonical edit scripts (Eq.5–7).
 
     Canonical-only context omits wording invariance as permitted by §2.3;
     use_inv remains a compatibility parameter and cannot enable that term.
     """
     from .objective import DEFAULTS
+    from .controls import margin_loss, random_negatives, self_cc_step
+    if method not in ("cipt", "cm_dpo", "random_dpo", "self_cc_opd", "dpo"):
+        raise ValueError(method)
+    if method != "cipt":
+        use_flip, lam_sft = False, 0.0
     if not records:
         raise ValueError("No retained training pairs; inspect retention.json instead of training on gold")
     # Proposal §2.3: canonical-only planner has no wording/evidence input.
@@ -204,11 +221,16 @@ def run_cipt(cfg, *, records, sft_dir: str, run_dir: str, steps: int | None = No
         # coverage when the necessity pool is smaller.
         per_pool = max(1, span // 2)
         total = CM_PAPER["epochs_dpo"] * math.ceil(max(pools) / per_pool)
-    opt = make_optimizer(trainable_parameters(policy), CM_PAPER["lr_dpo"] * cfg.lr_scale("cipt"))
-    sch = warmup_constant(opt, int(0.03 * total), total)
+    if method == "self_cc_opd":
+        from ccopd.reward import PAPER as CC_PAPER
+        opt = make_optimizer(trainable_parameters(policy), CC_PAPER["lr"], weight_decay=CC_PAPER["weight_decay"])
+    else:
+        opt = make_optimizer(trainable_parameters(policy), CM_PAPER["lr_dpo"] * cfg.lr_scale("cipt"))
+    sch = warmup_constant(opt, 0 if method == "self_cc_opd" else int(0.03 * total), total)
     run_dir = Path(run_dir)
     start = load_checkpoint(run_dir, policy, opt, sch)
     log = log or RunLogger("cipt_" + label, cfg.path("log_dir"), {"steps": total, "device": cfg.name, "seed": seed,
+                                                                   "method": method, "lam_sft": lam_sft,
                                                                    "use_pair": use_pair, "use_flip": use_flip,
                                                                    "use_inv": use_inv, "constraints": constraints,
                                                                    "beta": kw.get("beta", DEFAULTS["beta"]), "mu": kw.get("mu", DEFAULTS["mu"]),
@@ -219,6 +241,14 @@ def run_cipt(cfg, *, records, sft_dir: str, run_dir: str, steps: int | None = No
     step, t0 = start, time.time()
     while step < total:
         window = intervention_window(records, step, per * accum, seed)
+        if method == "self_cc_opd":
+            loss, tokens = self_cc_step(cfg, policy, reference, tok, [records[i] for i in window], constraints, step)
+            gn = finish_step(opt, sch)
+            step += 1
+            log.log(step, loss=loss, tokens=tokens, grad_norm=gn, time=round(time.time() - t0, 1))
+            if step % min(50, max(1, total // 10)) == 0 or step == total:
+                save_checkpoint(run_dir, policy, opt, sch, step)
+            continue
         agg, n_samples, n_mb = defaultdict(float), 0, 0
         for mb in range(accum):
             batch = [records[i] for i in window[mb * per:(mb + 1) * per]]
@@ -230,16 +260,22 @@ def run_cipt(cfg, *, records, sft_dir: str, run_dir: str, steps: int | None = No
                 specs = pair_specs(r, constraints)
                 views = [specs[:4]] if specs[:4] == specs[4:] else [specs[:4], specs[4:]]
                 sample_stats = defaultdict(float)
-                for view in views:
+                for form, view in zip(("explicit", "implicit"), views):
+                    cs = [context_constraints(r, constraints, form, k) for k in ("0", "1")]
+                    if method == "random_dpo":
+                        view = random_negatives(r, cs, view, seed)
                     with torch.no_grad():
                         ref_lp = _logps(cfg, reference, tok, device, view, max_len)
                     pol_lp = _logps(cfg, policy, tok, device, view, max_len)
                     pa0, pb0, pa1, pb1 = pol_lp
                     ra0, rb0, ra1, rb1 = ref_lp
                     o = cipt_loss(pa0, pb0, pa1, pb1, ra0, rb0, ra1, rb1,
-                                  use_pair=use_pair, use_flip=use_flip, use_inv=False, **kw)
+                                  use_pair=use_pair, use_flip=use_flip, use_inv=False, lam_sft=lam_sft, **kw)
+                    if method == "cm_dpo":
+                        o["loss"] = margin_loss(r, cs, pol_lp, ref_lp)
+                        o["l_pair"] = o["loss"]
                     (o["loss"] / (accum * len(batch) * len(views))).backward()
-                    for kk in ("loss", "l_pair", "l_flip", "l_inv", "flip_rate"):
+                    for kk in ("loss", "l_pair", "l_flip", "l_inv", "l_sft", "flip_rate"):
                         sample_stats[kk] += float(o[kk].detach()) / len(views)
                 for kk, value in sample_stats.items():
                     agg[kk] += value
@@ -255,7 +291,7 @@ def run_cipt(cfg, *, records, sft_dir: str, run_dir: str, steps: int | None = No
         gn = finish_step(opt, sch)
         step += 1
         log.log(step, **{kk: v / max(1, n_samples) for kk, v in agg.items()}, grad_norm=gn, time=round(time.time() - t0, 1))
-        if step % max(1, total // 10) == 0 or step == total:
+        if step % min(50, max(1, total // 10)) == 0 or step == total:
             save_checkpoint(run_dir, policy, opt, sch, step)
     log.close()
     return {"steps": step, "run_dir": str(run_dir)}
@@ -269,7 +305,7 @@ def evaluate_planner(cfg, model, tok, records, constraints: str = "gold", strict
     """
     device = cfg.resolve_device()
     model.eval()
-    forms = {}
+    forms, rows = {}, []
     for form in ("explicit", "implicit"):
         stats = {"acc_0": 0, "acc_1": 0, "both": 0, "n": 0}
         pools = defaultdict(lambda: {"both": 0, "n_total": 0})
@@ -277,7 +313,9 @@ def evaluate_planner(cfg, model, tok, records, constraints: str = "gold", strict
             pool = pools[r.get("reversal", "strict_feasibility")]
             pool["n_total"] += 1
             c0, c1 = [context_constraints(r, constraints, form, k) for k in ("0", "1")]
+            row = {"id": r.get("id"), "kind": r.get("kind"), "form": form, "reversal": r.get("reversal")}
             if c0 is None or c1 is None:
+                rows.append({**row, "compile_failure": True, "both": False})
                 continue
             a, b = script_text(r, "a"), script_text(r, "b")
             specs = [(planner_context(r, k, r[f"request_{k}_{form}"], cs), t)
@@ -285,6 +323,8 @@ def evaluate_planner(cfg, model, tok, records, constraints: str = "gold", strict
             with torch.no_grad():
                 lp = _logps(cfg, model, tok, device, specs, int(cfg.get("train.cipt.max_len")))
             ok0, ok1 = bool(lp[0] > lp[1]), bool(lp[3] > lp[2])
+            rows.append({**row, "compile_failure": False, "both": ok0 and ok1,
+                         "margin_0": float(lp[0] - lp[1]), "margin_1": float(lp[3] - lp[2])})
             stats["acc_0"] += int(ok0)
             stats["acc_1"] += int(ok1)
             stats["both"] += int(ok0 and ok1)
@@ -296,4 +336,4 @@ def evaluate_planner(cfg, model, tok, records, constraints: str = "gold", strict
                             "n_compile_failure": total - n, "compile_coverage": n / max(1, total),
                             "conditional_both": stats["both"] / max(1, n),
                             "by_reversal": {k: {**v, "both_all": v["both"] / max(1, v["n_total"])} for k, v in pools.items()}})
-    return {**forms["explicit"], "forms": forms, "metric": "candidate_preference", "oracle_fallback": False}
+    return {**forms["explicit"], "forms": forms, "metric": "candidate_preference", "rows": rows, "oracle_fallback": False}

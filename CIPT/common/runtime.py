@@ -15,6 +15,12 @@ def set_seed(seed: int) -> None:
 
     import numpy as np
 
+    # Scorer language detection must not depend on model/training seed.
+    try:
+        from langdetect import DetectorFactory
+        DetectorFactory.seed = 0
+    except ImportError:
+        pass
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)

@@ -46,6 +46,12 @@ def apply_edits(world: dict, baseline: list[str], script: list, max_edits: int =
                 raise ValueError("replacement must change tool within the same stage")
             node["tool"] = edit["tool"]
         else:
+            if "release" in world:
+                if (tool.stage not in ("approve","sanitize") or edit["node"] != edit["tool"] or
+                        edit["before"] != "n4" or "n4" not in ids):
+                    raise ValueError("Release operations must be inserted before delivery")
+                nodes.insert(ids.index("n4"), {"id":edit["node"],"tool":edit["tool"]})
+                continue
             if edit["node"] != "audit" or edit["node"] in ids or tool.stage != "audit" or edit["before"] not in ids:
                 raise ValueError("only a fresh optional audit node can be inserted")
             nodes.insert(ids.index(edit["before"]), {"id": "audit", "tool": edit["tool"]})
@@ -57,7 +63,10 @@ def canonical_script(world: dict, baseline: list[str], target: list[str], max_ed
         return []
     insertion = []
     aligned = target
-    if len(target) == len(baseline) + 1 and target.count("audit") == 1:
+    if "release" in world:
+        insertion = [{"op":"insert","node":t,"tool":t,"before":"n4"} for t in target if t in ("approve","sanitize")]
+        aligned = [t for t in target if t not in ("approve","sanitize")]
+    elif len(target) == len(baseline) + 1 and target.count("audit") == 1:
         i = target.index("audit")
         if i >= len(baseline):
             raise ValueError("unsupported insertion")

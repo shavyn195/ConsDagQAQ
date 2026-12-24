@@ -16,6 +16,7 @@ import torch
 
 from cmdpo.data import collate, prompt_ids, read_jsonl, write_jsonl
 from cmdpo.objective import sft_loss
+from cmdpo.train import _supervised_head, supervised_window
 from cmdpo.schema import split_trace
 from common.logging_utils import RunLogger
 from common.modeling import enable_gradient_checkpointing, load_causal_lm, no_cache, trainable_parameters
@@ -25,12 +26,50 @@ from common.runtime import autocast
 from .train import COMPILER_SYSTEM, encode
 
 
+def evidence_spans(request: str) -> list[tuple[int, int]]:
+    """Character offsets in the original request, independent of any gold predicates."""
+    for prefix in ("Please set up the reporting workflow under these rules: ",
+                   "Please set up the reporting workflow. "):
+        if request.startswith(prefix):
+            start = len(prefix)
+            spans = []
+            for clause in request[start:].removesuffix(".").split("; "):
+                spans.append((start, start + len(clause)))
+                start += len(clause) + 2
+            return spans
+    return []
+
+
+def decode_annotation(text, request, world):
+    """Only canonical predicates reach the planner. Store evidence separately."""
+    try:
+        rows = json.loads(text.strip())
+        spans = evidence_spans(request)
+        if not isinstance(rows, list) or len(rows) != len(spans):
+            return [], False, []
+        cs, evidence = [], []
+        for i, row in enumerate(rows):
+            if not isinstance(row, dict) or row.get("scope") != "workflow":
+                return [], False, []
+            if type(row.get("evidence")) is not int or row["evidence"] != i:
+                return [], False, []
+            c = {k: v for k, v in row.items() if k not in ("scope", "evidence")}
+            if not _valid_constraint(c, world) or c in cs:
+                return [], False, []
+            cs.append(c)
+            evidence.append({"scope": "workflow", "span": list(spans[i])})
+        return cs, True, evidence
+    except (ValueError, TypeError, OverflowError):
+        return [], False, []
+
+
 def compiler_examples(records: list[dict]) -> list[dict]:
     out = []
     for r in records:
         for key in ("request_0_explicit", "request_1_explicit", "request_0_implicit", "request_1_implicit"):
             cs = r["c_0"] if key.startswith("request_0") else r["c_1"]
-            out.append({"prompt": compiler_context(r, r[key]), "target": json.dumps(cs), "pair_id": r["id"]})
+            target = [{**c, "scope": "workflow", "evidence": i} for i, c in enumerate(cs)]
+            out.append({"prompt": compiler_context(r, r[key]), "target": json.dumps(target, separators=(",", ":")), "pair_id": r["id"]})
         if "request_N" in r:
             out.append({"prompt": compiler_context(r, r["request_N"]), "target": "[]", "pair_id": r["id"]})
     return out
@@ -47,7 +86,7 @@ def run_compiler(cfg, *, records, run_dir: str, steps: int | None = None, log: R
     if not examples:
         raise ValueError("No compiler training examples")
     total = steps or int(cfg.get("demo.steps", default=0)) or 3 * math.ceil(len(examples) / (tcfg["per_device_batch"] * tcfg["grad_accum"]))
-    lr = 2e-5 * cfg.lr_scale("cipt")
+    lr = float(tcfg.get("compiler_lr", 2e-5)) * cfg.lr_scale("cipt")
     opt = make_optimizer(trainable_parameters(model), lr)
     sch = warmup_constant(opt, int(0.03 * total), total)
     run_dir = Path(run_dir)
@@ -56,21 +95,21 @@ def run_compiler(cfg, *, records, run_dir: str, steps: int | None = None, log: R
     per, accum = int(tcfg["per_device_batch"]), int(tcfg["grad_accum"])
     step, t0 = start, time.time()
     while step < total:
-        window = epoch_window(len(examples), step, per * accum, seed)
+        window = supervised_window(len(examples), step, per * accum, seed)
         losses, n_mb = [], 0
         for mb in range(accum):
             batch = []
             for idx in window[mb * per:(mb + 1) * per]:
                 ex = encode(tok, examples[idx]["prompt"], examples[idx]["target"], tcfg["max_len"], system=COMPILER_SYSTEM)
-                if ex:
-                    batch.append(ex)
+                if ex is None:
+                    raise ValueError(f"Overlength compiler example {idx}")
+                batch.append(ex)
             if not batch:
                 continue
             b = collate(batch, tok.pad_token_id)
             b = {k: v.to(device) for k, v in b.items()}
             with autocast(cfg, device), no_cache(model):
-                logits = model(input_ids=b["input_ids"], attention_mask=b["attention_mask"]).logits
-                loss = sft_loss(logits, b["labels"], b["response_mask"]) / accum
+                loss = sft_loss(*_supervised_head(model,b)) / accum
             loss.backward()
             losses.append(loss.item() * accum)
             n_mb += 1
@@ -84,7 +123,7 @@ def run_compiler(cfg, *, records, run_dir: str, steps: int | None = None, log: R
         gn = finish_step(opt, sch)
         step += 1
         log.log(step, loss=sum(losses) / max(1, len(losses)), grad_norm=gn, time=round(time.time() - t0, 1))
-        if step % max(1, total // 10) == 0 or step == total:
+        if step % min(50, max(1, total // 10)) == 0 or step == total:
             save_checkpoint(run_dir, model, opt, sch, step)
     log.close()
     return {"steps": step, "run_dir": str(run_dir)}
@@ -93,7 +132,7 @@ def run_compiler(cfg, *, records, run_dir: str, steps: int | None = None, log: R
 @torch.no_grad()
 def predict(cfg, model, tok, records: list[dict]) -> dict:
     """返回 {pair_id: {c_0_explicit, c_1_explicit, c_0_implicit, c_1_implicit}}；失败为 []。"""
-    from cmdpo.evaluate import generate as _gen  # 复用 greedy 批量解码
+
     device = cfg.resolve_device()
     model.eval()
     keys, enc_list = [], []
@@ -115,12 +154,18 @@ def predict(cfg, model, tok, records: list[dict]) -> dict:
                             pad_token_id=tok.pad_token_id, eos_token_id=tok.eos_token_id)
         outs.extend(tok.batch_decode(gen[:, enc["input_ids"].shape[1]:], skip_special_tokens=True))
     from .pairs import load_world
+    if len(keys) != len(outs):
+        raise RuntimeError("Incomplete compiler generation")
     worlds = {r["id"]: load_world(r) for r in records}
+    by_id = {r["id"]: r for r in records}
     preds = {}
     for (pid, c, form), text in zip(keys, outs):
-        value, valid = parse_constraint_result(text, worlds[pid])
+        request_key = "request_N" if c == "c_N" else f"request_{c[-1]}_{form}"
+        value, valid, evidence = decode_annotation(text, by_id[pid][request_key], worlds[pid])
         preds.setdefault(pid, {})[f"{c}_{form}"] = value
         preds[pid][f"{c}_{form}_valid"] = valid
+        preds[pid][f"{c}_{form}_evidence"] = evidence
+        preds[pid][f"{c}_{form}_raw"] = text
     return preds
 
 
@@ -146,6 +191,11 @@ def parse_constraint_result(text: str, world: dict | None = None) -> tuple[list,
     return (obj, True) if valid else ([], False)
 
 
+def predicate_key(c):
+    """Values have already passed type validation. 190 and 190.0 mean the same deadline."""
+    return tuple(sorted(c.items()))
+
+
 def compiler_metrics(records: list[dict], preds: dict) -> dict:
     """compiler 相对 gold 的精确率/召回率（按约束逐条统计）。"""
     tp = fp = fn = 0
@@ -153,9 +203,10 @@ def compiler_metrics(records: list[dict], preds: dict) -> dict:
     for r in records:
         for c, form in (("c_0", "explicit"), ("c_1", "explicit"), ("c_0", "implicit"), ("c_1", "implicit")):
             gold = r[c]
-            pred = preds.get(r["id"], {}).get(f"{c}_{form}", [])
-            gold_set = {json.dumps(x, sort_keys=True) for x in gold}
-            pred_set = {json.dumps(x, sort_keys=True) for x in pred}
+            annotation = preds.get(r["id"], {})
+            pred = annotation.get(f"{c}_{form}", []) if annotation.get(f"{c}_{form}_valid", True) else []
+            gold_set = {predicate_key(x) for x in gold}
+            pred_set = {predicate_key(x) for x in pred}
             tp += len(gold_set & pred_set)
             fp += len(pred_set - gold_set)
             fn += len(gold_set - pred_set)
@@ -185,13 +236,16 @@ def retained_pairs(records: list[dict], preds: dict) -> tuple[list[dict], dict]:
                 return False
             if not all(_valid_constraint(c, w) for c in c0 + c1):
                 return False
-            if iv["before"] not in c0 or iv["after"] not in c1:
+            if any(len({predicate_key(c) for c in cs}) != len(cs) for cs in (c0, c1)):
                 return False
-            common0 = {json.dumps(c, sort_keys=True) for c in c0 if c != iv["before"]}
-            common1 = {json.dumps(c, sort_keys=True) for c in c1 if c != iv["after"]}
+            if iv["before"] not in c0 or iv["after"] not in c1 or iv["before"] in c1 or iv["after"] in c0:
+                return False
+            common0 = {predicate_key(c) for c in c0 if c != iv["before"]}
+            common1 = {predicate_key(c) for c in c1 if c != iv["after"]}
             return common0 == common1
 
-        if not all(represented(c0, c1) for c0, c1 in forms):
+        failed = any(p.get(f"c_{k}_{form}_valid") is False for k in ("0", "1") for form in ("explicit", "implicit"))
+        if failed or not all(represented(c0, c1) for c0, c1 in forms):
             stats["compiler_mismatch"] += 1
             continue
         pool, _ = _candidate_pool(w, {n.rsplit("_", 1)[0]: n.rsplit("_", 1)[1] for n in r["baseline"]})
@@ -209,4 +263,8 @@ def retained_pairs(records: list[dict], preds: dict) -> tuple[list[dict], dict]:
             continue
         keep.append(r)
     stats["discard_rate"] = round(1 - len(keep) / max(1, len(records)), 4)
+    from collections import Counter
+    stats["by_kind_total"] = dict(Counter(r["kind"] for r in records))
+    stats["by_kind_retained"] = dict(Counter(r["kind"] for r in keep))
+    stats["by_reversal_retained"] = dict(Counter(r["reversal"] for r in keep))
     return keep, stats

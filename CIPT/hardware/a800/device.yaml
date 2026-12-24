@@ -30,7 +30,7 @@ models:
     path: /root/autodl-tmp/models/Qwen3-4B-Instruct-2507
   cc_opd:
     student: Qwen/Qwen3-4B-Instruct-2507
-    teacher: Qwen/Qwen3-4B-Instruct-2507   # teacher checkpoint 未公开：self-distillation；GRPO-IR teacher 训好后改为其 adapter
+    teacher: Qwen/Qwen3-4B-Instruct-2507   # 正式入口独立训练 GRPO-IR teacher adapter，再冻结供两种蒸馏共用
     path: /root/autodl-tmp/models/Qwen3-4B-Instruct-2507
   cipt:
     planner: Qwen/Qwen3-4B-Instruct-2507
@@ -65,5 +65,5 @@ train:
 
 inference:
   engine: vllm                 # 仅 CM-DPO 评测通过隔离 venv 子进程用 vLLM；CC-OPD/CIPT rollout 仍 HF generate（deviation B8）
-  vllm: {enabled: true, python: /root/autodl-tmp/envs/vllm/bin/python, gpu_memory_utilization: 0.35, max_model_len: 6144}
+  vllm: {enabled: true, python: /root/autodl-tmp/envs/vllm/bin/python, gpu_memory_utilization: 0.35, max_model_len: 8192}
   decode: {max_new_tokens: 4096}  # 论文 App.A.6 评测预算 4096；覆盖 reasoning 轨迹 + <plan>（A18）

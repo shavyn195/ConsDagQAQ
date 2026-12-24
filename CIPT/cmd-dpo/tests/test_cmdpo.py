@@ -189,9 +189,15 @@ def test_schema_strictness():
 
 # ---------------- 评测指标 golden case ----------------
 def test_score_outputs_golden():
-    insts = _instances(range(90200, 90204))
+    insts = _instances(range(90200, 90240))[:3]
+    # The fourth plan must violate the budget in its OWN regenerated KB.
+    for candidate in _instances(range(90240, 90280)):
+        y_l = corrupt_over_budget(candidate, random.Random(0))
+        if y_l is not None:
+            insts.append(candidate)
+            break
+    assert len(insts) == 4 and verify_travel(y_l, insts[3]["profile"], insts[3]["kb"]).raw_severity["cost"] > 0
     recs = [{"id": f"eval_{i['seed']}", "profile": i["profile"], "prefs": i["prefs"], "kb": i["kb"]} for i in insts]
-    y_l = corrupt_over_budget(insts[0], random.Random(0))
     outputs = [insts[0]["gold"].render(), "garbage", "<think>x</think>" + insts[2]["gold"].render(), y_l.render()]
     m = score_outputs(recs, outputs)
     assert m["n"] == 4 and m["pr"] == 0.5 and m["dr"] == 0.75

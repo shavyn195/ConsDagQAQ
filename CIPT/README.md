@@ -1,8 +1,9 @@
-> 当前权威入口：[v4 双域数据、官方评测与 CIPT 扩展验收](docs/PAPER_ALIGNMENT_V4.md)。retail 已实现；下方旧路径/规模见历史说明。正式复现结果尚未完成。
+> 当前入口为 [V10 复现审计、4060 实测和正式实验条件](docs/REPRODUCTION_V10.md)。旧旅行标签禁止直接复用。正式 API 配对数据尚未齐备，A800 未验收。
+> [V9 教师与训练对照](docs/CM_CC_REPRODUCTION_V9.md) · [V8 冻结提案实验](docs/CIPT_CHALLENGE_V8.md) · [V7 公式对照](docs/PAPER_ALIGNMENT_V7.md)。下方为历史记录。
 
 # CIPT：约束编译器 + 干预偏好训练（实验代码库）
 
-以 Qwen + LoRA 条件适配复现 CM-DPO、CC-OPD，并实现 CIPT 的 canonical-only 有界编辑版本（pair DPO + flip margin；按提案 §2.3 省略自动成立的 invariance）。当前实现、测试与尚未完成的论文范围以 [PAPER_ALIGNMENT_V2.md](docs/PAPER_ALIGNMENT_V2.md) 为准；正式实验按 [EXPERIMENT_PLAN.md](EXPERIMENT_PLAN.md) 执行。
+以 Qwen + LoRA 条件适配复现 CM-DPO、CC-OPD，并实现 CIPT 的 canonical-only 有界编辑版本（pair DPO + flip margin；按提案 §2.3 省略自动成立的 invariance）。执行命令和范围以 [v7 复现审计](docs/PAPER_ALIGNMENT_V7.md) 为准。
 
 ## 目录结构
 

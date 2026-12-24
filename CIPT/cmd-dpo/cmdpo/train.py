@@ -6,7 +6,7 @@ Stage 2 的 policy 从 SFT checkpoint 初始化，frozen reference 即该 SFT ch
 from __future__ import annotations
 
 import math
-import random
+import inspect
 import time
 from pathlib import Path
 
@@ -15,13 +15,34 @@ import torch
 from common.logging_utils import RunLogger
 from common.runtime import autocast
 from common.modeling import enable_gradient_checkpointing, load_causal_lm, load_peft, no_cache, trainable_parameters
-from common.training import epoch_window, finish_step, load_checkpoint, make_optimizer, save_checkpoint, warmup_constant
+from common.training import epoch_slice, finish_step, load_checkpoint, make_optimizer, save_checkpoint, warmup_constant
 from . import data as D
 from .objective import PAPER, cm_dpo_loss, sequence_logps, sft_loss
 
 
 def _total_steps(steps: int | None, epochs: int, n: int, eff_batch: int) -> int:
     return steps if steps else epochs * math.ceil(n / eff_batch)
+
+
+def supervised_window(n, step, batch, seed):
+    """Keep epoch boundaries and use each example exactly once per epoch."""
+    epoch, within = divmod(step, math.ceil(n / batch))
+    offset = within * batch
+    return epoch_slice(n, epoch * n + offset, min(batch, n - offset), seed)
+
+
+def _supervised_head(model, batch):
+    base = model.get_base_model() if hasattr(model, "get_base_model") else model
+    labels, mask = batch["labels"], batch["response_mask"]
+    options = {}
+    if "logits_to_keep" in inspect.signature(base.forward).parameters:
+        first = int(mask.long().argmax(dim=1).min())
+        options["logits_to_keep"] = labels.size(1) - max(0, first - 1)
+    logits = model(input_ids=batch["input_ids"], attention_mask=batch["attention_mask"], **options).logits
+    n = logits.size(1)
+    if n < labels.size(1) and mask[:, :labels.size(1)-n+1].any():
+        raise ValueError("Missing supervised logits")
+    return logits, labels[:, -n:], mask[:, -n:]
 
 
 def run_sft(cfg, *, data_path: str, run_dir: str, steps: int | None = None, epochs: int | None = None,
@@ -46,41 +67,36 @@ def run_sft(cfg, *, data_path: str, run_dir: str, steps: int | None = None, epoc
     step, t0 = start, time.time()
     while step < total:
         losses = []
-        window = epoch_window(len(records), step, per * accum, seed)
+        window = supervised_window(len(records), step, per * accum, seed)
         for mb in range(accum):
             examples = []
             for idx in window[mb * per:(mb + 1) * per]:
                 r = records[idx]
                 ex = D.encode_example(tok, r["system_prompt"], r["query"], r["target_with_trace" if trace else "target"], tcfg["max_len"])
-                if ex is not None:
-                    examples.append(ex)
+                if ex is None:
+                    raise ValueError(f"Overlength CM SFT example {idx}")
+                examples.append(ex)
             if not examples:
                 continue
             batch = D.collate(examples, tok.pad_token_id)
             batch = {k: v.to(device) for k, v in batch.items()}
             with autocast(cfg, device), no_cache(model):
-                logits = model(input_ids=batch["input_ids"], attention_mask=batch["attention_mask"]).logits
-                loss = sft_loss(logits, batch["labels"], batch["response_mask"]) / accum
-            loss.backward()
-            losses.append(loss.item() * accum)
+                loss = sft_loss(*_supervised_head(model, batch))
+            (loss * (len(examples) / len(window))).backward()
+            losses.append(loss.item())
         if not losses:
             raise RuntimeError(f"本步没有任何可用样本（检查 max_len={tcfg['max_len']} 是否小于 prompt+target 长度）")
-        if len(losses) != accum:
-            for p in trainable_parameters(model):
-                if p.grad is not None:
-                    p.grad.mul_(accum / len(losses))
         gn = finish_step(opt, sch)
         step += 1
         log.log(step, loss=sum(losses) / max(1, len(losses)), grad_norm=gn, lr=sch.get_last_lr()[0], time=round(time.time() - t0, 1))
-        if step % max(1, total // 10) == 0 or step == total:
+        if step % min(50, max(1, total // 10)) == 0 or step == total:
             save_checkpoint(run_dir, model, opt, sch, step)
     log.close()
     return {"steps": step, "lr": lr, "run_dir": str(run_dir)}
 
 
 def _logps(model, batch) -> torch.Tensor:
-    logits = model(input_ids=batch["input_ids"], attention_mask=batch["attention_mask"]).logits
-    return sequence_logps(logits, batch["labels"], batch["response_mask"])
+    return sequence_logps(*_supervised_head(model, batch))
 
 
 def run_dpo(cfg, *, data_path: str, sft_dir: str, run_dir: str, steps: int | None = None, epochs: int | None = None,
@@ -110,7 +126,7 @@ def run_dpo(cfg, *, data_path: str, sft_dir: str, run_dir: str, steps: int | Non
                                                                    "severity_mode": severity_mode})
     step, t0, out = start, time.time(), {"loss": torch.tensor(0.0)}
     while step < total:
-        window = epoch_window(len(pairs), step, per * accum, seed)
+        window = supervised_window(len(pairs), step, per * accum, seed)
         n_mb = 0
         agg = {"loss": 0.0, "l_hard": 0.0, "l_soft": 0.0, "accuracies": 0.0}
         df = "delta_v_norm" if severity_mode == "normalized" else delta_field
@@ -118,9 +134,9 @@ def run_dpo(cfg, *, data_path: str, sft_dir: str, run_dir: str, steps: int | Non
             idxs = window[mb * per:(mb + 1) * per]
             if not idxs:
                 continue
-            chosen, rejected, stats, _ = D.collate_pairs([pairs[i] for i in idxs], tok, tcfg["max_len"], delta_field=df)
-            if chosen["input_ids"].shape[0] == 0:
-                continue
+            chosen, rejected, stats, dropped = D.collate_pairs([pairs[i] for i in idxs], tok, tcfg["max_len"], delta_field=df)
+            if dropped:
+                raise ValueError(f"Dropped {dropped} overlength CM preference pairs")
             chosen, rejected = {k: v.to(device) for k, v in chosen.items()}, {k: v.to(device) for k, v in rejected.items()}
             stats = {k: v.to(device) for k, v in stats.items()}
             with autocast(cfg, device), no_cache(policy):
@@ -129,22 +145,17 @@ def run_dpo(cfg, *, data_path: str, sft_dir: str, run_dir: str, steps: int | Non
                 rc, rr = _logps(reference, chosen), _logps(reference, rejected)
             out = cm_dpo_loss(pc, pr, rc, rr, stats["delta_v"], stats["soft_c"], stats["soft_r"], stats["hard_ok"],
                               use_margin=use_margin, use_soft=use_soft)
-            (out["loss"] / accum).backward()
+            (out["loss"] * (len(idxs) / len(window))).backward()
             n_mb += 1
             for k in agg:
                 agg[k] += float(out[k])
         if n_mb == 0:
             raise RuntimeError("本步没有任何可用样本（检查 max_len 是否小于 prompt 长度）")
-        if n_mb != accum:  # 部分 micro-batch 被丢弃时按实际 n_mb 归一化梯度，避免梯度被静默缩小
-            scale = accum / n_mb
-            for p in trainable_parameters(policy):
-                if p.grad is not None:
-                    p.grad.mul_(scale)
         gn = finish_step(opt, sch)
         step += 1
         log.log(step, loss=agg["loss"] / n_mb, l_hard=agg["l_hard"] / n_mb, l_soft=agg["l_soft"] / n_mb,
                 acc=agg["accuracies"] / n_mb, grad_norm=gn, lr=sch.get_last_lr()[0], time=round(time.time() - t0, 1))
-        if step % max(1, total // 10) == 0 or step == total:
+        if step % min(50, max(1, total // 10)) == 0 or step == total:
             save_checkpoint(run_dir, policy, opt, sch, step)
     log.close()
     return {"steps": step, "lr": lr, "run_dir": str(run_dir)}

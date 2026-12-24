@@ -13,7 +13,8 @@ from dataclasses import dataclass, asdict
 # 阶段 → (产出类型, 消耗类型)；每个阶段有两个可替换的变体（成本/时长/数据级别/所需角色不同）
 STAGES = ["ingest", "clean", "analyze", "compose", "deliver"]
 CHAIN = {"ingest": ("raw_data", []), "clean": ("clean_data", ["raw_data"]), "analyze": ("insight", ["clean_data"]),
-         "compose": ("report", ["insight"]), "deliver": ("report_ready", ["report"]), "audit": ("audit_log", ["clean_data"])}
+         "compose": ("report", ["insight"]), "deliver": ("report_ready", ["report"]), "audit": ("audit_log", ["clean_data"]),
+         "approve": ("approval", ["report"]), "sanitize": ("report", ["report"])}
 GOAL = "report_ready"
 ROLE_ORDER = {"analyst": 0, "manager": 1}
 LEVEL_ORDER = {"public": 0, "internal": 1, "confidential": 2}
@@ -72,6 +73,9 @@ def constraint_ok(world: dict, workflow: list[str], c: dict) -> bool:
     """v_w(G,c)：单条约束检查。c = {"type": t, ...params}。"""
     tools = [world["tools"][n] for n in workflow if n in world["tools"]]
     t = c["type"]
+    if t == "release":
+        from .release import release_ok
+        return release_ok(world,workflow,c)
     if t == "budget":
         return sum(x.cost for x in tools) <= c["value"] + 1e-9
     if t == "deadline":
@@ -91,6 +95,9 @@ def constraint_ok(world: dict, workflow: list[str], c: dict) -> bool:
 
 
 def valid_constraint(c, world: dict | None = None) -> bool:
+    if isinstance(c,dict) and c.get("type")=="release":
+        from .release import valid_release
+        return valid_release(c,world)
     if not isinstance(c, dict) or not isinstance(c.get("type"), str) or c["type"] not in CONSTRAINT_FIELDS:
         return False
     t = c["type"]
@@ -115,8 +122,14 @@ def feasible(world: dict, workflow: list[str], constraints: list[dict]) -> bool:
     for k, v in pol.items():
         if k == "data_policy":
             cs.append({"type": "data_policy", "level": v})
-        elif k in ("budget", "deadline"):
+        elif k in ("budget", "deadline", "role"):
             cs.append({"type": k, "value": v})
+        else:
+            return False
+    if "release" in world:
+        from .release import release_ok
+        if not execute(world, workflow) or not release_ok(world, workflow):
+            return False
     return (all(valid_constraint(c, world) for c in cs) and execute(world, workflow)
             and all(constraint_ok(world, workflow, c) for c in cs))
 
@@ -130,7 +143,10 @@ def render_constraints(constraints: list[dict]) -> str:
              "ordering": "ordering", "data_policy": "data policy", "role": "role"}
     out = []
     for c in constraints:
-        if c["type"] in ("budget", "deadline"):
+        if c["type"] == "release":
+            from .release import clause
+            out.append("- "+clause(c))
+        elif c["type"] in ("budget", "deadline"):
             out.append(f"- {names[c['type']]} <= {c['value']:g}" if c["type"] == "budget" else f"- deadline <= {c['value']}")
         elif c["type"] in ("forbid", "must_use"):
             out.append(f"- {names[c['type']]} tool {c['tool']}")
@@ -146,6 +162,12 @@ def render_constraints(constraints: list[dict]) -> str:
 def world_summary(world: dict, *, include_policy_options: bool = True) -> str:
     lines = [f"- {t.name}: stage={t.stage}, cost=${t.cost:g}, duration={t.duration}min, data={t.data_level}, role={t.role}"
              for t in world["tools"].values()]
+    if "release" in world:
+        import json
+        lines += ["Release rules: "+json.dumps(world["release"],sort_keys=True),
+                  "Staff means the in-house team. Partner means the collaborator. Reports start confidential. "
+                  "Sanitize produces an internal copy and invalidates previous approval. "
+                  "Approve signs the current version. Mandatory recipient rules always apply."]
     policy = world.get("policy")
     if policy:
         lines.append("Workspace policy: " + ", ".join(f"{k}={v}" for k, v in policy.items()))

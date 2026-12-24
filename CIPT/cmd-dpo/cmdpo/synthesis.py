@@ -197,7 +197,7 @@ def corrupt_over_budget(inst: dict, rng: random.Random, tier: str = "any") -> Pl
 def corrupt_time_shift(inst: dict, rng: random.Random, shift: int | None = None) -> Plan | None:
     """把跨城条目（day trip）的开始时间提前，使 transit gap 小于数据库中的行程时间。"""
     plan, kb = inst["gold"], inst["kb"]
-    ordered = sorted(range(len(plan.items)), key=lambda i: (plan.items[i].day, plan.items[i].start_time or ""))
+    ordered = range(len(plan.items))
     cands = []
     for a, b in zip(ordered, ordered[1:]):
         ca, cb = plan.items[a], plan.items[b]
@@ -224,28 +224,39 @@ def corrupt_time_shift(inst: dict, rng: random.Random, shift: int | None = None)
     if s < 0:
         return None
     items[idx] = PlanItem(it.name, it.type, it.day, it.db_lookup_key, it.stated_price, _t(s), _t(mins(it.end_time) - shift))
-    return Plan(items=items, total_stated_cost=plan.total_stated_cost, destinations_visited=list(plan.destinations_visited))
+    candidate = Plan(items=items, total_stated_cost=plan.total_stated_cost, destinations_visited=list(plan.destinations_visited))
+    return candidate if not verify_travel(candidate, inst["profile"], kb).hard["time"] else None
 
 
 def corrupt_pace(inst: dict, rng: random.Random) -> Plan | None:
-    """删除最后一个访问城市（它的全部条目，含从别的城市出发、落在该城的 day trip），
-    并用直飞航班替代两段航班 → 访问地点数 −1，且不引入其它约束的变化。"""
+    """Keep all dates and item counts. Spend the final leg locally, losing one destination."""
     plan, kb = inst["gold"], inst["kb"]
     visits = plan.destinations_visited
     if len(visits) < 2:
         return None
-    last = visits[-1]
-    kept_cities = set(visits[:-1])
-    # 去掉最后一个城市的全部条目，以及落在其它城市（day trip）的条目，保证访问地点数恰好 −1
-    keep = [it for it in plan.items if it.type == "flight" or kb[TYPE_TABLE[it.type]][it.db_lookup_key]["city"] in kept_cities]
-    keep = [it for it in keep if it.db_lookup_key not in (f"FL_{_slug(visits[-2])}_{_slug(last)}", f"FL_{_slug(last)}_{_slug(kb['home'])}")]
-    direct = f"FL_{_slug(visits[-2])}_{_slug(kb['home'])}"
-    day = max(i.day for i in keep if i.type == "hotel") + 1
-    keep.append(_item("flight", day, direct, kb, "07:00", _t(420 + kb["flights"][direct]["duration"])))
-    keep.sort(key=lambda i: (i.day, i.start_time or ""))
-    # 删除城市后条目集合已变，stated 总价随之重算（避免与 items 之和不一致的标签捷径）
-    return Plan(items=keep, total_stated_cost=round(sum(it.stated_price for it in keep), 2),
-                destinations_visited=visits[:-1])
+    previous, last = visits[-2:]
+    current = kb["home"]
+    local = set(visits[:-1])
+    items = []
+    for old in plan.items:
+        kind, key = old.type, old.db_lookup_key
+        if kind == "flight":
+            dest = kb["flights"][key]["to"]
+            if dest == last:
+                kind = "activity"
+                key = _pick("activities", previous, inst["prefs"], rng, kb)
+            elif dest == kb["home"]:
+                key = f"FL_{_slug(previous)}_{_slug(dest)}"
+                items.append(_item(kind,old.day,key,kb,"07:00",_t(420 + kb["flights"][key]["duration"])))
+                continue
+            else:
+                current = dest
+        elif kb[TYPE_TABLE[kind]][key]["city"] not in local:
+            key = _pick(TYPE_TABLE[kind],current,inst["prefs"],rng,kb)
+        items.append(_item(kind,old.day,key,kb,old.start_time,old.end_time))
+    candidate = Plan(items,round(sum(x.stated_price for x in items),2),list(visits[:-1]))
+    v = verify_travel(candidate,inst["profile"],kb)
+    return candidate if not v.hard["pace"] and v.hard["time"] and v.hard["cost"] else None
 
 
 def make_pair(inst: dict, rng: random.Random, kinds=EDIT_KINDS) -> dict | None:
@@ -392,7 +403,7 @@ def synthesize_mixed(*, target_pairs: int = 15000, target_eval: int = 3000, seed
         raise ValueError("mixed synthesis requires at least two pairs and two eval worlds")
     travel_n = max(1, min(target_pairs - 1, (target_pairs * 56 + 50) // 100))
     travel_eval = max(1, min(target_eval - 1, (target_eval * 56 + 50) // 100))
-    out = {"sft": [], "pairs": [], "eval": [], "stats": {"protocol": "dual_domain_v4", "domains": {}}}
+    out = {"sft": [], "pairs": [], "eval": [], "stats": {"protocol": "dual_domain_v10", "domains": {}}}
     for domain, count, ev in (("travel", travel_n, travel_eval), ("retail", target_pairs - travel_n, target_eval - travel_eval)):
         part = synthesize(seed=seed, target_pairs=count, target_eval=ev, domain=domain,
                           world_kwargs=world_kwargs if domain == "travel" else retail_world_kwargs, max_instances=max_instances)

@@ -55,3 +55,30 @@ def test_adapter_dir_resolution():
         assert _resolve_adapter(tmp) is None
         (tmp / "adapter" / "adapter_config.json").write_text("{}")
         assert _resolve_adapter(tmp) == tmp / "adapter"
+
+
+def test_recovery_from_interruption_after_only_adapter_commit():
+    import os
+    from unittest.mock import patch
+    import pytest
+    import random
+    import numpy as np
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        model, opt = _make()
+        save_checkpoint(root, model, opt, None, step=1)
+        model(torch.randn(4, 8)).sum().backward()
+        finish_step(opt, None)
+        replace = os.replace
+        def interrupted(src, dest):
+            if Path(dest).name == "trainer_state.pt":
+                raise OSError("simulated interruption")
+            return replace(src, dest)
+        with patch("common.training.os.replace", side_effect=interrupted), pytest.raises(OSError):
+            save_checkpoint(root, model, opt, None, step=2)
+        expected = (random.random(), np.random.rand(), torch.rand(1).item())
+        fresh, opt2 = _make()
+        assert load_checkpoint(root, fresh, opt2) == 2
+        assert expected == (random.random(), np.random.rand(), torch.rand(1).item())
+        assert not (root / ".checkpoint-pending/READY").exists()
+        assert all(torch.allclose(v, model.state_dict()[k]) for k, v in fresh.state_dict().items())

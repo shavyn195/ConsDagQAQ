@@ -83,18 +83,19 @@ def preflight(cfg: DeviceConfig, stage: str, *, strict_lock: bool = False, min_f
     if du["free_gb"] < min_free_gb:
         errors.append(f"数据盘可用空间不足：{du['free_gb']:.1f} GB < {min_free_gb} GB")
     budget = cfg.hardware.get("data_disk_budget_gb", 0)
-    if budget and du["total_gb"] > budget + 1e-6:
-        errors.append(f"数据盘 {du['total_gb']:.0f} GB 超过预算上限 {budget} GB")
-    sysd = disk_usage(Path(ROOT.anchor))
+    # A larger mounted volume is not project usage. Only enforce available capacity.
+    if budget:
+        info["project_disk_budget_gb"] = budget
+    system_root = Path(os.environ.get("SystemDrive", ROOT.anchor).rstrip("\\/") + os.sep)
+    sysd = disk_usage(system_root)
     info["system_disk"] = sysd
-    os_drive = Path(os.environ.get("SystemDrive", "/")).anchor.lower()
-    code_on_system_disk = ROOT.anchor.lower() == os_drive
+    code_on_system_disk = ROOT.stat().st_dev == system_root.stat().st_dev
     if sysd["used_pct"] > warn:
         # 代码不在系统盘时（如开发机代码在 D 盘），系统盘占用与本项目无关，只告警不阻断
         msg = f"系统盘使用率 {sysd['used_pct']:.0f}% 超过 {warn}% 报警线"
         (errors if code_on_system_disk else info.setdefault("warnings", [])).append(msg)
     free_pct = 100 - du["used_pct"]
-    if budget and free_pct < 15:
+    if budget and free_pct < 15 and du["free_gb"] < budget * .15:
         errors.append(f"数据盘余量 {free_pct:.0f}% 低于 15%")
 
     # 2) GPU

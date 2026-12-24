@@ -54,6 +54,12 @@ def build_cf_instruction(full_instruction: str, criteria: list[str], excluded_in
     if not 0 <= excluded_index < len(criteria):
         raise IndexError(f"excluded_index {excluded_index} out of range")
     target = criteria[excluded_index]
+    # render_instruction strips trailing whitespace from the final criterion.
+    # HIR 6089 and 6090 include a newline there, so literal removal would fail.
+    if excluded_index == len(criteria) - 1:
+        target = target.rstrip()
+    if not target.strip():
+        raise ValueError("Empty criterion")
     idx = -1
     marker = "\n\nConstraints:\n"
     start = full_instruction.rfind(marker)
@@ -114,11 +120,11 @@ def split_rows(rows: list[dict]) -> tuple[list[dict], list[dict]]:
     return train_part, eval_part
 
 
-def write_split(rows: list[dict], out_dir) -> dict:
+def write_split(rows: list[dict], out_dir, *, full_hir=False) -> dict:
     """物化切分（与 CM-DPO 线的 sft/pairs/eval 文件模式对齐）；返回切分统计。"""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    train_part, eval_part = split_rows(rows)
+    train_part, eval_part = (rows, []) if full_hir else split_rows(rows)
     for name, part in (("train.jsonl", train_part), ("eval.jsonl", eval_part)):
         with open(out_dir / name, "w", encoding="utf-8", newline="\n") as f:
             for r in part:

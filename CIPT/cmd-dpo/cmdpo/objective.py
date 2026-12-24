@@ -28,15 +28,21 @@ def _token_logps(logits: torch.Tensor, labels: torch.Tensor, chunk: int = 256) -
 
 def _shift(logits: torch.Tensor, labels: torch.Tensor, response_mask: torch.Tensor):
     labels = labels[:, 1:].contiguous()
-    logits = logits[:, :-1].contiguous()
+    logits = logits[:, :-1]
     mask = (response_mask[:, 1:] > 0) & (labels != -100)
+    # Cross entropy on prompt positions retained a full FP32 vocabulary tensor
+    # for each context. Select only supervised positions, keeping exact sums.
+    if logits.shape[:2] != labels.shape:
+        raise ValueError("logits and labels are misaligned")
     return logits, labels, mask
 
 
 def sequence_logps(logits: torch.Tensor, labels: torch.Tensor, response_mask: torch.Tensor) -> torch.Tensor:
     """每个序列在 response token 上的 Σ log p(y_t)。labels 中非 response 位置已被置为 −100。"""
     logits, labels, mask = _shift(logits, labels, response_mask)
-    return (_token_logps(logits, labels) * mask).sum(dim=-1)
+    return torch.stack([_token_logps(lg[m].unsqueeze(0), lb[m].unsqueeze(0)).sum()
+                        if m.any() else lg[0, 0].float() * 0
+                        for lg, lb, m in zip(logits, labels, mask)])
 
 
 def dpo_delta(policy_c: torch.Tensor, policy_r: torch.Tensor, ref_c: torch.Tensor, ref_r: torch.Tensor,
@@ -62,5 +68,5 @@ def cm_dpo_loss(policy_c, policy_r, ref_c, ref_r, delta_v, soft_c, soft_l, hard_
 
 def sft_loss(logits: torch.Tensor, labels: torch.Tensor, response_mask: torch.Tensor) -> torch.Tensor:
     """仅对 response token 计算的因果语言模型损失（交叉熵 = −log p(y_t)，分块计算）。"""
-    logits, labels, mask = _shift(logits, labels, response_mask)
-    return -(_token_logps(logits, labels) * mask).sum() / mask.sum().clamp_min(1)
+    count = ((response_mask[:, 1:] > 0) & (labels[:, 1:] != -100)).sum()
+    return -sequence_logps(logits, labels, response_mask).sum() / count.clamp_min(1)

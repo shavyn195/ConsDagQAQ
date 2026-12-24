@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+import math
 from dataclasses import dataclass, asdict
 
 ITEM_TYPES = ("flight", "hotel", "restaurant", "activity")
@@ -47,7 +48,7 @@ class Plan:
 
 
 def _is_num(v) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool)
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v >= 0
 
 
 def validate_plan_json(obj) -> tuple[Plan | None, str | None]:
@@ -73,6 +74,8 @@ def validate_plan_json(obj) -> tuple[Plan | None, str | None]:
         for k, ty in ITEM_REQUIRED.items():
             if k not in raw or not isinstance(raw[k], ty) or isinstance(raw[k], bool):
                 return None, f"items[{i}].{k} 缺失或类型错误"
+        if not _is_num(raw["stated_price"]):
+            return None, "invalid stated_price"
         if raw["type"] not in ITEM_TYPES:
             return None, f"items[{i}].type={raw['type']!r} 不在 {ITEM_TYPES}"
         if raw["day"] < 1:
@@ -88,6 +91,8 @@ def validate_plan_json(obj) -> tuple[Plan | None, str | None]:
 
 def parse_plan(text: str) -> tuple[Plan | None, str | None]:
     """从模型输出中提取并校验 plan；不做任何 LLM 重解析。"""
+    if text.count("<plan>") > 1 or text.count("</plan>") > 1:
+        return None, "multiple plan blocks"
     m = _PLAN_RE.search(text)
     if not m:
         if "<plan>" in text:

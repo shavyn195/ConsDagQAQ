@@ -1,8 +1,8 @@
-"""CIPT proposal §2.2 paired interventions, bounded_edits_v4.
+"""CIPT proposal §2.2 paired interventions, bounded_edits_v5.
 
 Enumerate no-op and up to two edits, select by Eq.3 feasibility/minimality,
 and recheck strict reversals (forbid/must-use/ordering) or necessity reversals
-(budget/deadline/data-policy tightening). General DAG/scope/evidence/approval
+(budget/deadline/data-policy tightening). General DAG/approval
 semantics remain outside this bounded workflow implementation.
 """
 from __future__ import annotations
@@ -13,7 +13,7 @@ import itertools
 
 from .world import STAGES, execute, feasible, make_world, render_constraints, world_summary
 
-PROTOCOL = "bounded_edits_v4"
+PROTOCOL = "bounded_edits_v5"
 INTERVENTIONS = ("forbid_swap", "must_use_swap", "ordering_swap", "budget_tighten", "deadline_tighten", "data_policy_tighten")
 
 
@@ -26,6 +26,9 @@ def _candidate_pool(world: dict, fixed: dict) -> tuple[list[tuple[list[str], int
     """§2.2 candidate pool: no-op + stage replacements/audit insertion up to d=2.
     功能失败的候选不进池；返回 (候选池, 被剔除的功能失败候选数)。"""
     base = _base(fixed)
+    if "release" in world:
+        from .release import candidates
+        return candidates(world,base)
     cands = []
     for d in range(3):
         for indices in itertools.combinations(range(len(STAGES)), d):
@@ -93,7 +96,7 @@ def _request(constraints: list[dict], *, explicit: bool, rng: random.Random, res
                                          f"do not spend more than ${c['value']:g} in total"]))
             elif t == "deadline":
                 parts.append(rng.choice([f"the whole workflow must finish within {c['value']} minutes",
-                                         f"keep the total duration under {c['value']} minutes"]))
+                                         f"keep the total duration at or below {c['value']} minutes"]))
             elif t == "forbid":
                 parts.append(rng.choice([f"the {c['tool']} tool is forbidden", f"do not use the {c['tool']} tool"]))
             elif t == "must_use":
@@ -148,12 +151,18 @@ def _request(constraints: list[dict], *, explicit: bool, rng: random.Random, res
     return "Please set up the reporting workflow. " + "; ".join(parts) + "."
 
 
-def build_pair(seed: int, intervention_kind: str | None = None) -> dict | None:
+def build_pair(seed: int, intervention_kind: str | None = None, *, proposal: list[str] | None = None) -> dict | None:
     """构造 strict feasibility 或 necessity 配对：C_0/C_1 下按 Eq.3 各取最优 → (a, b)。
     任何条件不成立返回 {"discard": 原因}（计入丢弃统计）。"""
     rng = random.Random(seed)
     world = make_world(seed)
     fixed = {st: rng.choice(["a", "b"]) for st in STAGES}
+    if proposal is not None:
+        if len(proposal) != len(STAGES) or any(n not in (f"{st}_a", f"{st}_b") for n, st in zip(proposal, STAGES)):
+            raise ValueError("Expected a typed one-tool-per-stage proposal")
+        if not execute(world, proposal):
+            raise ValueError("Proposal is not executable")
+        fixed = {stage: name[-1] for stage, name in zip(STAGES, proposal)}
     kind = rng.choice(INTERVENTIONS)
     if intervention_kind is not None:
         if intervention_kind not in INTERVENTIONS:
@@ -259,7 +268,8 @@ def synthesize(n: int, seed: int = 0) -> dict:
 
 def load_world(rec: dict) -> dict:
     from .world import Tool
-    return {"tools": {k: Tool(**v) for k, v in rec["world"]["tools"].items()}, "initial": {}, "goal": rec["world"]["goal"],
+    extra = {"release":rec["world"]["release"]} if "release" in rec["world"] else {}
+    return {**extra, "tools": {k: Tool(**v) for k, v in rec["world"]["tools"].items()}, "initial": {}, "goal": rec["world"]["goal"],
             "policy": rec["world"].get("policy"), "policy_options": rec["world"].get("policy_options", {})}
 
 
@@ -271,16 +281,24 @@ def planner_context(rec: dict, which: str, request: str, constraints: list[dict]
     """
     from .edits import baseline_nodes
     cs = constraints if constraints is not None else rec[f"c_{which}"]
+    insertion = ('Insert approve or sanitize immediately before delivery in execution order. '
+                 'Example: [{"op":"insert","node":"approve","tool":"approve","before":"n4"}]. '
+                 if "release" in rec["world"] else
+                 'Insert optional audit: [{"op":"insert","node":"audit","tool":"audit","before":"n2"}]. ')
     return (f"=== TOOL CATALOG ===\n{world_summary(load_world(rec), include_policy_options=False)}\n=== GOAL ===\n{rec['world']['goal']}\n"
             f"=== BASELINE G0 ===\n{json.dumps(baseline_nodes(rec['baseline']), sort_keys=True)}\n"
             f"=== COMPILED CONSTRAINTS ===\n{render_constraints(cs)}\n"
             'Output only a JSON edit list (at most two edits). No change: []. '
             'Replace: [{"op":"replace","node":"n0","tool":"ingest_b"}]. '
-            'Insert optional audit: [{"op":"insert","node":"audit","tool":"audit","before":"n2"}]. '
+            f"{insertion}"
             'Use G0 node IDs. Preserve stage types, functional preconditions and all constraints.')
 
 
 def compiler_context(rec: dict, request: str) -> str:
-    return (f"=== TOOL CATALOG ===\n{world_summary(load_world(rec))}\n=== USER REQUEST ===\n{request}\n"
+    extra = ("For release use type=release, recipient=staff or partner, clearance=internal or confidential, "
+             "and approval=true or false. " if "release" in rec["world"] else "")
+    return (extra + f"=== TOOL CATALOG ===\n{world_summary(load_world(rec))}\n=== USER REQUEST ===\n{request}\n"
             "Compile the request into a JSON list of constraints "
-            '({"type": ..., ...}).')
+            'in clause order. Each object must have type, parameters, scope="workflow" '
+            'and evidence (zero-based index of its semicolon-separated request clause). '
+            'Return [] if the request contains no constraints.')

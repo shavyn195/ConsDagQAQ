@@ -23,23 +23,27 @@ sys.path.insert(0, str(ROOT))
 from common.preflight import code_hash  # noqa: E402
 
 ENV = {**os.environ, "PYTHONPATH": os.pathsep.join([str(ROOT), str(ROOT / "cmd-dpo"), str(ROOT / "cc-opd"), str(ROOT / "cipt")])}
+ENV.setdefault("PYTHONUTF8", "1")
+ENV.setdefault("NLTK_DATA", str(ROOT / "third_party/nltk_data"))
+if sys.platform == "win32":
+    ENV["PYTHONPATH"] = str(ROOT / "scripts/windows_sdpa") + os.pathsep + ENV["PYTHONPATH"]
 PY = sys.executable
-PROTOCOL = "table_teacher_v4"
-CMDPO_PROTOCOL = "dual_domain_v4"
+PROTOCOL = "table_teacher_v5"
+CMDPO_PROTOCOL = "dual_domain_v10"
 DATA_SEED = 0  # 数据划分固定 seed 0；训练 seed 由 --seed 控制（多 seed 共用同一份数据切分）
 
 
 def steps_for(stage: str, device: str, with_teacher: bool, seed: int) -> list[tuple[str, list[str]]]:
     dev = f"hardware/{device}/device.yaml"
-    smoke = ["--steps", "8"] if stage == "smoke" else []          # smoke：planner/偏好阶段只跑 8 个 optimizer step
-    compiler_smoke = ["--steps", "120"] if stage == "smoke" else []
+    smoke = ["--steps", "8"] if stage in ("smoke", "demo") else []          # smoke：planner/偏好阶段只跑 8 个 optimizer step
+    compiler_smoke = ["--steps", "160"] if stage in ("smoke", "demo") else []
     seed_arg = ["--seed", str(seed)]
     mode = stage if stage in ("demo", "smoke") else "experiment"
     suffix = f"{PROTOCOL}/{device}/{mode}"
     cmdpo_root = f"runs/cmdpo/{CMDPO_PROTOCOL}/{device}/{mode}/seed{seed}"
-    ccopd_root = f"runs/ccopd/table_teacher_v4/{device}/{mode}/seed{seed}"
-    cipt_root = f"runs/cipt/compiled_sft_v6/{device}/{mode}/seed{seed}"
-    cmdpo_data_size = (["--target-pairs", "48", "--target-eval", "16"] if mode in ("demo", "smoke") else
+    ccopd_root = f"runs/ccopd/table_teacher_v5/{device}/{mode}/seed{seed}"
+    cipt_root = f"runs/cipt/compiled_sft_v7/{device}/{mode}/seed{seed}"
+    cmdpo_data_size = (["--target-pairs", "48", "--target-eval", ("4" if mode == "demo" else "16")] if mode in ("demo", "smoke") else
                        ["--target-pairs", "15000", "--target-eval", "3000"])
     retail_demo = ["--retail-world", '{"products_per_category":4}'] if mode in ("demo", "smoke") else []
     cmdpo = [
@@ -96,15 +100,16 @@ def steps_for(stage: str, device: str, with_teacher: bool, seed: int) -> list[tu
             ]
     else:
         print("[warn] self-distillation 下 vanilla OPD 恒为零梯度，跳过该对照；如需 OPD 对照请加 --with-teacher", file=sys.stderr)
+    distill_label = "cc_opd" if with_teacher else "self_cc_opd"
     ccopd += [
         ("ccopd_eval_base", [PY, "cc-opd/scripts/run_cc_opd.py", "--device-config", dev, "--stage", "eval",
                              "--eval-adapter", "base", "--run-root", ccopd_root]),
         ("ccopd_eval", [PY, "cc-opd/scripts/run_cc_opd.py", "--device-config", dev, "--stage", "eval",
-                        "--eval-adapter", f"{ccopd_root}/distill_cc_opd", "--eval-label", "cc_opd", "--run-root", ccopd_root]),
+                        "--eval-adapter", f"{ccopd_root}/distill_{distill_label}", "--eval-label", distill_label, "--run-root", ccopd_root]),
     ]
     cipt = [
         ("cipt_prepare", [PY, "cipt/scripts/run_cipt.py", "--device-config", dev, "--stage", "prepare", "--seed", str(DATA_SEED),
-                          *(["--n", "15000"] if mode == "experiment" else [])]),
+                          "--n", "15000" if mode == "experiment" else "30"]),
         ("cipt_compiler", [PY, "cipt/scripts/run_cipt.py", "--device-config", dev, "--stage", "compiler",
                            "--run-root", cipt_root, *seed_arg, *compiler_smoke]),
         ("cipt_sft", [PY, "cipt/scripts/run_cipt.py", "--device-config", dev, "--stage", "sft",
@@ -121,13 +126,23 @@ def steps_for(stage: str, device: str, with_teacher: bool, seed: int) -> list[tu
     ablation_evals = [(f"eval_cipt_{label}", [PY, "cipt/scripts/run_cipt.py", "--device-config", dev, "--stage", "eval",
                                               "--label", f"cipt_{label}", "--run-root", cipt_root])
                       for label in ("noflip", "nopair")]
+    for label, args in (
+        ("nosft", ["--lam-sft", "0"]),
+        ("dpo", ["--method", "dpo", "--beta", "0.1", "--lam-sft", "0"]),
+        ("random_dpo", ["--method", "random_dpo", "--beta", "0.1", "--lam-sft", "0"]),
+        ("cm_dpo", ["--method", "cm_dpo", "--beta", "0.1", "--lam-sft", "0"]),
+        ("self_cc_opd", ["--method", "self_cc_opd", "--lam-sft", "0"]),
+    ):
+        arm = f"cipt_{label}"
+        ablations.append((arm, [*cipt[3][1], "--label", arm, *args]))
+        ablation_evals.append(("eval_" + arm, [*cipt[4][1], "--label", arm]))
     if with_teacher:
         ccopd.append(("ccopd_eval_teacher", [PY, "cc-opd/scripts/run_cc_opd.py", "--device-config", dev, "--stage", "eval",
                                             "--eval-adapter", f"{ccopd_root}/teacher", "--eval-label", "teacher",
                                             "--eval-model-key", "cc_opd.teacher", "--run-root", ccopd_root]))
     # Data and adapters cannot cross device/protocol/smoke boundaries. Data seed remains shared.
     for line, commands in (("cmdpo", cmdpo), ("ccopd", ccopd), ("cipt", cipt + ablations + ablation_evals)):
-        data_dir = (f"data/processed/cipt/bounded_edits_v4/{device}/{mode}" if line == "cipt" else
+        data_dir = (f"data/processed/cipt/bounded_edits_v5/{device}/{mode}" if line == "cipt" else
                     f"data/processed/cmdpo/{CMDPO_PROTOCOL}/{device}/{mode}" if line == "cmdpo" else
                     f"data/processed/{line}/{suffix}")
         for name, cmd in commands:
@@ -139,6 +154,22 @@ def steps_for(stage: str, device: str, with_teacher: bool, seed: int) -> list[tu
             if line == "cipt":
                 cmd += ["--constraints", "predicted", "--no-inv"]
     ccopd_evals = [(name, cmd) for name, cmd in ccopd if "--stage" in cmd and cmd[cmd.index("--stage") + 1] == "eval"]
+    if mode == "demo" and device == "rtx4060":
+        # The tiny backbone needs a few passes to learn edit / plan syntax.
+        # Keep the short 8-step probe and all formal checkpoints separate.
+        for name, cmd in cmdpo + cipt:
+            suffix = "/rtx4060/demo_v3" if name.startswith("cmdpo_") else "/rtx4060/demo_v2"
+            cmd[:] = [arg.replace("/rtx4060/demo", suffix) for arg in cmd]
+            if name in ("cipt_sft", "cmdpo_sft"):
+                cmd[cmd.index("--steps") + 1] = "48" if name == "cipt_sft" else "24"
+            if name in ("cipt_sft", "cipt_train", "cipt_eval", "cmdpo_sft"):
+                cmd += ["--sft-lr", "0.00015"]
+    if mode in ("demo", "smoke"):
+        for name, cmd in ccopd:
+            if name.startswith("ccopd_eval"):
+                cmd.extend(["--eval-limit", "4", "--eval-tokens", "96"])
+            elif device == "a800" and name in ("ccopd_teacher", "ccopd_distill", "ccopd_opd_vanilla"):
+                cmd.extend(["--short-probe"])
     return {
         "demo": cmdpo[:4] + ccopd + cipt,             # 本机 demo：三条线端到端最小链路
         "smoke": cmdpo[:4] + ccopd + cipt,            # 冒烟耗时取决于 compiler 收敛与硬件
@@ -153,10 +184,58 @@ def _cmd_hash(cmd: list[str]) -> str:
     return hashlib.sha256(" ".join(cmd[1:]).encode()).hexdigest()[:16]
 
 
+def expected_outputs(step, cmd):
+    def arg(key, default=None):
+        return cmd[cmd.index(key) + 1] if key in cmd else default
+    if cmd[1].endswith("frozen_proposals.py"):
+        return [ROOT / arg("--out") / name for name in ("pairs.jsonl", "experiment.identity.json", "stats.json")]
+    if step == "cipt_coupled_prepare":
+        return [ROOT / arg("--out") / name for name in ("pairs.jsonl","stats.json","original_matched.jsonl")]
+    if step in ("cipt_challenge_audit","cipt_coupled_audit","cipt_compare_caps"):
+        return [ROOT / arg("--out")]
+    if step in ("cipt_challenge","cipt_coupled"):
+        out = ROOT / arg("--out")
+        ks = cmd[cmd.index("--budgets")+1:cmd.index("--arms")]
+        arms = cmd[cmd.index("--arms")+1:]
+        return [out / "summary.json", *[out/arm/variant/file for arm in arms
+                for variant in ("original", "rephrased") for file in ["preference.json",*[f"generated_{k}.json" for k in ks]]]]
+    if step.endswith("_generate") or step.endswith("_score"):
+        return [ROOT / arg("--out") / ("responses.jsonl" if step.endswith("_generate") else "metrics.json")]
+    if step in ("cmdpo_prepare", "ccopd_prepare", "cipt_prepare"):
+        files = {"cmdpo_prepare": ["pairs.jsonl", "sft.jsonl", "eval.jsonl", "manifest.json"],
+                 "ccopd_prepare": ["train.jsonl", "eval_ids.json", "hir.jsonl"] + ([] if "--full-hir" in cmd else ["eval.jsonl"]),
+                 "cipt_prepare": ["pairs.jsonl"]}[step]
+        return [ROOT / arg("--data", arg("--out")) / name for name in files]
+    if step == "ccopd_snapshot_opd3000":
+        return [ROOT / arg("--out") / "snapshot.json", ROOT / arg("--out") / "adapter/adapter_model.safetensors"]
+    if "--run-root" not in cmd:
+        return []
+    root, stage = ROOT / arg("--run-root"), arg("--stage")
+    if stage == "eval":
+        if "run_cipt.py" in cmd[1]:
+            arms = [arg("--label")] if "--label" in cmd else ["planner_sft", "cipt"]
+            symbolic = [root / "eval" / f"symbolic_{view}.json" for view in ("gold", "predicted")] if "cipt" in arms else []
+            return symbolic + [root / "eval" / f"{a}_{view}{suffix}.json" for a in arms
+                    for view in ("predicted", "gold") for suffix in ("", "_generated")]
+        if "run_cc_opd.py" in cmd[1]:
+            return [root / ("eval_" + arg("--eval-label", "base") + ".json")]
+        label = arg("--label", "cm_dpo")
+        return [root / label / f"eval_{a}.json" for a in ([label] if "--eval-adapter" in cmd else ["base", "sft", label])]
+    arm = {"compiler": "compiler", "cipt": arg("--label", "cipt"), "teacher": "grpo_cr" if arg("--teacher-reward") == "cr" else "teacher",
+           "distill": ("distill_topk_" + arg("--topk-loss") if "--topk-loss" in cmd else
+                       "distill_opd" if "--no-shaping" in cmd else
+                       "distill_self_cc_opd" if "--skip-teacher" in cmd else "distill_cc_opd"),
+           "sft": "planner_sft" if "run_cipt.py" in cmd[1] else "sft", "dpo": arg("--label", "cm_dpo")}.get(stage)
+    return [root / arm / p for p in ("trainer_state.pt", "adapter/adapter_model.safetensors")] if arm else []
+
+
 def run(step: str, cmd: list[str], stage: str, log_dir: Path, force: bool, seed: int) -> bool:
     marker = ROOT / "runs" / stage / f"seed{seed}" / f"{step}.done"
+    # A done marker is a hint. Lost outputs in a new container require re-execution.
+    outputs = expected_outputs(step, cmd)
     h, ch = code_hash(), _cmd_hash(cmd)
-    if marker.exists() and not force and json.loads(marker.read_text()).get("code_hash") == h \
+    partial = any((p.parent / ".checkpoint-pending/READY").exists() for p in outputs)
+    if outputs and not partial and all(p.is_file() and p.stat().st_size > 0 for p in outputs) and marker.exists() and not force and json.loads(marker.read_text()).get("code_hash") == h \
             and json.loads(marker.read_text()).get("cmd_hash") == ch:
         print(f"[skip] {step}（已完成且代码与运行参数均未变）")
         return True
@@ -172,7 +251,12 @@ def run(step: str, cmd: list[str], stage: str, log_dir: Path, force: bool, seed:
         print((log_dir / f"{step}.log").read_text(encoding="utf-8", errors="replace")[-3000:])
         print(f"[FAIL] {step} 退出码 {rc}（fail-fast：后续步骤不再执行）", file=sys.stderr)
         return False
-    marker.write_text(json.dumps({"code_hash": h, "cmd_hash": ch, "time": time.time(), "seconds": round(time.time() - t0, 1)}))
+    if any(not p.is_file() or not p.stat().st_size for p in outputs):
+        print(f"[FAIL] {step} exited without all expected artifacts", file=sys.stderr)
+        return False
+    tmp = marker.with_suffix(".pending")
+    tmp.write_text(json.dumps({"code_hash": h, "cmd_hash": ch, "time": time.time(), "seconds": round(time.time() - t0, 1)}))
+    tmp.replace(marker)
     print(f"[done] {step}  {round(time.time() - t0, 1)}s")
     return True
 

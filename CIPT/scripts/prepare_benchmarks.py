@@ -45,6 +45,18 @@ def fetch_assets():
     assets["data/raw/benchmarks/CFBench/cfbench_data.json"] = (
         f"https://raw.githubusercontent.com/PKU-Baichuan-MLSystemLab/CFBench/" +
         f"{CFBENCH_COMMIT}/data/cfbench_data.json")
+    assets["data/raw/benchmarks/InfoBench/InfoBench.json"] = (
+        "https://huggingface.co/datasets/kqsong/InFoBench/resolve/cef03a2830944bfb0d201107895ddd0e0e90bf0e/InfoBench.json")
+    for project, repo, rev, files in (
+        ("InfoBench", "qinyiwei/InfoBench", "557fba025e7d570464fe47d7ead8d81019d05992", ["evaluation.py"]),
+        ("complex_upstream", "thu-coai/ComplexBench", COMPLEX_COMMIT, [
+            "evaluation/rule_based_evaluation.py", "evaluation/con_rule.py",
+            "evaluation/prompts/RAL_evaluator.py", "evaluation/prompts/RAL_extractor.py"]),
+        ("follow_upstream", "YJiangcm/FollowBench", FOLLOW_COMMIT, [
+            "code/utils.py", "code/gpt4_based_evaluation.py", "code/rule_based_evaluation.py"]),
+    ):
+        for f in files:
+            assets[f"data/raw/benchmarks/{project}/{f}"] = f"https://raw.githubusercontent.com/{repo}/{rev}/{f}"
     for local, url in assets.items():
         path = ROOT / local
         if path.exists():
@@ -72,7 +84,7 @@ def prepare(out: Path, seed: int = 0):
         "naturalplan": ROOT / "data/raw/benchmarks/natural-plan/data/meeting_planning.json",
     }
     out.mkdir(parents=True, exist_ok=True)
-    manifest = {"protocol": "official_eval_v1", "selection_seed": seed, "benchmarks": {}}
+    manifest = {"protocol": "official_eval_v6", "selection_seed": seed, "benchmarks": {}}
     for name, path in sources.items():
         if not path.is_file():
             raise FileNotFoundError(f"Missing {path}; use --fetch for released remote assets")
@@ -149,7 +161,7 @@ def prepare(out: Path, seed: int = 0):
                     category = path.stem.removesuffix("_constraints")
                     ident = f"{category}:{item['example_id']}:{item['level']}"
                     prompt = item["instruction"]
-                    item = dict(item)
+                    item = dict(item, suite=category)
                     item["evolve_instructions"] = [entry["instruction"] for entry in
                         by_example[str(item["example_id"])] if int(entry["level"]) <= int(item["level"])]
                 else:
@@ -168,13 +180,32 @@ def prepare(out: Path, seed: int = 0):
                                   "cfbench": CFBENCH_COMMIT}[name],
             "selection": "all released English records",
         }
+    from common.planning_benchmarks import TP, travel_rows, block_rows
+    info = BENCHMARKS / "InfoBench/InfoBench.json"
+    data = [json.loads(line) for line in info.read_text(encoding="utf-8").splitlines() if line.strip()]
+    if len(data) != 500 or sum(len(x["decomposed_questions"]) for x in data) != 2250:
+        raise ValueError("Unexpected InFoBench revision")
+    info_rows = [{"id": str(x["id"]), "benchmark": "infobench", "source": x,
+                  "prompt": (x["instruction"] + "\n" + (x.get("input") or "")).strip()} for x in data]
+    blocks, paths = block_rows(seed)
+    for name, rows, assets, selection in [
+        ("infobench", info_rows, [info], "all 500 questions, 2250 requirements"),
+        ("planbench", blocks, paths, "50 each of 3/4/5 blocks from 600, local seed, authors' IDs unpublished"),
+        ("travelplanner", travel_rows(), [TP], "180 validation in CSV order")]:
+        if len({row["id"] for row in rows}) != len(rows):
+            raise ValueError(f"Duplicate {name} ID")
+        dest = out / f"{name}.jsonl"
+        dest.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8", newline="\n")
+        manifest["benchmarks"][name] = {"n": len(rows), "selection": selection, "ids": [r["id"] for r in rows],
+            "selection_sha256": hashlib.sha256(dest.read_bytes()).hexdigest(),
+            "source_sha256": {p.relative_to(ROOT).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in assets}}
     (out / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return manifest
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", type=Path, default=ROOT / "data/processed/benchmarks/official_eval_v1")
+    ap.add_argument("--out", type=Path, default=ROOT / "data/processed/benchmarks/official_eval_v6")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--fetch", action="store_true")
     args = ap.parse_args()

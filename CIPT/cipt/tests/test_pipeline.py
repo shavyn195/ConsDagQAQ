@@ -179,6 +179,7 @@ def test_generation_reports_gold_failures_without_using_gold_for_selection():
         for f in ("explicit", "implicit"):
             r["pred"][f"c_{k}_{f}"] = [dict(c, value=999) if c["type"] == "budget" else dict(c)
                                           for c in r[f"c_{k}"]]
+    r["pred"].update(c_N_unconstrained_valid=True, c_N_unconstrained=[])
     bad = copy.deepcopy(r)
     bad["id"], bad["pred"] = "compile_failure", {}
 
@@ -188,7 +189,7 @@ def test_generation_reports_gold_failures_without_using_gold_for_selection():
 
     class Model:
         def eval(self): return self
-        def generate(self, **kwargs): return torch.tensor([[5, 6]])
+        def generate(self, **kwargs): return torch.tensor([[5, 6]] * len(kwargs["input_ids"]))
 
     class Tokenizer:
         pad_token_id, eos_token_id = 0, 1
@@ -200,7 +201,8 @@ def test_generation_reports_gold_failures_without_using_gold_for_selection():
         assert m["forms"][form]["n_total"] == 4
         assert m["forms"][form]["acceptance_all"] == 0.5
         assert m["forms"][form]["success_all"] == 0.25
-    assert m["forms"]["unconstrained"]["success_all"] == 1
+    assert m["forms"]["unconstrained"]["success_all"] == 0.5
+    assert m["forms"]["unconstrained"]["n_compiled"] == 1
 
 
 def test_reversal_pools_have_equal_weights_and_resume_without_losing_coverage():

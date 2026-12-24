@@ -39,7 +39,10 @@ def build_world(rng: random.Random, *, n_cities: int = 4, hotels_per_city: int =
                 restaurants_per_city: int = 5, activities_per_city: int = 3) -> dict:
     """生成 K_local：home + n_cities-1 个可访问城市；城市间有双向航班。"""
     cities = _city_names(rng, n_cities)
-    coords = {c: (rng.uniform(0, 100), rng.uniform(0, 100)) for c in cities}
+    # App.11: one city-pair matrix across worlds, regardless of instance seed.
+    map_rng = random.Random(0)
+    coords = {c: (map_rng.uniform(0, 100), map_rng.uniform(0, 100))
+              for c in CITY_POOL[:N_CANDIDATE_CITIES]}
     travel_time = {}
     for a in cities:
         for b in cities:

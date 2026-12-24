@@ -1,4 +1,7 @@
-# 当前生效状态：双域 v4 / CIPT v6（2026-12-23）
+> 当前入口为 [V10 复现审计、4060 实测和正式实验条件](docs/REPRODUCTION_V10.md)。旧旅行标签禁止直接复用。正式 API 配对数据尚未齐备，A800 未验收。
+> [V9 教师与训练对照](docs/CM_CC_REPRODUCTION_V9.md) · [V8 冻结提案实验](docs/CIPT_CHALLENGE_V8.md) · [V7 公式对照](docs/PAPER_ALIGNMENT_V7.md)。下方为历史记录。
+
+# 历史记录 · 双域 v4 / CIPT v6（2026-12-23）
 
 retail 已实现并物化：CM-DPO 8,400 travel + 6,600 retail verified pairs，15,000 SFT winners，3,000 disjoint held-out；全量审计 0 错误。CC-OPD 已接 3,608 table 行，teacher 可用监督增至 10,347（长度过滤前）。新增四套官方数据/评分入口：IFEval 541、IFBench 294、MulDimIF 1,200、NaturalPlan 本地固定选集 200。
 

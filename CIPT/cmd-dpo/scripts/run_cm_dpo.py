@@ -27,10 +27,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--device-config", required=True)
     ap.add_argument("--stage", choices=["sft", "dpo", "eval", "all"], default="all")
-    ap.add_argument("--data", default="data/processed/cmdpo/dual_domain_v4")
-    ap.add_argument("--run-root", default="runs/cmdpo/dual_domain_v4")
+    ap.add_argument("--data", default="data/processed/cmdpo/dual_domain_v10")
+    ap.add_argument("--run-root", default="runs/cmdpo/dual_domain_v10")
     ap.add_argument("--sft-dir", default=None)
     ap.add_argument("--dpo-dir", default=None)
+    ap.add_argument("--sft-lr", type=float, help="Override SFT rate for the tiny demo")
     ap.add_argument("--steps", type=int, default=None, help="覆盖训练步数（demo 用）")
     ap.add_argument("--no-margin", action="store_true", help="消融：去掉 severity margin（退化为 DPO）")
     ap.add_argument("--no-soft", action="store_true", help="消融：去掉软约束项")
@@ -46,15 +47,22 @@ def main():
     steps = a.steps or int(cfg.get("demo.steps", default=0)) or None
     sft_dir = a.sft_dir or f"{a.run_root}/sft"
     dpo_dir = a.dpo_dir or f"{a.run_root}/{a.label}"
+    manifest = Path(a.data) / "manifest.json"
+    info = json.loads(manifest.read_text(encoding="utf-8")) if manifest.is_file() else {}
+    if info and info.get("verifier") != "paper_order_v10" and a.stage in ("sft","dpo","all"):
+        raise RuntimeError("Pre-v10 travel labels require regeneration or re-verification under App.12.2")
+    if info.get("protocol") == "rtmed_v1" and not info.get("target_reached"):
+        raise RuntimeError("RT-MED dataset incomplete")
+    protocol = info.get("generation", info.get("protocol", "custom")) + "_exact_epochs"
     if a.stage in ("sft", "all"):
         preflight(cfg, "cmdpo_sft")
-        bind_run(sft_dir, {"protocol": "dual_domain_v4", "config": cfg.raw, "seed": a.seed,
-                           "data": fingerprint_files([Path(a.data) / "sft.jsonl"])})
-        print(json.dumps(run_sft(cfg, data_path=f"{a.data}/sft.jsonl", run_dir=sft_dir, steps=steps,
+        bind_run(sft_dir, {"protocol": protocol, "config": cfg.raw, "seed": a.seed,
+                           **({"sft_lr": a.sft_lr} if a.sft_lr else {}), "data": fingerprint_files([Path(a.data) / "sft.jsonl"])})
+        print(json.dumps(run_sft(cfg, lr=a.sft_lr, data_path=f"{a.data}/sft.jsonl", run_dir=sft_dir, steps=steps,
                                 trace=bool(cfg.get("train.cmd_dpo_sft.trace", default=True)), seed=a.seed)))
     if a.stage in ("dpo", "all"):
         preflight(cfg, "cmdpo_dpo")
-        bind_run(dpo_dir, {"protocol": "dual_domain_v4", "config": cfg.raw, "seed": a.seed,
+        bind_run(dpo_dir, {"protocol": protocol, "config": cfg.raw, "seed": a.seed,
                            "data": fingerprint_files([Path(a.data) / "pairs.jsonl"]),
                            "sft": fingerprint_files(sorted((Path(sft_dir) / "adapter").glob("*"))),
                            "severity": a.severity_mode, "margin": not a.no_margin, "soft": not a.no_soft})
@@ -69,11 +77,16 @@ def main():
         if a.eval_adapter:  # 只评一个 arm
             arms = [(Path(a.eval_adapter).name, None if a.eval_adapter == "base" else a.eval_adapter)]
         for name, adapter in arms:
-            if adapter is None:
+            use_vllm = cfg.get("inference.engine") == "vllm" and cfg.get("inference.vllm.enabled", default=False)
+            if use_vllm:
+                # The isolated process owns generation. Avoid a second 4B model in GPU memory.
+                model, tok = None, None
+            elif adapter is None:
                 model, tok = load_causal_lm(cfg, "cmd_dpo.backbone")
             else:
                 model, tok = load_peft(cfg, "cmd_dpo.backbone", adapter, trainable=False)
-            model.to(cfg.resolve_device()).eval()
+            if model is not None:
+                model.to(cfg.resolve_device()).eval()
             m = evaluate(cfg, model, tok, evals, adapter=adapter)
             print(json.dumps({"arm": name, "n": m["n"], "pr": m["pr"], "dr": m["dr"], "soft_mean": m["soft_mean"],
                               "violations": m["violations"]}, ensure_ascii=False))

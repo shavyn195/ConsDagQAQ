@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import re
 from functools import lru_cache
 import importlib.util
 from pathlib import Path
@@ -90,6 +91,8 @@ def naturalplan_score(example: dict, response: str) -> dict:
     return {"pass_all": int(score == gold), "valid_meetings": score, "optimal_meetings": gold}
 
 
+# Legacy diagnostic helpers for old v5 reports only. The official_eval_v6
+# scoring path dispatches to released_judges.complex_score / follow_score.
 def _judge_binary_criteria(prompt: str, response: str, criteria: list[str], judge=None) -> list[int]:
     """Score a fixed ordered rubric with the configured Tongyi replacement judge."""
     if not criteria:
@@ -183,19 +186,27 @@ def cfbench_score(example: dict, response: str, judge=None) -> dict:
 [考察标准]: {rubric}
 
 [你的评估]:'''
-    if cache_api_judge:
-        raw = cached_complete(judge, prompt, max_tokens=max(256, 48 * len(criteria)))
+    from common.tongyi_judge import JudgeParseError, CompletionUnavailable
+    for attempt in range(3):
+        suffix = "" if not attempt else f"\n第{attempt+1}次格式检查。每个考察点必须保留原文，用制表符分隔分数。"
+        limit = min(4096, max(512, len(rubric) + 32 * len(criteria)))
+        try:
+            raw = (cached_complete(judge, prompt + suffix, max_tokens=limit) if cache_api_judge
+                   else judge.complete(prompt + suffix, temperature=0.0, max_tokens=limit))
+        except CompletionUnavailable:
+            continue
+        decisions = []
+        # A criterion may itself span several lines. Match its full text in
+        # order, including the tab before its score. Reject any trailing junk.
+        chunks = [r"\s+".join(re.escape(t) for t in str(c[0]).split()) +
+                  r"[ \r\n]*\t[ ]*([01])[ ]*" for c in criteria]
+        match = re.fullmatch(r"\s*" + r"(?:\r?\n\s*)".join(chunks) + r"\s*", raw)
+        if match:
+            decisions = list(map(int, match.groups()))
+        if len(decisions) == len(criteria):
+            break
     else:
-        raw = judge.complete(prompt, temperature=0.0, max_tokens=max(256, 48 * len(criteria)))
-    decisions = []
-    lines = [line.strip() for line in raw.split("\n\n") if line.strip()]
-    if len(lines) != len(criteria):
-        raise ValueError(f"CFBench judge returned {len(lines)} rows for {len(criteria)} criteria")
-    for index, (line, criterion) in enumerate(zip(lines, criteria)):
-        parts = line.rsplit("\t", 1)
-        if len(parts) != 2 or parts[0].strip() != str(criterion[0]).strip() or parts[1].strip() not in ("0", "1"):
-            raise ValueError(f"Malformed CFBench judge row {index}")
-        decisions.append(int(parts[1].strip()))
+        raise JudgeParseError("Malformed CFBench judge response after three attempts")
     csr = sum(decisions) / len(decisions)
     primary = [decisions[i] for i, c in enumerate(criteria) if c[1] == "主需"]
     secondary = [decisions[i] for i, c in enumerate(criteria) if c[1] == "次需"]
@@ -231,71 +242,95 @@ def score_samples(rows: list[dict], responses: list[dict], n_samples: int = 3) -
         if not isinstance(r.get("response"), str):
             raise ValueError(f"Response must be a string: {key}")
         supplied[key] = r["response"]
+    from .released_judges import info_score, complex_score, follow_score, follow_metrics
+    from .planning_benchmarks import block_score, travel_score
     scored = []
     for row in rows:
         for sample in range(n_samples):
             key = (row["id"], sample)
             text = supplied.get(key, "").rsplit("</think>", 1)[-1].strip()
             name = row["benchmark"]
-            if key not in supplied:
-                result = {"pass_all": 0}
-            elif name in ("ifeval", "ifbench"):
-                result = instruction_score(row["source"], text, name)
-            elif name == "muldimif":
-                result = table_score(row["source"], text)
-            elif name == "naturalplan":
-                result = naturalplan_score(row["source"], text)
-            elif name == "complexbench":
-                result = complexbench_score(row["source"], text)
-            elif name == "followbench":
-                result = followbench_score(row["source"], text)
-            elif name == "cfbench":
-                result = cfbench_score(row["source"], text)
-            else:
-                raise ValueError(f"No official scorer connected for {name}")
+            from .tongyi_judge import JudgeParseError
+            try:
+                if key not in supplied or not text:
+                    result = {"pass_all": 0}
+                elif name in ("ifeval", "ifbench"):
+                    result = instruction_score(row["source"], text, name)
+                elif name == "muldimif":
+                    result = table_score(row["source"], text)
+                elif name == "naturalplan":
+                    result = naturalplan_score(row["source"], text)
+                elif name == "planbench":
+                    result = block_score(row["source"], text)
+                elif name == "travelplanner":
+                    result = travel_score(row["source"], text)
+                elif name == "infobench":
+                    result = info_score(row["source"], text)
+                elif name == "complexbench":
+                    result = complex_score(row["source"], text)
+                elif name == "followbench":
+                    result = follow_score(row["source"], text)
+                elif name == "cfbench":
+                    result = cfbench_score(row["source"], text)
+                else:
+                    raise ValueError(f"No official scorer connected for {name}")
+            except JudgeParseError:
+                result = {"pass_all": 0, "judge_parse_failure": True}
             scored.append({"id": row["id"], "sample": sample, "difficulty": row["source"].get("difficulty"),
                            "missing": key not in supplied, **result})
-    per_sample = []
-    cfbench_per_sample = []
-    followbench_per_sample = []
-    for sample in range(n_samples):
-        group = [r for r in scored if r["sample"] == sample]
-        if rows and rows[0]["benchmark"] == "muldimif":
-            levels = sorted({r["difficulty"] for r in group})
-            accuracy = sum(sum(r["pass_all"] for r in group if r["difficulty"] == l) /
-                           sum(r["difficulty"] == l for r in group) for l in levels) / max(1, len(levels))
-        else:
-            accuracy = sum(r["pass_all"] for r in group) / max(1, len(group))
-        per_sample.append(accuracy)
-        if rows[0]["benchmark"] == "cfbench":
-            present = [r for r in group if "CSR" in r]
-            cfbench_per_sample.append({metric: sum(r[metric] for r in present) / max(1, len(group))
-                                       for metric in ("CSR", "ISR", "PSR")})
-        if rows[0]["benchmark"] == "followbench":
-            by_level = {level: sum(r["pass_all"] for r in group if r.get("level") == level) /
-                        max(1, sum(r.get("level") == level for r in group)) for level in range(1, 6)}
-            followbench_per_sample.append({"level_accuracy": by_level,
-                "weighted_incremental_score": sum(level * by_level[level] for level in range(1, 6)) / 15})
-    result = {"n_prompts": len(rows), "n_samples": n_samples, "n_expected_outputs": len(expected),
-            "n_missing": len(expected) - len(supplied), "sample_accuracy": per_sample,
-            "accuracy": sum(per_sample) / max(1, n_samples), "rows": scored}
-    if cfbench_per_sample:
-        result["cfbench_metrics"] = {metric: sum(x[metric] for x in cfbench_per_sample) / n_samples
-                                     for metric in ("CSR", "ISR", "PSR")}
-        result["judge_substitution"] = "Alibaba Tongyi qwen-max; replaces official GPT-4o judge"
-    if followbench_per_sample:
-        result["followbench_judge_metrics"] = {
-            "level_accuracy": {str(level): sum(x["level_accuracy"][level] for x in followbench_per_sample) / n_samples
-                               for level in range(1, 6)},
-            "weighted_incremental_score": sum(x["weighted_incremental_score"] for x in followbench_per_sample) / n_samples,
-            "label": "qwen-max incremental judge substitute; not official HSR/SSR",
-        }
-    if rows[0]["benchmark"] == "complexbench":
-        present = [r for r in scored if "n_pass" in r]
-        result["complexbench_judge_metrics"] = {
-            "criterion_accuracy": sum(r["n_pass"] for r in present) / max(1, sum(len(row["source"]["scoring_questions"])
-                                                                         for row in rows) * n_samples),
-            "all_criteria_accuracy": sum(r["pass_all"] for r in present) / max(1, len(rows) * n_samples),
-            "judge": "Alibaba Tongyi qwen-max; substitute for released closed judge",
-        }
+    def mean(values):
+        return sum(values) / len(values) if values and None not in values else None
+
+    sources = {r["id"]: r["source"] for r in rows}
+    def aggregate(groups):
+        rates, detail, follow = [], [], []
+        for group in groups:
+            if name == "muldimif":
+                levels = sorted({r["difficulty"] for r in group})
+                rate = mean([mean([r["pass_all"] for r in group if r["difficulty"] == level]) for level in levels])
+            else:
+                rate = mean([r["pass_all"] for r in group])
+            rates.append(rate)
+            metrics = {}
+            if name in ("infobench", "complexbench"):
+                field = "decomposed_questions" if name == "infobench" else "scoring_questions"
+                count = sum(len(sources[r["id"]][field]) for r in group)
+                metrics["criteria_n"] = count
+                metrics["criterion_accuracy"] = sum(r.get("n_pass", 0) for r in group) / count if count else None
+            if name == "cfbench":
+                metrics = {m: mean([r.get(m, 0) for r in group]) for m in ("CSR", "ISR", "PSR")}
+            if name == "followbench":
+                stats = follow_metrics(group, require_complete=True) if group else {}
+                metrics = {m:stats.get(m) for m in ("HSR", "SSR", "CSL")}
+                follow.append(stats)
+            detail.append(metrics)
+        result = {"sample_accuracy":rates, "accuracy":mean(rates)}
+        if name in ("infobench", "complexbench"):
+            result["sample_criteria_n"] = [d["criteria_n"] for d in detail]
+            criterion = mean([d["criterion_accuracy"] for d in detail])
+            if name == "infobench":
+                result["DRFR"] = criterion
+            else:
+                result["complexbench_judge_metrics"] = {"criterion_accuracy":criterion,
+                    "all_criteria_accuracy":result["accuracy"], "judge":"qwen-max"}
+        if name in ("cfbench", "followbench"):
+            key = "cfbench_metrics" if name == "cfbench" else "followbench_judge_metrics"
+            result[key] = {m:mean([d[m] for d in detail]) for m in detail[0]}
+        if follow:
+            result["followbench_per_sample"] = follow
+        return result
+
+    groups = [[r for r in scored if r["sample"] == i] for i in range(n_samples)]
+    valid = [[r for r in group if not r.get("judge_parse_failure")] for group in groups]
+    result = {"n_prompts":len(rows), "n_samples":n_samples, "n_expected_outputs":len(expected),
+              "n_missing":len(expected)-len(supplied), "rows":scored, **aggregate(valid)}
+    if name in ("infobench", "cfbench", "followbench", "complexbench"):
+        result.update(judge_substitution="qwen-max", judge_protocol="released_multiturn_v10",
+                      judge_parse_failures=sum(len(g)-len(v) for g,v in zip(groups,valid)),
+                      sample_valid_n=[len(v) for v in valid],
+                      aggregation="App.A.6 mean of sample rates, exclude judge parse failures only. CSL needs complete trajectories.")
+        result.update({"full_denominator_"+key: value for key,value in aggregate(groups).items()})
+    if name in ("travelplanner", "planbench"):
+        result["decode_rate"] = sum(r.get("decoded", 0) for r in scored) / len(scored)
+        result["pass_rate"] = result["accuracy"]
     return result

@@ -16,10 +16,10 @@ def heldout_rows(data_path: str) -> list[dict]:
 
 
 @torch.no_grad()
-def evaluate_ifeval(cfg, model, tok, rows: list[dict]) -> dict:
+def evaluate_ifeval(cfg, model, tok, rows: list[dict], max_tokens=None) -> dict:
     device = cfg.resolve_device()
     model.to(device).eval()
-    max_new = int(cfg.get("inference.decode.max_new_tokens"))
+    max_new = max_tokens or int(cfg.get("inference.decode.max_new_tokens"))
     bs = int(cfg.get("inference.decode.eval_batch", default=4))
     tok.padding_side = "left"
     out, truncated, per_row = [], [], []

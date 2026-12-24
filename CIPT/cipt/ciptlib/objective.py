@@ -26,7 +26,8 @@ def cipt_loss(pa0, pb0, pa1, pb1, ref_a0, ref_b0, ref_a1, ref_b1, *,
               pa0_impl=None, pb0_impl=None, pa1_impl=None, pb1_impl=None,
               beta: float = DEFAULTS["beta"], mu: float = DEFAULTS["mu"],
               lam_flip: float = DEFAULTS["lam_flip"], lam_inv: float = DEFAULTS["lam_inv"],
-              use_pair: bool = True, use_flip: bool = True, use_inv: bool = True) -> dict:
+              use_pair: bool = True, use_flip: bool = True, use_inv: bool = True,
+              lam_sft: float = 0.0) -> dict:
     """所有参数均为逐样本的序列 log-prob 张量 [B]。
     use_pair=False 时 L_pair 项去掉；use_flip / use_inv 同理（三项可独立消融）。"""
     r_a0, r_b0 = pa0 - ref_a0, pb0 - ref_b0
@@ -49,7 +50,11 @@ def cipt_loss(pa0, pb0, pa1, pb1, ref_a0, ref_b0, ref_a1, ref_b1, *,
         l_inv = sum(invs) / len(invs)
     else:
         l_inv = zero
+    if lam_sft < 0 or lam_flip < 0 or mu <= 0 or beta <= 0:
+        raise ValueError("Invalid CIPT weights or margins")
+    # Eq.7: mean sequence NLL of the two certified winners (including EOS).
+    retention = -(pa0 + pb1) / 2
     total = ((l_pair if use_pair else zero) + (lam_flip * l_flip if use_flip else zero)
-             + (lam_inv * l_inv if use_inv else zero))
-    return {"loss": total.mean(), "l_pair": l_pair.mean(), "l_flip": l_flip.mean(), "l_inv": l_inv.mean(),
+             + (lam_inv * l_inv if use_inv else zero) + lam_sft * retention)
+    return {"loss": total.mean(), "l_sft": retention.mean(), "l_pair": l_pair.mean(), "l_flip": l_flip.mean(), "l_inv": l_inv.mean(),
             "flip_rate": ((m0 > 0) & (m1 < 0)).float().mean()}

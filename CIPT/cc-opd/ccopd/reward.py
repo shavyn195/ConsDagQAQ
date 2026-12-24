@@ -63,3 +63,15 @@ def grpo_advantages(rewards: torch.Tensor, group_ids: list[int], mask: torch.Ten
         r = rewards[idx]
         out[idx] = (r - r.mean()) / r.std(unbiased=False).clamp_min(1e-6)
     return out
+
+
+def topk_reverse_kl(student_logits, teacher_logits, alpha=0.0):
+    """Per-position KL(q || (1-alpha)*p + alpha*q), both on teacher support."""
+    if not 0 <= alpha < 1 or student_logits.shape != teacher_logits.shape:
+        raise ValueError("Invalid teacher support or skew")
+    log_q = F.log_softmax(student_logits.float(), dim=-1)
+    log_p = F.log_softmax(teacher_logits.detach().float(), dim=-1)
+    if alpha:
+        import math
+        log_p = torch.logaddexp(log_p + math.log1p(-alpha), log_q + math.log(alpha))
+    return (log_q.exp() * (log_q - log_p)).sum(-1)

@@ -2,7 +2,7 @@
 """Recheck every stored pair against its regenerated, domain-specific KB."""
 import argparse
 from collections import Counter
-import difflib
+import math
 import hashlib
 import json
 from pathlib import Path
@@ -12,7 +12,32 @@ from cmdpo import retail, synthesis
 from cmdpo.data import read_jsonl
 from cmdpo.evaluate import score_outputs
 from cmdpo.schema import parse_plan
-from cmdpo.verifier import verify_travel
+from cmdpo.verifier import verify_travel, soft_score
+
+
+def token_distance(a, b):
+    """Exact unit-cost token Levenshtein distance using Myers' bit vectors."""
+    if len(a) > len(b):
+        a, b = b, a
+    if not a:
+        return len(b)
+    eq = {}
+    for i, token in enumerate(a):
+        eq[token] = eq.get(token, 0) | (1 << i)
+    score, high = len(a), 1 << (len(a) - 1)
+    positive, negative = -1, 0
+    for token in b:
+        match = eq.get(token, 0)
+        vertical = match | negative
+        horizontal = (((match & positive) + positive) ^ positive) | match
+        plus = negative | ~(horizontal | positive)
+        minus = positive & horizontal
+        score += int(bool(plus & high)) - int(bool(minus & high))
+        plus = (plus << 1) | 1
+        minus <<= 1
+        positive = minus | ~(vertical | plus)
+        negative = plus & vertical
+    return score
 
 
 def audit(directory: Path, tokenizer=None, max_len=4096) -> dict:
@@ -34,7 +59,7 @@ def audit(directory: Path, tokenizer=None, max_len=4096) -> dict:
         errors.append("train/eval world overlap")
     if len(train_keys) != len(pairs):
         errors.append("duplicate pair worlds")
-    if train_keys != {(r.get("domain", "travel"), r["seed"]) for r in sft}:
+    if len(sft) != len(pairs) or train_keys != {(r.get("domain", "travel"), r["seed"]) for r in sft}:
         errors.append("SFT is not exactly the verified winners")
     if len({r["id"] for r in evals}) != len(evals):
         errors.append("duplicate eval IDs")
@@ -62,7 +87,9 @@ def audit(directory: Path, tokenizer=None, max_len=4096) -> dict:
                 for group in [[p for p in selected if p["edit_kind"] == kind]]
             },
         }
-    sft_targets = {(r.get("domain", "travel"), r["seed"]): r["target"] for r in sft}
+    total_mismatches = Counter()
+    robustness = Counter()
+    sft_targets = {(r.get("domain", "travel"), r["seed"]): r for r in sft}
     for p in pairs:
         domain = p.get("domain", "travel")
         build, parse, verify = ((build_retail, retail.parse_plan, retail.verify_retail) if domain == "retail" else
@@ -71,21 +98,43 @@ def audit(directory: Path, tokenizer=None, max_len=4096) -> dict:
         if inst is None:
             errors.append(f"{p['id']}: world regeneration failed")
             continue
+        if p.get("hard_ok") is not True:
+            errors.append(f"{p['id']}: invalid soft gate")
+        target = sft_targets.get((domain, p["seed"]), {})
+        if any(p[k] != inst[k] for k in ("profile", "prefs", "system_prompt")):
+            errors.append(f"{p['id']}: prompt or constraints differ from source")
+        if any(p[k] != target.get(k) for k in ("profile", "prefs", "system_prompt", "query")):
+            errors.append(f"{p['id']}: SFT input differs from preference input")
+        if not target.get("target_with_trace", "").endswith(p["chosen"]["text"]):
+            errors.append(f"{p['id']}: trace target differs from winner")
         for name, expected in (("chosen", True), ("rejected", False)):
             plan, err = parse(p[name]["text"])
             if err:
                 errors.append(f"{p['id']}/{name}: {err}")
                 continue
             v = verify(plan, p["profile"], inst["kb"], active=p["profile"].get("active"))
+            if domain == "travel":
+                strict = verify(plan, p["profile"], inst["kb"], validation="robustness")
+                robustness[name+"_n"] += 1
+                robustness[name+"_paper_pass"] += int(v.feasible)
+                robustness[name+"_robustness_pass"] += int(strict.feasible)
+                robustness[name+"_disagreement"] += int(strict.feasible != v.feasible)
+            scorer = retail.soft_score if domain == "retail" else soft_score
+            if not math.isclose(scorer(plan, p["prefs"], inst["kb"]), p[name]["soft"], abs_tol=1e-8):
+                errors.append(f"{p['id']}/{name}: stale soft preference")
             if v.feasible != expected:
                 errors.append(f"{p['id']}/{name}: wrong feasibility")
             if abs(plan.total_stated_cost - sum(it.stated_price for it in plan.items)) > 1e-5:
-                errors.append(f"{p['id']}/{name}: inconsistent stated total")
+                total_mismatches[f"{domain}/{name}"] += 1
+                if manifest.get("protocol") != "rtmed_v1":
+                    errors.append(f"{p['id']}/{name}: inconsistent stated total")
             if name == "rejected":
                 vn = verify(plan, p["profile"], inst["kb"], active=p["profile"].get("active"), severity_mode="normalized")
-                if abs(v.delta_v - p["delta_v"]) > 1e-8 or abs(vn.delta_v - p["delta_v_norm"]) > 1e-8:
+                if v.delta_v <= 0:
+                    errors.append(f"{p['id']}: missing measurable violation")
+                if not math.isclose(v.delta_v, p["delta_v"], abs_tol=1e-8) or not math.isclose(vn.delta_v, p["delta_v_norm"], abs_tol=1e-8):
                     errors.append(f"{p['id']}: stale severity")
-        if sft_targets.get((domain, p["seed"])) != p["chosen"]["text"]:
+        if target.get("target") != p["chosen"]["text"]:
             errors.append(f"{p['id']}: SFT target differs from winner")
         counts[domain] += 1
         kinds[f"{domain}/{p['edit_kind']}"] += 1
@@ -115,25 +164,12 @@ def audit(directory: Path, tokenizer=None, max_len=4096) -> dict:
                         continue
                     n_prompt = len(prompt_ids(tok, row["system_prompt"], row["query"]))
                     targets = [row["target_with_trace"]] if split == "sft" else [row[k]["text"] for k in ("chosen", "rejected")]
-                    target_lens = [len(tok(t, add_special_tokens=False)["input_ids"]) for t in targets]
+                    tokenized = tok(targets, add_special_tokens=False)["input_ids"]
+                    target_lens = list(map(len, tokenized))
                     lens.append(n_prompt + max(target_lens) + 1)
                     if split == "pairs":
                         pair_token_gap_sum[domain] += abs(target_lens[0] - target_lens[1])
-                        # Paper Table 2 calls this token edit distance. SequenceMatcher
-                        # provides a deterministic alignment edit count without a native
-                        # Levenshtein dependency; record the definition in the artifact.
-                        chosen_tokens = tok(row["chosen"]["text"], add_special_tokens=False)["input_ids"]
-                        rejected_tokens = tok(row["rejected"]["text"], add_special_tokens=False)["input_ids"]
-                        distance = 0
-                        for op, a0, a1, b0, b1 in difflib.SequenceMatcher(
-                                a=chosen_tokens, b=rejected_tokens).get_opcodes():
-                            if op == "replace":
-                                distance += max(a1 - a0, b1 - b0)
-                            elif op == "delete":
-                                distance += a1 - a0
-                            elif op == "insert":
-                                distance += b1 - b0
-                        pair_edit_distance_sum[domain] += distance
+                        pair_edit_distance_sum[domain] += token_distance(*tokenized)
                         pair_token_gaps[domain] += 1
                 lengths[f"{domain}/{split}"] = {"n": len(lens), "max": max(lens), "over_max_len": sum(n > max_len for n in lens)}
                 if any(n > max_len for n in lens):
@@ -145,10 +181,12 @@ def audit(directory: Path, tokenizer=None, max_len=4096) -> dict:
                 pair_edit_distance_sum[domain] / max(1, pair_token_gaps[domain]))
             pair_stats[domain]["tokenizer"] = tokenizer
             pair_stats[domain]["token_edit_distance_definition"] = (
-                "SequenceMatcher token alignment; replace cost=max(span lengths), insert/delete cost=span length")
+                "Exact token Levenshtein distance with unit insertion, deletion and substitution costs")
     stats_path = directory / "stats.json"
     generation_stats = json.loads(stats_path.read_text(encoding="utf-8")) if stats_path.exists() else None
     return {"ok": not errors, "errors": errors, "pairs": len(pairs), "sft": len(sft), "eval": len(evals),
+            "travel_verifier_sensitivity": dict(robustness),
+            "stated_total_mismatches": dict(total_mismatches),
             "by_domain": dict(counts), "by_kind": dict(kinds), "train_eval_overlap": len(train_keys & eval_keys),
             "pair_distribution": pair_stats, "generation_stats": generation_stats,
             "oracle_pr": oracle["pr"], "oracle_by_domain": oracle["by_domain"],

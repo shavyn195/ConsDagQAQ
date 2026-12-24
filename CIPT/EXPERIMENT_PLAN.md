@@ -1,4 +1,7 @@
-# 当前执行口径（2026-12-23）
+> 当前入口为 [V10 复现审计、4060 实测和正式实验条件](docs/REPRODUCTION_V10.md)。旧旅行标签禁止直接复用。正式 API 配对数据尚未齐备，A800 未验收。
+> [V9 教师与训练对照](docs/CM_CC_REPRODUCTION_V9.md) · [V8 冻结提案实验](docs/CIPT_CHALLENGE_V8.md) · [V7 公式对照](docs/PAPER_ALIGNMENT_V7.md)。下方为历史记录。
+
+# 旧版执行口径（2026-12-23）
 
 正式数据与运行根已升级，请先阅读 [v4 验收与命令](docs/PAPER_ALIGNMENT_V4.md)。`scripts/run_reproduction.py` 生成 seeds 0/1/2 的训练、消融及已接外部评测计划；`--execute` 才执行。服务器 GPU 尚不可用，不应把计划当作结果。CIPT 同工作流主比较/机制三组对照及其余 LLM judge benchmarks 尚未完成。
 

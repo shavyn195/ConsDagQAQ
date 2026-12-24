@@ -49,12 +49,13 @@ def main():
         [{"role": "system", "content": r["system_prompt"]}, {"role": "user", "content": r["query"]}],
         tokenize=False, add_generation_prompt=True, **chat_kwargs) for r in records]
 
-    # 逐样本限制 max_tokens，避免 prompt + 生成预算超过 max_model_len 报错
+    # 内部评测为每个模型保留相同的生成预算，禁止按样本缩短。
     sp_list = []
     for p in prompts:
         plen = len(tok(p, add_special_tokens=False)["input_ids"])
-        budget = max(1, min(a.max_new_tokens, a.max_model_len - plen))
-        sp_list.append(SamplingParams(temperature=0.0, max_tokens=budget))
+        if plen + a.max_new_tokens > a.max_model_len:
+            raise ValueError("Insufficient context for the requested generation budget")
+        sp_list.append(SamplingParams(temperature=0.0, max_tokens=a.max_new_tokens))
 
     lora_request = lora_cls("adapter", 1, a.adapter) if lora_cls else None
     outputs = llm.generate(prompts, sp_list, lora_request=lora_request)

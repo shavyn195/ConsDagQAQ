@@ -65,8 +65,10 @@ def verify_travel(plan: Plan, profile: dict, kb: dict, *, severity_mode: str = "
     active: 参与判决的硬约束集合，默认 cost/time/pace（profile 可关闭某项以改变 |C_hard|）。
     validation: paper 保持 App.12.2 检查范围；robustness 另查日期、非酒店时间和返程，属于增强口径。
     """
-    if validation not in ("paper", "robustness"):
+    if validation not in ("paper", "robustness", "legacy_sorted_v9"):
         raise ValueError(f"unknown validation profile: {validation}")
+    if severity_mode not in ("normalized","raw"):
+        raise ValueError("Invalid severity scale")
     active = tuple(active) if active else CONSTRAINTS
     reasons: list = []
     unknown = 0
@@ -79,13 +81,23 @@ def verify_travel(plan: Plan, profile: dict, kb: dict, *, severity_mode: str = "
             true_cost += float(kb[table][it.db_lookup_key]["price"])
         else:
             unknown += 1
+    # All KB prices and budgets are denominated in cents. Do not create false
+    # budget violations at equality through binary summation error.
+    if validation != "legacy_sorted_v9":
+        true_cost = round(true_cost, 2)
     cost_severity = max(0.0, true_cost - float(profile["budget"]))
 
     # ---- temporal feasibility: gap = next.start - curr.end ----
-    ordered = sorted(plan.items, key=lambda i: (i.day, _minutes(i.start_time) if i.start_time else -1))
+    # App.12.2 iterates the emitted adjacent items. Sorting can silently
+    # repair reversed visits, or move an untimed hotel between two visits.
+    ordered = plan.items
+    if validation == "legacy_sorted_v9":
+        ordered = sorted(ordered, key=lambda i: (i.day, _minutes(i.start_time) if i.start_time else -1))
+    if validation == "robustness":
+        ordered = [i for i in ordered if i.start_time is not None and i.end_time is not None]
     time_severity = 0.0
     for c, n in zip(ordered, ordered[1:]):
-        if n.day - c.day > 1:  # 相隔多日的两个条目之间无 transit 约束
+        if validation == "legacy_sorted_v9" and n.day - c.day > 1:  # 相隔多日的两个条目之间无 transit 约束
             continue
         if c.end_time is None or n.start_time is None:
             continue
@@ -122,8 +134,12 @@ def verify_travel(plan: Plan, profile: dict, kb: dict, *, severity_mode: str = "
     missing_times = [it for it in plan.items if it.type != "hotel" and (it.start_time is None or it.end_time is None)]
     if validation == "robustness" and missing_times:
         reasons.append(f"{len(missing_times)} timed items missing start/end")
+    reversed_events = any(_minutes(i.end_time) < _minutes(i.start_time)
+                          for i in ordered if i.start_time is not None and i.end_time is not None)
+    if validation == "robustness" and reversed_events:
+        reasons.append("event ends before it starts")
     hard = {"cost": cost_severity == 0 and unknown == 0,
-            "time": time_severity == 0 and (validation == "paper" or (dates_ok and has_return and not missing_times)),
+            "time": time_severity == 0 and (validation != "robustness" or (dates_ok and has_return and not missing_times and not reversed_events)),
             "pace": pace_deficit == 0}
     delta = {k: min(1.0, raw[k] / TAU[k]) for k in CONSTRAINTS}
     weights = {k: (1.0 / len(active) if k in active else 0.0) for k in CONSTRAINTS}
@@ -132,7 +148,7 @@ def verify_travel(plan: Plan, profile: dict, kb: dict, *, severity_mode: str = "
     else:
         delta_v = sum(weights[k] * raw[k] for k in CONSTRAINTS)
     return Verdict(hard=hard, raw_severity=raw, delta=delta, delta_v=float(delta_v), true_cost=float(true_cost),
-                   feasible=all(hard[k] for k in active), reasons=reasons)
+                   feasible=not unknown and all(hard[k] for k in active), reasons=reasons)
 
 
 def soft_score(plan: Plan, prefs: list[str], kb: dict) -> float:

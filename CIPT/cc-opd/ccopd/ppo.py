@@ -22,10 +22,14 @@ from common.runtime import autocast
 from common.modeling import enable_gradient_checkpointing, load_causal_lm, load_peft, no_cache, trainable_parameters
 from common.training import epoch_window, finish_step, load_checkpoint, make_optimizer, save_checkpoint, warmup_constant
 from .hir import build_cf_instruction, train_rows
-from .reward import PAPER, cc_opd_reward, ppo_policy_loss
+from .reward import PAPER, cc_opd_reward, ppo_policy_loss, topk_reverse_kl
 
 
-def encode_prompt(tok, text: str) -> list[int]:
+def encode_prompt(tok, text: str, *, workflow=False) -> list[int]:
+    if workflow:
+        from ciptlib.train import PLANNER_SYSTEM
+        from cmdpo.data import prompt_ids
+        return prompt_ids(tok, PLANNER_SYSTEM, text)
     from cmdpo.data import CHAT_KWARGS  # 与训练/评测统一的 chat template 参数
     return tok.apply_chat_template([{"role": "user", "content": text}], tokenize=True, add_generation_prompt=True, **CHAT_KWARGS)
 
@@ -50,17 +54,55 @@ def _pad_batch(seqs: list[list[int]], pad_id: int, device) -> torch.Tensor:
 def _token_logps(model, input_ids: torch.Tensor, seq_lens: list[int], resp_lens: list[int], chunk: int = 256) -> list[torch.Tensor]:
     """每个样本响应 token 的逐 token log-prob；序列右侧有 padding，按各自 seq_len 定位响应区间，分块控制显存。
     响应第 t 个 token（位置 S-L+t）由位置 S-L+t-1 的 logits 预测。"""
-    logits = model(input_ids=input_ids).logits[:, :-1]
-    labels = input_ids[:, 1:]
+    spans = _response_logits(model, input_ids, seq_lens, resp_lens)
     out = []
-    for j, (S, L) in enumerate(zip(seq_lens, resp_lens)):
+    for j, logits in enumerate(spans):
+        end, length = seq_lens[j], resp_lens[j]
+        targets = input_ids[j, end-length:end]
         parts = []
-        for a in range(0, L, chunk):
-            b = min(a + chunk, L)
-            lp = torch.log_softmax(logits[j, S - L - 1 + a:S - L - 1 + b].float(), dim=-1)
-            parts.append(lp.gather(-1, labels[j, S - L - 1 + a:S - L - 1 + b].unsqueeze(-1)).squeeze(-1))
+        for a in range(0, length, chunk):
+            lp = torch.log_softmax(logits[a:a+chunk].float(), dim=-1)
+            parts.append(lp.gather(-1, targets[a:a+chunk, None]).squeeze(-1))
         out.append(torch.cat(parts))
     return out
+
+
+def _response_logits(model, ids, seq_lens, resp_lens):
+    """Skip the common prompt prefix in the Qwen LM head, preserving right-pad offsets."""
+    import inspect
+    base = model.get_base_model() if hasattr(model, "get_base_model") else model
+    start = min(s - n - 1 for s, n in zip(seq_lens, resp_lens))
+    if start < 0 or min(resp_lens) <= 0:
+        raise ValueError("Missing prompt or response")
+    kw = {}
+    if "logits_to_keep" in inspect.signature(base.forward).parameters:
+        kw["logits_to_keep"] = ids.size(1) - start
+    logits = model(input_ids=ids, **kw).logits
+    offset = ids.size(1) - logits.size(1)
+    if offset < 0 or offset > start:
+        raise ValueError("LM head did not return all response predictions")
+    return [logits[i, end-n-1-offset:end-1-offset] for i, (end, n) in enumerate(zip(seq_lens, resp_lens))]
+
+
+def _direct_update(cfg, student, teacher, group, micro, pad, alpha):
+    """One optimizer minibatch. Teacher frozen, no rollout KL, reward, or PPO."""
+    device = cfg.resolve_device()
+    denom = sum(len(s["response_ids"]) for s in group)
+    total = 0.0
+    for i in range(0, len(group), micro):
+        chunk = group[i:i+micro]
+        ids = _pad_batch([s["prompt_ids"] + s["response_ids"] for s in chunk], pad, device)
+        lens = _lens(chunk)
+        with torch.no_grad(), autocast(cfg, device), no_cache(teacher):
+            support = [x.topk(32, dim=-1) for x in _response_logits(teacher, ids, *lens)]
+        with autocast(cfg, device), no_cache(student):
+            pred = _response_logits(student, ids, *lens)
+            loss = sum(topk_reverse_kl(x.gather(-1, t.indices), t.values, alpha).sum()
+                       for x, t in zip(pred, support)) / denom
+        loss.backward()
+        total += loss.detach().item()
+        del pred, loss
+    return total
 
 
 def _lens(samples: list[dict], prompts: list[list[int]] | None = None) -> tuple[list[int], list[int]]:
@@ -84,19 +126,20 @@ def rollout(cfg, student, tok, rows: list[dict], n: int, *, temperature: float =
     student.eval()
     tok.padding_side = "left"
     max_new = int(max_new_tokens or cfg.get("train.cc_opd.max_response_len"))
-    max_prompt = int(cfg.get("train.cc_opd.max_prompt_len", default=10**9))
+    workflow = bool(rows and "cf_prompts" in rows[0])
+    max_prompt = int(cfg.get("train.cipt.max_len" if workflow else "train.cc_opd.max_prompt_len", default=10**9))
     out, bs = [], int(cfg.get("inference.decode.eval_batch", default=4))
     device = cfg.resolve_device()
     for i in range(0, len(rows), bs):
         chunk = rows[i:i + bs]
         # Table 4 的 max prompt length：超长行整体跳过（full/LOO 上下文同源截断会破坏语义，宁缺毋滥）
-        chunk = [r for r in chunk if len(encode_prompt(tok, r["prompt"])) <= max_prompt]
+        chunk = [r for r in chunk if len(encode_prompt(tok, r["prompt"], workflow=workflow)) <= max_prompt]
         if not chunk:
             continue
-        prompts = [encode_prompt(tok, r["prompt"]) for r in chunk]
+        prompts = [encode_prompt(tok, r["prompt"], workflow=workflow) for r in chunk]
         enc = tok.pad({"input_ids": prompts}, padding=True, return_tensors="pt")
         enc = {k: v.to(device) for k, v in enc.items()}
-        gen = student.generate(**enc, max_new_tokens=max_new, do_sample=True, temperature=temperature, top_p=top_p,
+        gen = student.generate(**enc, use_cache=True, repetition_penalty=1.0, max_new_tokens=max_new, do_sample=True, temperature=temperature, top_p=top_p,
                                top_k=(top_k if top_k is not None else 0),
                                num_return_sequences=n, pad_token_id=tok.pad_token_id, eos_token_id=tok.eos_token_id)
         plen = enc["input_ids"].shape[1]
@@ -133,13 +176,24 @@ def teacher_signal(cfg, teacher, tok, samples: list[dict], *, rho: float = PAPER
         return {"full_lp": full, "delta": delta}
     # 留一上下文按"约束位置"分批：同一位置的多个样本拼成一个 batch 前向，避免逐条前向
     max_c = max(len(s["row"]["criteria"]) for s in samples)
+    def context(row, ci):
+        if "cf_prompts" in row:
+            return encode_prompt(tok, row["cf_prompts"][ci], workflow=True)
+        return encode_prompt(tok, build_cf_instruction(row["prompt"], row["criteria"], ci))
+
     for ci in range(max_c):
+        contexts = {}
         for i in range(0, len(samples), micro):
-            chunk = [(k, s) for k, s in enumerate(samples) if i <= k < i + micro
-                     and ci < len(s["row"]["criteria"]) and _keep_constraint(s, ci, rho)]
+            chunk = [(k, s) for k, s in enumerate(samples[i:i+micro], i)
+                     if ci < len(s["row"]["criteria"]) and _keep_constraint(s, ci, rho)]
             if not chunk:
                 continue
-            p_cfs = [encode_prompt(tok, build_cf_instruction(s["row"]["prompt"], s["row"]["criteria"], ci)) for _, s in chunk]
+            p_cfs = []
+            for _, sample in chunk:
+                row = sample["row"]
+                if id(row) not in contexts:
+                    contexts[id(row)] = context(row, ci)
+                p_cfs.append(contexts[id(row)])
             ids_cf = _pad_batch([p + s["response_ids"] for p, (_, s) in zip(p_cfs, chunk)], pad, device)
             with autocast(cfg, device), no_cache(teacher):
                 lps_cf = _token_logps(teacher, ids_cf, *_lens([s for _, s in chunk], p_cfs))
@@ -179,8 +233,10 @@ def _student_logps(cfg, student, samples, micro: int, pad_id: int, grad: bool) -
 def run_cc_opd(cfg, *, data_path: str, teacher_adapter: str | None, run_dir: str, steps: int | None = None,
                shaping: bool = True, lam: float = PAPER["lam"], c: float = PAPER["c"], rho: float = PAPER["rho"],
                lr: float | None = None, label: str = "cc_opd", log: RunLogger | None = None,
-               seed: int = 0, rollout_batch: int | None = None) -> dict:
+               seed: int = 0, rollout_batch: int | None = None, direct=None) -> dict:
     """shaping=False 即 vanilla OPD（消融对照）。"""
+    if direct and (direct not in ("rkl", "srkl") or shaping or not teacher_adapter):
+        raise ValueError("Teacher-TopK requires an independent teacher and no shaping")
     tcfg = cfg.get("train.cc_opd")
     device = cfg.resolve_device()
     student, tok = load_causal_lm(cfg, "cc_opd.student", lora_train_key="cc_opd")
@@ -207,6 +263,23 @@ def run_cc_opd(cfg, *, data_path: str, teacher_adapter: str | None, run_dir: str
     while step < total:
         batch_rows = [rows[i] for i in epoch_window(len(rows), step, rb, seed)]
         samples = [s for s in rollout(cfg, student, tok, batch_rows, int(tcfg["rollouts_per_prompt"])) if s["response_ids"]]
+        if len(samples) != rb * int(tcfg["rollouts_per_prompt"]):
+            raise RuntimeError("Incomplete student rollout")
+        if direct:
+            student.train()
+            losses, grads = [], []
+            mb_size = int(tcfg.get("mini_batch") or len(samples))
+            for m0 in range(0, len(samples), mb_size):
+                opt.zero_grad(set_to_none=True)
+                losses.append(_direct_update(cfg, student, teacher, samples[m0:m0+mb_size],
+                                             micro, pad, 0.1 if direct == "srkl" else 0.0))
+                grads.append(finish_step(opt, sch))
+            step += 1
+            log.log(step, trajectories=len(samples), updates=len(grads), loss=sum(losses)/len(losses),
+                    grad_norm=sum(grads)/len(grads), time=round(time.time() - t0, 1))
+            if step % min(5, max(1, total // 10)) == 0 or step == total:
+                save_checkpoint(run_dir, student, opt, sch, step)
+            continue
         old = _student_logps(cfg, student, samples, micro, pad, grad=False)
         sig = teacher_signal(cfg, teacher, tok, samples, rho=rho, shaping=shaping)
         advs = []
@@ -242,9 +315,9 @@ def run_cc_opd(cfg, *, data_path: str, teacher_adapter: str | None, run_dir: str
             grads.append(finish_step(opt, sch))
         gn = sum(grads) / max(1, len(grads))
         step += 1
-        log.log(step, **{k: v / max(1, n_updates) for k, v in stats.items()}, grad_norm=gn,
+        log.log(step, trajectories=len(samples), updates=len(grads), **{k: v / max(1, n_updates) for k, v in stats.items()}, grad_norm=gn,
                 reward_mean=sum(float(a.mean()) for a in advs) / max(1, len(advs)), time=round(time.time() - t0, 1))
-        if step % max(1, total // 10) == 0 or step == total:
+        if step % min(5, max(1, total // 10)) == 0 or step == total:
             save_checkpoint(run_dir, student, opt, sch, step)
     log.close()
     return {"steps": step, "run_dir": str(run_dir)}

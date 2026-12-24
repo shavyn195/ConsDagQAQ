@@ -52,15 +52,17 @@ train:
   cmd_dpo_sft:
     per_device_batch: 1
     grad_accum: 4              # demo：有效 batch 4（论文 32，见 deviation_log）
-    max_len: 2048
+    max_len: 3072
     trace: false               # demo：0.6B 模型 30 步学不会在 <think> 后收敛，去掉轨迹直接学 <plan>（A800 保持论文的 trace: true）
     lora: {r: 8, alpha: 16, dropout: 0.0, target_modules: [q_proj, k_proj, v_proj, o_proj], lr_scale: 1.0}
   cmd_dpo:
     per_device_batch: 1        # 每步 1 对（chosen+rejected）
     grad_accum: 4
-    max_len: 2048
+    max_len: 3072
     lora: {r: 8, alpha: 16, dropout: 0.0, target_modules: [q_proj, k_proj, v_proj, o_proj], lr_scale: 1.0}
   cc_opd:
+    teacher_batch: 4
+    teacher_response_len: 96
     rollout_batch: 4           # 每步 prompt 数
     rollouts_per_prompt: 2
     mini_batch: 8              # = rollout_batch × rollouts_per_prompt
@@ -69,6 +71,7 @@ train:
     max_response_len: 96
     lora: {r: 8, alpha: 16, dropout: 0.0, target_modules: [q_proj, k_proj, v_proj, o_proj], lr_scale: 1.0}
   cipt:
+    compiler_lr: 0.00015
     per_device_batch: 1
     grad_accum: 4
     max_len: 1024
@@ -77,7 +80,7 @@ train:
 inference:
   engine: hf                  # hf | vllm
   vllm: {enabled: false, gpu_memory_utilization: 0.3, max_model_len: 1536}
-  decode: {max_new_tokens: 1536}  # gold 轨迹+计划 579–956 token（均值 724）；SFT 模型先输出 <think> 再输出 <plan>，预算需覆盖两者
+  decode: {max_new_tokens: 768, eval_batch: 4}  # gold 轨迹+计划 579–956 token（均值 724）；SFT 模型先输出 <think> 再输出 <plan>，预算需覆盖两者
   chat_template_kwargs: {enable_thinking: false}   # Qwen3-0.6B 默认开启 thinking；demo 关闭，使输出直接是正文（A800 用 Llama-3 / Qwen3-Instruct，无需设置）
 
 demo:

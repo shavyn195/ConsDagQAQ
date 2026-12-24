@@ -22,20 +22,20 @@ SYNC_DIRS = ["common", "cmd-dpo", "cc-opd", "cipt", "hardware", "scripts", "docs
 FILES = ["run_all.sh", "README.md", "EXPERIMENT_PLAN.md", "STATUS.md", ".gitignore", ".cipt_code_hash"]
 SKIP_DIRS = {"__pycache__", ".pytest_cache", "models", "runs", "logs", "archive", ".git", ".cache", "raw", "processed", "nltk_data",
              "TravelPlanner", "TravelPlannerLeaderboard_snapshot"}
-SKIP_FILES = {"server.json"}
+SKIP_FILES = {"server.json", "judge.env", "deepseek.env"}
 SKIP_EXT = (".pyc", ".incomplete", ".tar.gz")
 
 
 def local_files(include_data: bool = False):
     skip_dirs = set(SKIP_DIRS)
     if include_data:
-        skip_dirs -= {"raw", "TravelPlanner", "TravelPlannerLeaderboard_snapshot"}
+        skip_dirs -= {"nltk_data", "raw", "TravelPlanner", "TravelPlannerLeaderboard_snapshot"}
     for d in SYNC_DIRS:
         base = ROOT / d
         if not base.exists():
             continue
         for p in base.rglob("*"):
-            if p.is_file() and not (set(p.relative_to(ROOT).parts) & skip_dirs) and p.name not in SKIP_FILES and not p.name.endswith(SKIP_EXT):
+            if p.is_file() and not (set(p.relative_to(ROOT).parts) & skip_dirs) and p.name not in SKIP_FILES and not p.name.endswith(SKIP_EXT) and not p.name.endswith(".env") and not p.name.startswith(".env"):
                 yield p
     for name in FILES:
         p = ROOT / name

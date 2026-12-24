@@ -30,12 +30,16 @@ def score_outputs(records: list[dict], outputs: list[str]) -> dict:
         for k in constraints:
             viol.setdefault(k, 0)
         plan, err = parser(strip_trace(text))
-        row = {"id": rec["id"], "domain": domain, "decoded": plan is not None, "error": err}
+        row = {"id": rec["id"], "response": text, "domain": domain, "decoded": plan is not None, "error": err}
         if plan is None:
             row.update(feasible=False, soft=None)
         else:
             v = verifier(plan, rec["profile"], rec["kb"], active=rec["profile"].get("active"))
             s = scorer(plan, rec["prefs"], rec["kb"])
+            if domain == "travel":
+                strict = verify_travel(plan, rec["profile"], rec["kb"], active=rec["profile"].get("active"),
+                                       validation="robustness")
+                row.update(robust_feasible=strict.feasible, robustness_reasons=strict.reasons)
             feasible += int(v.feasible)
             parsed += 1
             if v.feasible:
@@ -51,6 +55,9 @@ def score_outputs(records: list[dict], outputs: list[str]) -> dict:
         by_domain[domain] = {"n": len(group), "pr": sum(r["feasible"] for r in group) / len(group),
                              "dr": sum(r["decoded"] for r in group) / len(group),
                              "soft_mean": sum(passed_soft) / len(passed_soft) if passed_soft else None}
+        if domain == "travel":
+            by_domain[domain]["robust_pr"] = sum(r.get("robust_feasible",False) for r in group) / len(group)
+            by_domain[domain]["paper_only_passes"] = sum(r["feasible"] and not r["robust_feasible"] for r in group)
     return {"n": n, "pr": feasible / n if n else 0.0, "dr": parsed / n if n else 0.0, "by_domain": by_domain,
             "soft_mean": sum(softs) / len(softs) if softs else None, "violations": viol,
             "parse_failure": n - parsed, "rows": rows}
@@ -58,17 +65,13 @@ def score_outputs(records: list[dict], outputs: list[str]) -> dict:
 
 def generate(cfg, model, tok, records: list[dict], max_new_tokens: int | None = None,
              adapter: str | None = None) -> list[str]:
-    """greedy 解码（论文：T=0）。按设备配置选择 vLLM 或 HF generate；vLLM 不可用时退回 HF。"""
+    """greedy 解码（论文：T=0）。按设备配置选择 vLLM 或 HF generate，禁止静默切换。"""
     import torch
     max_new = max_new_tokens or cfg.get("inference.decode.max_new_tokens")
     if cfg.get("inference.engine") == "vllm" and cfg.get("inference.vllm.enabled", default=False):
-        try:
-            return _generate_vllm(cfg, records, max_new, adapter=adapter)
-        except ImportError:
-            exe = _vllm_python(cfg)
-            if exe:
-                return _generate_vllm_subprocess(cfg, records, max_new, adapter=adapter)
-            # 未安装 vLLM → 退回 HF generate（deviation B8）
+        if _vllm_python(cfg):
+            return _generate_vllm_subprocess(cfg, records, max_new, adapter=adapter)
+        return _generate_vllm(cfg, records, max_new, adapter=adapter)
     prompts = [prompt_ids(tok, r["system_prompt"], r["query"]) for r in records]
     tok.padding_side = "left"
     outs, bs = [], int(cfg.get("inference.decode.eval_batch", default=4))
@@ -158,10 +161,10 @@ def _generate_vllm(cfg, records, max_new: int, adapter: str | None = None) -> li
         llm_kwargs.update(enable_lora=True, max_lora_rank=max(16, r), max_loras=1, max_cpu_loras=1)
         lora = LoRARequest("adapter", 1, resolved)
     llm = LLM(**llm_kwargs)
-    # 与子进程路径一致：逐样本按 max_model_len 截断生成预算，避免 prompt+max_tokens 超限
-    max_model_len = int(cfg.get("inference.vllm.max_model_len", default=6144))
-    sps = [SamplingParams(temperature=0.0, max_tokens=max(1, min(max_new, max_model_len - len(tok.encode(p)) - 1)))
-           for p in prompts]
+    limit = int(cfg.get("inference.vllm.max_model_len"))
+    if any(len(tok.encode(p, add_special_tokens=False)) + max_new > limit for p in prompts):
+        raise ValueError("Insufficient context for the requested generation budget")
+    sps = [SamplingParams(temperature=0.0, max_tokens=max_new) for _ in prompts]
     return [o.outputs[0].text for o in llm.generate(prompts, sps, lora_request=lora)]
 
 

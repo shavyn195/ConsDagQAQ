@@ -35,7 +35,7 @@ def test_stage_seed_isolation_and_vanilla_opd_teacher():
     self_distill = {step: cmd for step, cmd in rs.steps_for("ccopd", "a800", with_teacher=False, seed=1)}
     assert "ccopd_opd_vanilla" not in self_distill
     distill = self_distill["ccopd_distill"]
-    assert "--run-root" in distill and "runs/ccopd/table_teacher_v4/a800/experiment/seed1" in " ".join(distill)
+    assert "--run-root" in distill and "runs/ccopd/table_teacher_v5/a800/experiment/seed1" in " ".join(distill)
     assert "--seed" in distill and "1" in distill and "--skip-teacher" in distill
     # prepare 固定 seed 0，避免多 seed 覆盖 processed 数据
     assert self_distill["ccopd_prepare"][self_distill["ccopd_prepare"].index("--stage") + 1] == "prepare"
@@ -48,14 +48,14 @@ def test_stage_seed_isolation_and_vanilla_opd_teacher():
 
     cmdpo = {step: cmd for step, cmd in rs.steps_for("cmdpo", "a800", with_teacher=False, seed=1)}
     assert cmdpo["cmdpo_prepare"][cmdpo["cmdpo_prepare"].index("--seed") + 1] == "0"
-    assert "runs/cmdpo/dual_domain_v4/a800/experiment/seed1" in " ".join(cmdpo["cmdpo_sft"])
+    assert "runs/cmdpo/dual_domain_v10/a800/experiment/seed1" in " ".join(cmdpo["cmdpo_sft"])
     assert "--target-pairs 15000 --target-eval 3000" in " ".join(cmdpo["cmdpo_prepare"])
     assert "--domains mixed" in " ".join(cmdpo["cmdpo_prepare"])
     assert "--seed" in cmdpo["cmdpo_sft"] and "1" in cmdpo["cmdpo_sft"]
 
     cipt = {step: cmd for step, cmd in rs.steps_for("cipt", "a800", with_teacher=False, seed=1)}
-    assert "eval_cipt_noflip" in cipt and "runs/cipt/compiled_sft_v6/a800/experiment/seed1" in " ".join(cipt["cipt_noflip"])
-    assert "data/processed/cipt/bounded_edits_v4/a800/experiment" in " ".join(cipt["cipt_prepare"])
+    assert "eval_cipt_noflip" in cipt and "runs/cipt/compiled_sft_v7/a800/experiment/seed1" in " ".join(cipt["cipt_noflip"])
+    assert "data/processed/cipt/bounded_edits_v5/a800/experiment" in " ".join(cipt["cipt_prepare"])
 
 
 def test_local4080_device_config_is_checked_in():

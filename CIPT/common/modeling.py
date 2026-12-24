@@ -60,6 +60,8 @@ def _resolve_adapter(adapter_dir) -> Path | None:
     if adapter_dir is None:
         return None
     p = Path(adapter_dir)
+    if any((root / ".checkpoint-pending" / "READY").is_file() for root in (p, p.parent)):
+        raise RuntimeError(f"Unfinished checkpoint under {p}. Resume the producing stage before loading its adapter.")
     if (p / "adapter_config.json").exists():
         return p
     if (p / "adapter" / "adapter_config.json").exists():

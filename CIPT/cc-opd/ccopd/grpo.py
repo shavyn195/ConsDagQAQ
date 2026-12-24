@@ -18,11 +18,19 @@ from common.training import epoch_window, finish_step, load_checkpoint, make_opt
 from .hir import train_rows
 from .ppo import _student_logps, eligible_rows, rollout
 from .reward import grpo_advantages, ppo_policy_loss
-from .verifier import check_response, verify_response
+from .verifier import check_response
 
 PAPER_TEACHER = {"lr": 1e-6, "group_size": 8, "rollout_batch": 64, "ppo_batch": 256, "warmup_steps": 20,
                  "temperature": 0.99, "top_p": 0.99, "top_k": 100, "clip_low": 0.2, "clip_high": 0.27, "max_steps": 500,
                  "max_prompt_len": 2048, "max_response_len": 2048}  # Table 5：prompt/response 2048/2048
+
+
+def aggregate_reward(result, mode):
+    if mode not in ("ir", "cr"):
+        raise ValueError("Unknown GRPO reward")
+    if result is None or result["n_instr"] <= 0:
+        return None
+    return float(result["pass_all"]) if mode == "ir" else result["n_pass"] / result["n_instr"]
 
 
 def supported_teacher_rows(rows):
@@ -39,13 +47,13 @@ def supported_teacher_rows(rows):
 
 
 def run_grpo_teacher(cfg, *, data_path: str, run_dir: str, steps: int | None = None, lr: float | None = None,
-                     log: RunLogger | None = None, seed: int = 0) -> dict:
+                     log: RunLogger | None = None, seed: int = 0, reward_mode="ir") -> dict:
     tcfg = cfg.get("train.cc_opd")
     device = cfg.resolve_device()
+    rows, verifier_coverage = supported_teacher_rows(train_rows(data_path))
     model, tok = load_causal_lm(cfg, "cc_opd.teacher", lora_train_key="cc_opd")
     model.to(device).train()
     enable_gradient_checkpointing(model)
-    rows, verifier_coverage = supported_teacher_rows(train_rows(data_path))
     rows, coverage = eligible_rows(cfg, tok, rows)
     total = steps or int(cfg.get("demo.steps", default=0)) or PAPER_TEACHER["max_steps"]
     lr = lr or PAPER_TEACHER["lr"]
@@ -53,18 +61,31 @@ def run_grpo_teacher(cfg, *, data_path: str, run_dir: str, steps: int | None = N
     sch = warmup_constant(opt, min(PAPER_TEACHER["warmup_steps"], max(1, total // 10)), total)
     run_dir = Path(run_dir)
     start = load_checkpoint(run_dir, model, opt, sch)
-    log = log or RunLogger("grpo_teacher", cfg.path("log_dir"), {"steps": total, "lr": lr, "device": cfg.name, "seed": seed,
-                                                                 "sampling": "table_teacher_v4", "verifier_coverage": verifier_coverage, **coverage})
+    log = log or RunLogger("grpo_teacher" if reward_mode == "ir" else "grpo_cr", cfg.path("log_dir"), {"steps": total, "lr": lr, "device": cfg.name, "seed": seed,
+                                                                 "sampling": "table_teacher_v5", "verifier_coverage": verifier_coverage, **coverage})
     micro, pad = int(tcfg["micro_batch"]), tok.pad_token_id
     group = int(tcfg["rollouts_per_prompt"])  # 正式实验按 Table 5 设为 8
+    rb = int(tcfg.get("teacher_batch", PAPER_TEACHER["rollout_batch"]))
+    response_len = int(tcfg.get("teacher_response_len", PAPER_TEACHER["max_response_len"]))
     step, t0 = start, time.time()
     while step < total:
-        batch_rows = [rows[i] for i in epoch_window(len(rows), step, PAPER_TEACHER["rollout_batch"], seed)]
+        batch_rows = [rows[i] for i in epoch_window(len(rows), step, rb, seed)]
         samples = rollout(cfg, model, tok, batch_rows, group, temperature=PAPER_TEACHER["temperature"],
                           top_p=PAPER_TEACHER["top_p"], top_k=PAPER_TEACHER["top_k"],
-                          max_new_tokens=PAPER_TEACHER["max_response_len"])
-        rewards = [verify_response(tok.decode(s["response_ids"], skip_special_tokens=True), s["row"]["ground_truth"],
-                                   s["row"]["kind"], prompt=s["row"]["prompt"]) for s in samples]
+                          max_new_tokens=response_len)
+        def grade(s):
+            text = tok.decode(s["response_ids"], skip_special_tokens=True).rsplit("</think>", 1)[-1].strip()
+            row = s["row"]
+            return aggregate_reward(check_response(text, row["ground_truth"], row["kind"], prompt=row["prompt"]), reward_mode)
+        # Rule checkers can touch global state. Parallelize only API requests.
+        from concurrent.futures import ThreadPoolExecutor
+        rewards = [None] * len(samples)
+        with ThreadPoolExecutor(max_workers=int(tcfg.get("judge_workers", 4))) as pool:
+            pending = {i: pool.submit(grade, s) for i, s in enumerate(samples) if s["row"]["kind"] == "llm_checker"}
+            for i, s in enumerate(samples):
+                rewards[i] = pending[i].result() if i in pending else grade(s)
+        if len(samples) != rb * group or any(r is None for r in rewards):
+            raise ValueError("Incomplete teacher rollout or missing reward")
         # 过滤前先记下每条样本所属 prompt 组号，避免过滤后 k//group 重新编号导致跨组错配
         sample_groups = [k // group for k in range(len(samples))]
         keep = [i for i, r in enumerate(rewards) if r is not None and samples[i]["response_ids"]]
@@ -99,8 +120,10 @@ def run_grpo_teacher(cfg, *, data_path: str, run_dir: str, steps: int | None = N
             grads.append(finish_step(opt, sch))
         gn = sum(grads) / max(1, len(grads))
         step += 1
-        log.log(step, loss=loss_val / max(1, n), reward=sum(rewards) / len(rewards), grad_norm=gn, time=round(time.time() - t0, 1))
-        if step % max(1, total // 10) == 0 or step == total:
+        log.log(step, trajectories=len(samples), updates=len(grads), nonzero_advantages=int(adv_seq.count_nonzero()), loss=loss_val / max(1, n), reward=sum(rewards) / len(rewards), grad_norm=gn, time=round(time.time() - t0, 1))
+        if step % min(5, max(1, total // 10)) == 0 or step == total:
             save_checkpoint(run_dir, model, opt, sch, step)
     log.close()
+    if cfg.requires_gpu and not any(p.detach().count_nonzero().item() for n, p in model.named_parameters() if "lora_B" in n):
+        raise RuntimeError("Teacher has no nonzero LoRA B weights; refusing a zero-signal OPD baseline")
     return {"steps": step, "run_dir": str(run_dir)}

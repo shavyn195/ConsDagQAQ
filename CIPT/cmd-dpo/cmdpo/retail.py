@@ -42,6 +42,8 @@ class RetailPlan:
 
 
 def parse_plan(text: str) -> tuple[RetailPlan | None, str | None]:
+    if text.count("<plan>") != 1 or text.count("</plan>") != 1:
+        return None, "expected one plan block"
     m = re.search(r"<plan>\s*(\{.*\})\s*</plan>", text, re.DOTALL)
     if not m:
         return None, "missing closed <plan> block"

@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 import os
 import random
+import numpy as np
 from pathlib import Path
 
 import torch
@@ -49,16 +50,37 @@ def warmup_constant(optimizer, warmup_steps: int, total_steps: int):
     return torch.optim.lr_scheduler.LambdaLR(optimizer, f)
 
 
+def _finish_checkpoint(run_dir: Path) -> None:
+    """Finish a fully staged write after an interruption, state file last."""
+    pending = run_dir / ".checkpoint-pending"
+    ready = pending / "READY"
+    if not ready.is_file():
+        return
+    (run_dir / "adapter").mkdir(exist_ok=True)
+    for source in sorted((pending / "adapter").glob("*")):
+        os.replace(source, run_dir / "adapter" / source.name)
+    if (pending / "trainer_state.pt").exists():
+        os.replace(pending / "trainer_state.pt", run_dir / "trainer_state.pt")
+    ready.unlink()
+
+
 def save_checkpoint(run_dir: Path, model, optimizer, scheduler, step: int, extra: dict | None = None) -> None:
     """保存 LoRA adapter + 优化器/调度器状态；只存 adapter，不存全参。"""
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
     target = model if hasattr(model, "peft_config") else model.get_base_model()
-    target.save_pretrained(run_dir / "adapter")
-    tmp = run_dir / "trainer_state.pt.tmp"
+    _finish_checkpoint(run_dir)
+    pending = run_dir / ".checkpoint-pending"
+    pending.mkdir(exist_ok=True)
+    target.save_pretrained(pending / "adapter")
+    tmp = pending / "trainer_state.pt"
     torch.save({"step": step, "optimizer": optimizer.state_dict(), "scheduler": scheduler.state_dict() if scheduler else None,
+                "rng": {"python": random.getstate(), "torch": torch.get_rng_state(),
+                        "cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
+                        "numpy": np.random.get_state()},
                 "extra": extra or {}}, tmp)
-    os.replace(tmp, run_dir / "trainer_state.pt")
+    (pending / "READY").touch()
+    _finish_checkpoint(run_dir)
 
 
 def _adapter_weights(adapter_dir: Path):
@@ -74,6 +96,7 @@ def _adapter_weights(adapter_dir: Path):
 def load_checkpoint(run_dir: Path, model, optimizer=None, scheduler=None, map_location=None) -> int:
     """恢复 LoRA adapter 与训练状态，返回已完成的 step（无可恢复内容时返回 0）。"""
     run_dir = Path(run_dir)
+    _finish_checkpoint(run_dir)
     if not (run_dir / "trainer_state.pt").exists():
         return 0
     state = torch.load(run_dir / "trainer_state.pt", map_location=map_location or "cpu", weights_only=False)
@@ -87,16 +110,24 @@ def load_checkpoint(run_dir: Path, model, optimizer=None, scheduler=None, map_lo
         optimizer.load_state_dict(state["optimizer"])
     if scheduler and state.get("scheduler"):
         scheduler.load_state_dict(state["scheduler"])
+    if rng := state.get("rng"):
+        random.setstate(rng["python"])
+        np.random.set_state(rng["numpy"])
+        torch.set_rng_state(rng["torch"].cpu())
+        if rng["cuda"] is not None and torch.cuda.is_available():
+            torch.cuda.set_rng_state_all([s.cpu() for s in rng["cuda"]])
     return int(state.get("step", 0))
 
 
 def finish_step(optimizer, scheduler, max_grad_norm: float = 1.0) -> float:
-    """梯度裁剪 → optimizer.step → 调度 → 清零。返回裁剪前的梯度范数；NaN/Inf 时跳过本步更新。"""
+    """梯度裁剪 → optimizer.step → 调度 → 清零。返回裁剪前的梯度范数；NaN/Inf 时中止，避免损坏训练状态。"""
     params = [p for g in optimizer.param_groups for p in g["params"]]
     gn = float(torch.nn.utils.clip_grad_norm_(params, max_grad_norm)) if any(p.grad is not None for p in params) else 0.0
     bad = math.isnan(gn) or math.isinf(gn)
-    if not bad:
-        optimizer.step()
+    if bad:
+        optimizer.zero_grad(set_to_none=True)
+        raise FloatingPointError(f"Non-finite gradient norm {gn}; update aborted")
+    optimizer.step()
     if scheduler:
         scheduler.step()
     optimizer.zero_grad(set_to_none=True)
