@@ -49,10 +49,15 @@ def propose(domain, seed, client, mode="minimal", *, replay=None, editor_client=
                 ", but you MUST NOT state numbers explicitly. Generate a 1-3 sentence query that implies "
                 "them naturally. No digits, spelled-out quantities, dates, ordinals, money amounts or durations. "
                 "Use qualitative phrases such as a brief getaway or a modest budget. Never mention a number, date, count, price, duration, ranking, or digit in any form. Output only the query in English.", 200)
-    if not query or re.search(r"\d|\b(?:zero|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
-                              r"thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|"
-                              r"thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|thirtieth)\b", query, re.I):
-        return reject("explicit_or_empty_query")
+    explicit_query = r"\d|\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
+    explicit_query += r"thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|"
+    explicit_query += r"thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|thirtieth)\b"
+    if not query or re.search(explicit_query, query, re.I):
+        retry = ask("Rewrite the previous request as one natural English sentence. Do not mention any digit, number word, date, count, price, duration, ranking, or quantity. Use only qualitative language and output the sentence.", 160)
+        if retry and not re.search(explicit_query, retry, re.I):
+            query = retry
+        else:
+            return reject("explicit_or_empty_query")
     system = inst["system_prompt"]
     draft_system = system + (
         "\nFORMAT CONTRACT: Return exactly one <plan>...</plan> block and nothing else. "
