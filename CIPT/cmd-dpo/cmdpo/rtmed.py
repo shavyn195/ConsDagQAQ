@@ -48,7 +48,7 @@ def propose(domain, seed, client, mode="minimal", *, replay=None, editor_client=
     query = ask("You are generating a realistic user query. The user has constraints " + summary +
                 ", but you MUST NOT state numbers explicitly. Generate a 1-3 sentence query that implies "
                 "them naturally. No digits, spelled-out quantities, dates, ordinals, money amounts or durations. "
-                "Use qualitative phrases such as a brief getaway or a modest budget. Output only the query in English.", 200)
+                "Use qualitative phrases such as a brief getaway or a modest budget. Never mention a number, date, count, price, duration, ranking, or digit in any form. Output only the query in English.", 200)
     if not query or re.search(r"\d|\b(?:zero|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
                               r"thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|"
                               r"thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|thirtieth)\b", query, re.I):
