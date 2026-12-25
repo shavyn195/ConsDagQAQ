@@ -54,7 +54,13 @@ def propose(domain, seed, client, mode="minimal", *, replay=None, editor_client=
                               r"thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|thirtieth)\b", query, re.I):
         return reject("explicit_or_empty_query")
     system = inst["system_prompt"]
-    draft = ask(query, 3072, system)
+    draft_system = system + (
+        "\nFORMAT CONTRACT: Return exactly one <plan>...</plan> block and nothing else. "
+        "Inside it use valid JSON only. Required top-level keys are exactly items and total_stated_cost. "
+        "Use numeric JSON values for every price and total, never quoted numbers. "
+        "Do not add destinations_visited, commentary, markdown, or text after </plan>."
+    )
+    draft = ask(query, 3072, draft_system)
     loser, err = parse(draft)
     if err:
         return reject("draft_schema")
@@ -73,7 +79,11 @@ def propose(domain, seed, client, mode="minimal", *, replay=None, editor_client=
     feedback = ""
     if mode == "feedback":
         feedback = "\nVerifier diagnostics: " + json.dumps(vl.to_json())
-    editor = ("You are a constraint correction expert. Check the database independently of stated totals. Output:\n<rationale>Explain which constraint is "
+    editor = ("You are a constraint correction expert. Check the database independently of stated totals. Output exactly two blocks and nothing else. "
+              "First output <rationale>...</rationale>, then one corrected <plan>...</plan> JSON block. "
+              "Inside plan use valid JSON only with exactly the required keys, numeric prices and total, no quoted numbers, no extra keys. "
+              "Do not add markdown or any text after </plan>. Keep the rationale under 60 words. "
+              "Explain which constraint is "
               "violated and which SPECIFIC items in the draft cause the violation.</rationale>\n"
               "followed by a CORRECTED <plan>...</plan> JSON block. Keep the explanation under 80 words. "
               "Use compact JSON, without markdown, calculations or a second draft.\n" + edit)

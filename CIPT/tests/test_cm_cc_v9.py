@@ -35,7 +35,7 @@ def test_paired_context_and_editor_cost():
         out = propose_paired("travel", seed, client, editor)
         assert out["status"] == "accepted"
         assert out["pair"]["rejected"] == out["rewrite_pair"]["rejected"]
-        assert out["calls"][1]["system"] == world["system_prompt"]
+        assert out["calls"][1]["system"].startswith(world["system_prompt"])
         assert out["calls"][2]["prompt"] == out["calls"][3]["prompt"]
         assert out["calls"][2]["system"] != out["calls"][3]["system"]
         assert [call.args[0] for call in ask.call_args_list] == [client, client, editor, editor]
