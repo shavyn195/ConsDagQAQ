@@ -23,21 +23,19 @@ def propose(domain, seed, client, mode="minimal", *, replay=None, editor_client=
     out["editor_model"] = editor_client.model
     out["editor_thinking"] = getattr(editor_client, "thinking", False)
 
-    def ask(prompt, limit, system=None):
+    def ask(prompt, limit, system=None, *, role="draft"):
         from common.tongyi_judge import cached_complete, CompletionUnavailable
         index = len(out["calls"])
-        if offline or (replay is not None and index < 2):
+        if offline or (replay is not None and role in ("query", "retry", "draft")):
             if not replay or index >= len(replay):
                 raise ValueError("Missing recorded response, offline replay cannot call an API")
             call = replay[index]
-            if (call["prompt"], call["system"]) != (prompt, system) and replay is not None:
-                call = next((item for item in replay[index:] if (item["prompt"], item["system"]) == (prompt, system)), call)
             if (call["prompt"], call["system"]) != (prompt, system):
                 raise ValueError("Query/draft context changed between editors")
             text = call["response"]
         else:
             try:
-                text = cached_complete(editor_client if index == 2 else client, prompt, max_tokens=limit, system=system)
+                text = cached_complete(editor_client if role == "editor" else client, prompt, max_tokens=limit, system=system)
             except CompletionUnavailable as error:
                 out["calls"].append({"system":system,"prompt":prompt,"response":"","failure":str(error)})
                 return ""
@@ -50,12 +48,12 @@ def propose(domain, seed, client, mode="minimal", *, replay=None, editor_client=
     query = ask("You are generating a realistic user query. The user has constraints " + summary +
                 ", but you MUST NOT state numbers explicitly. Generate a 1-3 sentence query that implies "
                 "them naturally. No digits, spelled-out quantities, dates, ordinals, money amounts or durations. "
-                "Use qualitative phrases such as a brief getaway or a modest budget. Never mention a number, date, count, price, duration, ranking, or digit in any form. Output only the query in English.", 200)
+                "Use qualitative phrases such as a brief getaway or a modest budget. Never mention a number, date, count, price, duration, ranking, or digit in any form. Output only the query in English.", 200, role="query")
     explicit_query = r"\d|\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
     explicit_query += r"thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|"
     explicit_query += r"thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|thirtieth)\b"
     if not query or re.search(explicit_query, query, re.I):
-        retry = ask("Rewrite the previous request as one natural English sentence. Do not mention any digit, number word, date, count, price, duration, ranking, or quantity. Use only qualitative language and output the sentence.", 160)
+        retry = ask("Rewrite the previous request as one natural English sentence. Do not mention any digit, number word, date, count, price, duration, ranking, or quantity. Use only qualitative language and output the sentence.", 160, role="retry")
         if retry and not re.search(explicit_query, retry, re.I):
             query = retry
         else:
@@ -63,11 +61,13 @@ def propose(domain, seed, client, mode="minimal", *, replay=None, editor_client=
     system = inst["system_prompt"]
     draft_system = system + (
         "\nFORMAT CONTRACT: Return exactly one <plan>...</plan> block and nothing else. "
-        "Inside it use valid JSON only. Required top-level keys are exactly items and total_stated_cost. "
+        "Inside it use valid JSON only. Required top-level keys are exactly " +
+        ("items, total_stated_cost, and destinations_visited. Each item requires name, type, day, db_lookup_key, and stated_price. "
+         if domain == "travel" else "items and total_stated_cost. Each item requires name, db_lookup_key, and stated_price. ") +
         "Use numeric JSON values for every price and total, never quoted numbers. "
-        "Do not add destinations_visited, commentary, markdown, or text after </plan>."
+        "Do not add commentary, markdown, or text after </plan>."
     )
-    draft = ask(query, 3072, draft_system)
+    draft = ask(query, 3072, draft_system, role="draft")
     loser, err = parse(draft)
     if err:
         return reject("draft_schema")
@@ -126,7 +126,7 @@ def propose(domain, seed, client, mode="minimal", *, replay=None, editor_client=
             " Preserve the return trip. Copy all unaffected fields exactly. Output the entire corrected plan.")
     corrected = ask(system.removesuffix("Output a single <plan>{...JSON...}</plan> block.") +
                     "\nUser request:\n" + query + "\nDraft:\n" + loser.render() + feedback,
-                    8192 if out["editor_thinking"] else 4096, editor)
+                    8192 if out["editor_thinking"] else 4096, editor, role="editor")
     winner, err = parse(corrected)
     if err:
         return reject("editor_schema")
