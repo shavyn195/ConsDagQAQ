@@ -74,7 +74,9 @@ class TongyiJudge:
             "max_tokens": max_tokens,
             "messages": [*history, {"role": "user", "content": prompt}],
         }
-        if response_format:
+        if response_format and "guided_regex" in response_format:
+            fields["guided_regex"] = response_format["guided_regex"]
+        elif response_format:
             fields["response_format"] = response_format
         if system:
             fields["messages"].insert(0, {"role": "system", "content": system})
@@ -218,8 +220,16 @@ def judged_bits(client, prompt, expected, max_tokens=512):
             client.base_url == os.environ["CC_QWEN_BASE_URL"].rstrip("/")):
         schema = {"type": "array", "items": {"enum": [0, 1]}, "minItems": expected, "maxItems": expected}
         fmt = {"type": "json_schema", "json_schema": {"name": "bits", "schema": schema}}
-        raw = cached_complete(client, prompt, max_tokens=max_tokens, response_format=fmt)
-        return parse_binary_criteria(raw, expected)
+        # Older vLLM can emit unbounded whitespace under JSON schema.
+        # Preserve the same binary rubric and reject any incomplete decision.
+        tight = {"guided_regex": r"\[[01]" + (f"(,[01]){{{expected-1}}}" if expected > 1 else "") + r"\]"}
+        for spec in (fmt, tight):
+            try:
+                raw = cached_complete(client, prompt, max_tokens=max_tokens, response_format=spec)
+                return parse_binary_criteria(raw, expected)
+            except (CompletionUnavailable, ValueError):
+                continue
+        raise JudgeParseError("Invalid structured binary decisions")
     # A malformed raw completion stays auditable in the cache. Retry using
     # a distinct request so a single formatting error cannot poison every restart.
     for attempt in range(3):

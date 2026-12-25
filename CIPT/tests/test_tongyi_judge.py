@@ -116,3 +116,21 @@ def test_context_overflow_stays_in_denominator(monkeypatch):
     assert result["judge_context_failures"] == 1
     assert result["judge_parse_failures"] == 0
     assert result["full_denominator_accuracy"] == 0
+
+
+def test_structured_judge_length_retry(monkeypatch):
+    from common import tongyi_judge as tj
+    monkeypatch.setenv("CC_STRUCTURED_BITS", "1")
+    monkeypatch.setenv("CC_QWEN_BASE_URL", "http://localhost/v1")
+    client = tj.TongyiJudge(api_key="local", base_url="http://localhost/v1")
+
+    def answer(client, prompt, *, response_format, **kwargs):
+        if "json_schema" in response_format:
+            raise tj.CompletionUnavailable("length")
+        import re
+        assert re.fullmatch(response_format["guided_regex"], "[0,1,0]")
+        assert not re.fullmatch(response_format["guided_regex"], "[0,1]")
+        return "[0,1,0]"
+
+    monkeypatch.setattr(tj, "cached_complete", answer)
+    assert tj.judged_bits(client, "rubric", 3) == [0, 1, 0]
