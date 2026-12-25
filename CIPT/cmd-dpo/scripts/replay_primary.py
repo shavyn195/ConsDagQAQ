@@ -18,10 +18,10 @@ def recover(source, out, targets=(8400, 6600), *, verify_paired=False, tokenizer
     if out.resolve() == source.resolve() or (out / "manifest.json").exists():
         raise ValueError("Use a separate unfinished output")
     identity = json.loads((source / "experiment.identity.json").read_text(encoding="utf-8"))
-    single = identity["protocol"] == "rtmed_one_v13"
-    strict = single or identity["protocol"] == "rtmed_strict_v13"
-    if identity["protocol"] not in ("rtmed_chat_v4","rtmed_strict_v13","rtmed_one_v13") or identity["mode"] != "paired":
-        raise ValueError("Expected v10 paired input")
+    single = identity["protocol"] == "rtmed_one_v15"
+    strict = single or identity["protocol"] == "rtmed_strict_v15"
+    if identity["protocol"] not in ("rtmed_chat_v15","rtmed_strict_v15","rtmed_one_v15") or identity["mode"] != "paired":
+        raise ValueError("Expected v15 paired input. Replay legacy data with its generation commit.")
     seed = identity["seed"]
     draft = SimpleNamespace(model=identity["model"])
     editor = SimpleNamespace(model=identity["editor"], thinking=identity.get("editor_thinking", False))
@@ -51,7 +51,7 @@ def recover(source, out, targets=(8400, 6600), *, verify_paired=False, tokenizer
             if verify_paired:
                 variants = [("minimal", "", primary)]
                 if primary["status"] == "accepted":
-                    rewrite = propose(domain, seed+j, draft, mode="rewrite", replay=calls,
+                    rewrite = propose(domain, seed+j, draft, mode="rewrite", replay=primary["calls"][:-1] + calls[len(primary["calls"]):],
                                       editor_client=editor, offline=True, strict_travel=strict, single_item=single)
                     variants.append(("rewrite", "rewrite_", rewrite))
                     expected = "accepted" if rewrite["status"] == "accepted" else "rewrite_"+rewrite["status"]
@@ -59,7 +59,7 @@ def recover(source, out, targets=(8400, 6600), *, verify_paired=False, tokenizer
                         raise ValueError(f"Rewrite verdict changed at {file}")
                 elif row["status"] != primary["status"]:
                     raise ValueError(f"Unexpected paired outcome at {file}")
-                if len(calls) != sum(len(x["calls"]) if "calls" in x else 0 for _,_,x in variants) - 2*(len(variants)-1):
+                if len(calls) != sum(len(x["calls"]) if "calls" in x else 0 for _,_,x in variants) - (len(primary.get("calls", []))-1)*(len(variants)-1):
                     raise ValueError(f"Unexpected number of API responses at {file}")
                 for label, prefix, variant in variants:
                     if variant["status"] != "accepted":
@@ -98,7 +98,7 @@ def recover(source, out, targets=(8400, 6600), *, verify_paired=False, tokenizer
                             key = label+"_"+field
                             audit[key+"_max"] = max(audit[key+"_max"],length)
                             audit[key+"_over_4096"] += int(length>4096)
-            drafts += int(len(calls) >= 2)
+            drafts += int(any(c.get("role")=="draft" for c in calls))
             reasons[primary["status"]] += 1
             if primary["status"] == "accepted" and kept < targets[i]:
                 pairs.append(primary["pair"])

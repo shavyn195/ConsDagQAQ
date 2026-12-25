@@ -172,8 +172,8 @@ def steps_for(stage: str, device: str, with_teacher: bool, seed: int) -> list[tu
             elif device == "a800" and name in ("ccopd_teacher", "ccopd_distill", "ccopd_opd_vanilla"):
                 cmd.extend(["--short-probe"])
     return {
-        "demo": cmdpo[:4] + ccopd + cipt,             # 本机 demo：三条线端到端最小链路
-        "smoke": cmdpo[:4] + ccopd + cipt,            # 冒烟耗时取决于 compiler 收敛与硬件
+        "demo": cmdpo[:6] + ccopd + cipt,             # 本机 demo：三条线端到端最小链路
+        "smoke": cmdpo[:6] + ccopd + cipt,            # 冒烟耗时取决于 compiler 收敛与硬件
         "cmdpo": cmdpo, "ccopd": ccopd, "cipt": cipt + ablations + ablation_evals,
         "eval": [(name, cmd) for name, cmd in cmdpo if name.startswith("cmdpo_eval")] + ccopd_evals + [cipt[4]] + ablation_evals,
         "all": cmdpo + ccopd + cipt + ablations + ablation_evals,
@@ -330,7 +330,10 @@ def main() -> int:
     ap.add_argument("--stage", choices=["demo", "smoke", "cmdpo", "ccopd", "cipt", "eval", "all"], required=True)
     ap.add_argument("--device", choices=["rtx4060", "local4080", "a800"], required=True)
     ap.add_argument("--force", action="store_true")
-    ap.add_argument("--with-teacher", action="store_true", help="CC-OPD：先自训 GRPO-IR teacher（否则 self-distillation）")
+    teachers = ap.add_mutually_exclusive_group()
+    teachers.add_argument("--with-teacher", dest="with_teacher", action="store_true")
+    teachers.add_argument("--self-distill", dest="with_teacher", action="store_false")
+    ap.set_defaults(with_teacher=True)
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
     log_dir = ROOT / "logs" / a.stage / f"seed{a.seed}" / time.strftime("%Y%m%d-%H%M%S")

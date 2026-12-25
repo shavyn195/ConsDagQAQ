@@ -128,7 +128,7 @@ def audit(directory: Path, tokenizer=None, max_len=4096) -> dict:
                 robustness[name+"_paper_pass"] += int(v.feasible)
                 robustness[name+"_robustness_pass"] += int(strict.feasible)
                 robustness[name+"_disagreement"] += int(strict.feasible != v.feasible)
-                if name == "chosen" and manifest.get("generation") in ("rtmed_strict_v13","rtmed_one_v13") and not strict.feasible:
+                if name == "chosen" and manifest.get("generation") in ("rtmed_strict_v13","rtmed_one_v13","rtmed_strict_v15","rtmed_one_v15") and not strict.feasible:
                     errors.append(f"{p['id']}: travel robustness gate failed")
             scorer = retail.soft_score if domain == "retail" else soft_score
             if not math.isclose(scorer(plan, p["prefs"], inst["kb"]), p[name]["soft"], abs_tol=1e-8):
@@ -148,7 +148,7 @@ def audit(directory: Path, tokenizer=None, max_len=4096) -> dict:
         winner, loser = (parse(p[k]["text"])[0] for k in ("chosen","rejected"))
         if winner and loser:
             delta = edit_profile(winner,loser)
-            if (domain=="travel" and manifest.get("generation")=="rtmed_one_v13"
+            if (domain=="travel" and manifest.get("generation") in ("rtmed_one_v13","rtmed_one_v15")
                     and manifest.get("mode")=="minimal" and delta["items"] != 1):
                 errors.append(f"{p['id']}: expected exactly one changed travel item")
             edits[f"{domain}/{p['edit_kind']}/items_{delta['items']}"] += 1

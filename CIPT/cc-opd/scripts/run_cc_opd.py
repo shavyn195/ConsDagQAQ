@@ -88,14 +88,17 @@ def main():
         (processed / "stats.json").write_text(json.dumps(stats, ensure_ascii=False, indent=2), encoding="utf-8")
         print(json.dumps(stats, ensure_ascii=False))
     data = str(processed / "hir.jsonl")
+    protocol = "table_teacher_v5" if json.loads((processed / "eval_ids.json").read_text(encoding="utf8")) else "full_hir_v9"
     if a.stage in ("teacher", "all") and not a.skip_teacher:
         import os
-        if cfg.requires_gpu:
+        if cfg.requires_gpu and not os.environ.get("CC_QWEN_BASE_URL"):
             from common.tongyi_judge import load_keys
             load_keys("deepseek")
         judge = os.environ.get("DEEPSEEK_JUDGE_MODEL", "deepseek-v4-pro") if os.environ.get("DEEPSEEK_API_KEY") else "rules_only"
+        if os.environ.get("CC_QWEN_BASE_URL"):
+            judge = {"model": os.environ.get("CC_QWEN_MODEL", "qwen2.5-14b-awq"), "endpoint": os.environ["CC_QWEN_BASE_URL"]}
         preflight(cfg, "ccopd_teacher")
-        bind_run(Path(a.run_root) / teacher_label, {"judge": judge, "protocol": "table_teacher_v5", "config": cfg.raw, "seed": a.seed,
+        bind_run(Path(a.run_root) / teacher_label, {"judge": judge, "protocol": protocol, "config": cfg.raw, "seed": a.seed,
                                                "data": fingerprint_files([Path(data), processed / "train.jsonl", processed / "eval_ids.json"])})
         from ccopd.grpo import run_grpo_teacher
         print(json.dumps(run_grpo_teacher(cfg, data_path=data, run_dir=f"{a.run_root}/{teacher_label}", reward_mode=a.teacher_reward, steps=a.steps, seed=a.seed)))
@@ -111,7 +114,7 @@ def main():
         kw = {k: v for k, v in {"lam": a.lam, "c": a.c, "rho": a.rho, "rollout_batch": a.rollout_batch}.items() if v is not None}
         if a.topk_loss:
             kw["direct"] = a.topk_loss
-        bind_run(Path(a.run_root) / f"distill_{label}", {"protocol": "table_teacher_v5", "config": cfg.raw, "seed": a.seed,
+        bind_run(Path(a.run_root) / f"distill_{label}", {"protocol": protocol, "config": cfg.raw, "seed": a.seed,
                   "data": fingerprint_files([Path(data), processed / "train.jsonl", processed / "eval_ids.json"]), "options": kw,
                   "shaping": shaping, "self_teacher": a.skip_teacher,
                   "teacher": fingerprint_files(sorted(teacher_path.glob("*"))) if teacher_adapter else None})

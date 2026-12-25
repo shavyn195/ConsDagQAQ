@@ -16,9 +16,9 @@ from common.tongyi_judge import TongyiJudge, DeepSeekJudge, load_keys
 def run(out, counts, client, mode="minimal", targets=(8400, 6600), seed=0, paper_drafts=False, editor_client=None, strict_travel=False, single_item=False):
     if single_item:
         strict_travel = True
-    protocol = "rtmed_strict_v13" if strict_travel else "rtmed_chat_v4"
+    protocol = "rtmed_strict_v15" if strict_travel else "rtmed_chat_v15"
     if single_item:
-        protocol = "rtmed_one_v13"
+        protocol = "rtmed_one_v15"
     if len(counts) != 2 or len(targets) != 2 or min(targets) < 0 or sum(targets) <= 0:
         raise ValueError("Expected nonnegative travel and retail quotas")
     if not 0 <= seed < 2**31:
@@ -76,7 +76,7 @@ def run(out, counts, client, mode="minimal", targets=(8400, 6600), seed=0, paper
                 if "failure" in call:
                     calls["response_"+call["failure"]] += 1
             reasons[row["status"]] += 1
-            raw_count += int(len(row.get("calls", [])) >= 2)
+            raw_count += int(any(c.get("role")=="draft" for c in row.get("calls", [])))
             if row["status"] == "accepted" and kept < targets[i]:
                 pairs.append(row["pair"])
                 sft.append(row["sft"])

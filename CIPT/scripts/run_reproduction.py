@@ -20,7 +20,7 @@ def rtmed_protocol(path, paired):
     meta = json.loads((Path(path)/"manifest.json").read_text(encoding="utf8"))
     if meta["mode"] not in ("minimal","rewrite","feedback"):
         raise ValueError("Invalid editor")
-    if meta.get("generation") in ("rtmed_strict_v13","rtmed_one_v13"):
+    if meta.get("generation") in ("rtmed_strict_v13","rtmed_one_v13","rtmed_strict_v15","rtmed_one_v15"):
         return meta["generation"] + ("_paired" if paired else "_" + meta["mode"])
     return default if paired else default+"_"+meta["mode"]
 

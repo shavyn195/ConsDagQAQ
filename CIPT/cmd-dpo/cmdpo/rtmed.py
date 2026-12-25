@@ -30,16 +30,16 @@ def propose(domain, seed, client, mode="minimal", *, replay=None, editor_client=
             if not replay or index >= len(replay):
                 raise ValueError("Missing recorded response, offline replay cannot call an API")
             call = replay[index]
-            if (call["prompt"], call["system"]) != (prompt, system):
+            if (call.get("role", role), call["prompt"], call["system"]) != (role, prompt, system):
                 raise ValueError("Query/draft context changed between editors")
             text = call["response"]
         else:
             try:
                 text = cached_complete(editor_client if role == "editor" else client, prompt, max_tokens=limit, system=system)
             except CompletionUnavailable as error:
-                out["calls"].append({"system":system,"prompt":prompt,"response":"","failure":str(error)})
+                out["calls"].append({"role":role,"system":system,"prompt":prompt,"response":"","failure":str(error)})
                 return ""
-        out["calls"].append({"system": system, "prompt": prompt, "response": text})
+        out["calls"].append({"role": role, "system": system, "prompt": prompt, "response": text})
         return text.strip()
 
     def reject(reason):
@@ -53,7 +53,7 @@ def propose(domain, seed, client, mode="minimal", *, replay=None, editor_client=
     explicit_query += r"thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|"
     explicit_query += r"thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|thirtieth)\b"
     if not query or re.search(explicit_query, query, re.I):
-        retry = ask("Rewrite the previous request as one natural English sentence. Do not mention any digit, number word, date, count, price, duration, ranking, or quantity. Use only qualitative language and output the sentence.", 160, role="retry")
+        retry = ask("Rewrite the previous request as one natural English sentence. Do not mention any digit, number word, date, count, price, duration, ranking, or quantity. Use only qualitative language and output the sentence.", 160, system="Original request: " + query + "\nWorld constraints: " + summary, role="retry")
         if retry and not re.search(explicit_query, retry, re.I):
             query = retry
         else:
@@ -183,9 +183,9 @@ def propose_paired(domain, seed, client, editor_client=None, *, strict_travel=Fa
     out = dict(first, mode="paired", minimal_status=first["status"])
     if first["status"] != "accepted":
         return out
-    second = propose(domain, seed, client, mode="rewrite", replay=first["calls"][:2], editor_client=editor_client, strict_travel=strict_travel, single_item=single_item)
+    second = propose(domain, seed, client, mode="rewrite", replay=first["calls"][:-1], editor_client=editor_client, strict_travel=strict_travel, single_item=single_item)
     out["rewrite_status"] = second["status"]
-    out["calls"] = first["calls"] + second["calls"][2:]
+    out["calls"] = first["calls"] + second["calls"][-1:]
     if second["status"] != "accepted":
         out["status"] = "rewrite_" + second["status"]
         return out

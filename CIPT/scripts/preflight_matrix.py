@@ -74,7 +74,9 @@ def check(args):
          "assert torch.cuda.is_bf16_supported() and torch.cuda.get_device_properties(0).total_memory >= 70*2**30"])
     needed = {}
     if "ccopd" in args.lines:
-        load_keys("deepseek", "tongyi")
+        load_keys("tongyi")
+        if not ENV.get("CC_QWEN_BASE_URL"):
+            load_keys("deepseek")
         needed.update(CC)
         if not (ROOT / "data/raw/cc_opd/hir/HIR_trainv1.jsonl").is_file():
             raise FileNotFoundError("Missing HIR data")
