@@ -319,5 +319,8 @@ def run_cc_opd(cfg, *, data_path: str, teacher_adapter: str | None, run_dir: str
                 reward_mean=sum(float(a.mean()) for a in advs) / max(1, len(advs)), time=round(time.time() - t0, 1))
         if step % min(5, max(1, total // 10)) == 0 or step == total:
             save_checkpoint(run_dir, student, opt, sch, step)
+            if tcfg.get("teacher_mini_batch") and step in (total // 4, total // 2, 3 * total // 4):
+                import shutil
+                shutil.copytree(run_dir / "adapter", run_dir / f"milestone_{step}" / "adapter", dirs_exist_ok=True)
     log.close()
     return {"steps": step, "run_dir": str(run_dir)}

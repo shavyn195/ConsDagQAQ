@@ -100,9 +100,10 @@ def run_grpo_teacher(cfg, *, data_path: str, run_dir: str, steps: int | None = N
         # Table 5：ppo batch 256 切分更新（64×8=512 轨迹 → 2 次 optimizer step），非对称 clip 0.2/0.27、无 dual-clip
         loss_val, n = 0.0, 0
         grads = []
-        for m0 in range(0, len(samples), PAPER_TEACHER["ppo_batch"]):
+        mb = int(tcfg.get("teacher_mini_batch", PAPER_TEACHER["ppo_batch"]))
+        for m0 in range(0, len(samples), mb):
             opt.zero_grad(set_to_none=True)
-            g = samples[m0:m0 + PAPER_TEACHER["ppo_batch"]]
+            g = samples[m0:m0 + mb]
             g_tokens = sum(len(s["response_ids"]) for s in g)
             for i0 in range(0, len(g), micro):
                 chunk = g[i0:i0 + micro]
@@ -123,6 +124,9 @@ def run_grpo_teacher(cfg, *, data_path: str, run_dir: str, steps: int | None = N
         log.log(step, trajectories=len(samples), updates=len(grads), nonzero_advantages=int(adv_seq.count_nonzero()), loss=loss_val / max(1, n), reward=sum(rewards) / len(rewards), grad_norm=gn, time=round(time.time() - t0, 1))
         if step % min(5, max(1, total // 10)) == 0 or step == total:
             save_checkpoint(run_dir, model, opt, sch, step)
+            if tcfg.get("teacher_mini_batch") and step in (total // 4, total // 2, 3 * total // 4):
+                import shutil
+                shutil.copytree(run_dir / "adapter", run_dir / f"milestone_{step}" / "adapter", dirs_exist_ok=True)
     log.close()
     if cfg.requires_gpu and not any(p.detach().count_nonzero().item() for n, p in model.named_parameters() if "lora_B" in n):
         raise RuntimeError("Teacher has no nonzero LoRA B weights; refusing a zero-signal OPD baseline")

@@ -9,9 +9,14 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+V17 = os.getenv("CC_PROTOCOL") == "v17"
 RUN = Path("runs/cc_budget_v16b")
 LOG = Path("logs/cc_budget_v16b")
 CFG = Path("hardware/a800/cc_budget_v16b.yaml")
+if V17:
+    RUN = Path("runs/cc_v17")
+    LOG = Path("logs/cc_v17")
+    CFG = Path("hardware/a800/cc_v17.yaml")
 BENCH = Path("data/processed/benchmarks/official_eval_v6")
 SUITES = "ifeval ifbench muldimif infobench complexbench followbench cfbench".split()
 ARMS = {"base": None, "teacher": "teacher", "cc_opd": "distill_cc_opd", "opd": "distill_opd"}
@@ -23,7 +28,10 @@ def config():
     d = yaml.safe_load(CFG.with_name("device.yaml").read_text())
     d["train"]["cc_opd"].update(teacher_batch=8, teacher_response_len=512,
         rollout_batch=8, rollouts_per_prompt=4, mini_batch=16, micro_batch=2, max_response_len=512)
-    d["inference"]["decode"]["eval_batch"] = 8
+    if V17:
+        d["train"]["cc_opd"].update(teacher_batch=16, rollout_batch=16, mini_batch=32,
+                                    teacher_mini_batch=32, judge_workers=8)
+    d["inference"]["decode"]["eval_batch"] = 16 if V17 else 8
     if CFG.exists() and yaml.safe_load(CFG.read_text()) != d:
         raise RuntimeError("Budget config drift")
     CFG.write_text(yaml.safe_dump(d))
@@ -41,6 +49,8 @@ def train(seed):
     cmd = [sys.executable, "cc-opd/scripts/run_cc_opd.py", "--device-config", CFG,
            "--data", "experiment_eval32", "--seed", str(seed), "--run-root", root]
     for arm, steps in (("teacher", 12), ("cc_opd", 24), ("opd", 24)):
+        if V17:
+            steps = 100 if arm == "teacher" else 200
         name = f"{arm}{seed}"
         log = LOG / (name + ".log")
         dest = root / ARMS[arm]
@@ -103,6 +113,15 @@ def run(pid):
         time.sleep(10)
     for seed in range(3):
         train(seed)
+    if V17:
+        for seed in range(3):
+            for arm in ARMS:
+                if seed and arm == "base":
+                    continue
+                name = f"{arm}{seed}"
+                execute("generate_" + name, [VLLM, __file__, "--generate", str(seed), arm])
+        print("V17_GPU_COMPLETE", flush=True)
+        return
     jobs = []
     failures = []
     with ThreadPoolExecutor(3) as pool:
@@ -141,5 +160,5 @@ if __name__ == "__main__":
     else:
         with (LOG / "queue.lock").open("w") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            print("CC budget v16 queue started", a.wait_pid, flush=True)
+            print("CC queue", RUN, a.wait_pid, flush=True)
             run(a.wait_pid)
