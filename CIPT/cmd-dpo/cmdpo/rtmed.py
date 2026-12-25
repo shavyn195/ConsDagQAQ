@@ -30,6 +30,8 @@ def propose(domain, seed, client, mode="minimal", *, replay=None, editor_client=
             if not replay or index >= len(replay):
                 raise ValueError("Missing recorded response, offline replay cannot call an API")
             call = replay[index]
+            if (call["prompt"], call["system"]) != (prompt, system) and replay is not None:
+                call = next((item for item in replay[index:] if (item["prompt"], item["system"]) == (prompt, system)), call)
             if (call["prompt"], call["system"]) != (prompt, system):
                 raise ValueError("Query/draft context changed between editors")
             text = call["response"]

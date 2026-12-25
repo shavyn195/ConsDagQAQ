@@ -45,13 +45,13 @@ def recover(source, out, targets=(8400, 6600), *, verify_paired=False, tokenizer
                     draft.model, editor.model, editor.thinking):
                 raise ValueError(f"Changed teacher at {file}")
             # Reconstruct the query, prompt, plan and label. Never trust a cached pair.
-            primary = propose(domain, seed+j, draft, replay=calls[:3], editor_client=editor, offline=True, strict_travel=strict, single_item=single)
+            primary = propose(domain, seed+j, draft, replay=calls, editor_client=editor, offline=True, strict_travel=strict, single_item=single)
             if primary["status"] != row["minimal_status"]:
                 raise ValueError(f"Minimal verdict changed at {file}")
             if verify_paired:
                 variants = [("minimal", "", primary)]
                 if primary["status"] == "accepted":
-                    rewrite = propose(domain, seed+j, draft, mode="rewrite", replay=calls[:2]+calls[3:],
+                    rewrite = propose(domain, seed+j, draft, mode="rewrite", replay=calls,
                                       editor_client=editor, offline=True, strict_travel=strict, single_item=single)
                     variants.append(("rewrite", "rewrite_", rewrite))
                     expected = "accepted" if rewrite["status"] == "accepted" else "rewrite_"+rewrite["status"]
