@@ -25,7 +25,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--device-config", required=True)
     ap.add_argument("--stage", choices=["prepare", "teacher", "distill", "eval", "all"], default="all")
-    ap.add_argument("--run-root", default="runs/ccopd/shuffled_epochs_v3")
+    ap.add_argument("--run-root", default="runs/ccopd/table_teacher_v5")
     ap.add_argument("--data", default=str(PROCESSED), help="固化的 HIR train/eval 切分目录")
     ap.add_argument("--eval-model-key", choices=["cc_opd.student", "cc_opd.teacher"], default="cc_opd.student")
     ap.add_argument("--steps", type=int, default=None)
@@ -44,7 +44,10 @@ def main():
     ap.add_argument("--rollout-batch", type=int, default=None, help="覆盖 train.cc_opd.rollout_batch（缩减探针：32 prompts × 8 = 256 轨迹/step）")
     ap.add_argument("--skip-teacher", action="store_true", help="self-distillation：teacher 直接用冻结的 student 初始权重")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--distill-teacher", choices=("ir","cr"), default="ir", help="Explicit teacher for distill only")
     a = ap.parse_args()
+    if a.distill_teacher == "cr" and (a.stage != "distill" or a.skip_teacher):
+        ap.error("--distill-teacher cr requires an independent --stage distill")
     if a.full_hir and a.stage != "prepare":
         ap.error("--full-hir applies to prepare only")
     if a.teacher_reward == "cr" and (a.stage != "teacher" or a.skip_teacher):
@@ -55,6 +58,8 @@ def main():
     teacher_label = "teacher" if a.teacher_reward == "ir" else "grpo_cr"
     label = ("topk_" + a.topk_loss if a.topk_loss else "opd" if a.no_shaping else
              "self_cc_opd" if a.skip_teacher else "cc_opd")
+    if a.distill_teacher == "cr":
+        label += "_from_cr"
     shaping = not (a.no_shaping or a.topk_loss)
     set_seed(a.seed)
     cfg = load_device_config(a.device_config)
@@ -99,7 +104,7 @@ def main():
             raise SystemExit("vanilla OPD 需要与 student 不同的 teacher：去掉 --skip-teacher，或用 --with-teacher 先训练 teacher")
         preflight(cfg, "ccopd_distill")
         from ccopd.ppo import run_cc_opd
-        teacher_path = Path(f"{a.run_root}/teacher/adapter")
+        teacher_path = Path(a.run_root) / ("grpo_cr" if a.distill_teacher == "cr" else "teacher") / "adapter"
         if not a.skip_teacher and not teacher_path.exists():
             raise SystemExit(f"未指定 --skip-teacher 但找不到 teacher adapter: {teacher_path}；请先跑 --stage teacher 或显式加 --skip-teacher")
         teacher_adapter = str(teacher_path) if not a.skip_teacher else None

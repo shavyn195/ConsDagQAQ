@@ -79,7 +79,7 @@ def clause(c, implicit=False, alternate=False):
 
 def derive(source, index):
     """Same frozen proposal and tool costs. Add a delivery policy without using learner scores."""
-    from .pairs import load_world, _rank
+    from .pairs import load_world, optimal_workflows
     from .edits import canonical_script
     w, base = load_world(source), source["baseline"]
     current = base[-1]
@@ -105,7 +105,10 @@ def derive(source, index):
     else:
         after = dict(before,clearance="internal")
     pool,drops = candidates(w,base)
-    (a,da),(b,db) = [_rank(pool,w,[c]) for c in (before,after)]
+    left,right = (optimal_workflows(pool,w,[c]) for c in (before,after))
+    if not left or not right:
+        raise ValueError("No release plan within the edit budget")
+    (a,da),(b,db) = left[0],right[0]
     if not (feasible(w,base,[]) and feasible(w,a,[before]) and feasible(w,b,[after]) and
             not feasible(w,a,[after]) and feasible(w,b,[before]) == (not strict) and (strict or da<db)):
         raise ValueError("Uncertified release pair")
@@ -117,6 +120,7 @@ def derive(source, index):
                c_0=[before],c_1=[after],functional_drops=drops,
                world={**w,"tools":{name:vars(t) for name,t in w["tools"].items()}})
     row.pop("pred",None)
+    row["optimal_counts"] = [len(left),len(right)]
     for k,c in enumerate((before,after)):
         row[f"request_{k}_explicit"] = "Please set up the reporting workflow under these rules: "+clause(c)+"."
         row[f"request_{k}_implicit"] = "Please set up the reporting workflow. "+clause(c,True)+"."

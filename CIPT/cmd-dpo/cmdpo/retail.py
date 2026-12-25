@@ -75,7 +75,7 @@ def verify_retail(plan: RetailPlan, profile: dict, kb: dict, *, severity_mode="r
     if severity_mode not in ("raw", "normalized"):
         raise ValueError(f"unknown severity mode: {severity_mode}")
     active = tuple(profile.get("active", CONSTRAINTS) if active is None else active)
-    if not active or not set(active) <= set(CONSTRAINTS):
+    if not active or not set(active) <= set(CONSTRAINTS) or len(set(active)) != len(active):
         raise ValueError(f"invalid retail active constraints: {active}")
     products = kb["products"]
     keys = [it.db_lookup_key for it in plan.items]

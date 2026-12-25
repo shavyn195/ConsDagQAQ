@@ -56,7 +56,7 @@ def run_grpo_teacher(cfg, *, data_path: str, run_dir: str, steps: int | None = N
     enable_gradient_checkpointing(model)
     rows, coverage = eligible_rows(cfg, tok, rows)
     total = steps or int(cfg.get("demo.steps", default=0)) or PAPER_TEACHER["max_steps"]
-    lr = lr or PAPER_TEACHER["lr"]
+    lr = (lr or PAPER_TEACHER["lr"]) * cfg.lr_scale("cc_opd")
     opt = make_optimizer(trainable_parameters(model), lr, weight_decay=0.0)  # Table 5 未列 weight decay → 0
     sch = warmup_constant(opt, min(PAPER_TEACHER["warmup_steps"], max(1, total // 10)), total)
     run_dir = Path(run_dir)

@@ -40,6 +40,14 @@ def token_distance(a, b):
     return score
 
 
+def edit_profile(winner, loser):
+    """Item-level sequence distance includes timing edits. Entity distance counts DB-key edits."""
+    def seq(plan, keys):
+        return [x.db_lookup_key if keys else tuple(sorted(vars(x).items())) for x in plan.items]
+    return {name:token_distance(seq(winner,keys),seq(loser,keys)) for name,keys in
+            (("entities",True),("items",False))}
+
+
 def audit(directory: Path, tokenizer=None, max_len=4096) -> dict:
     pairs = read_jsonl(directory / "pairs.jsonl")
     sft = read_jsonl(directory / "sft.jsonl")
@@ -89,6 +97,7 @@ def audit(directory: Path, tokenizer=None, max_len=4096) -> dict:
         }
     total_mismatches = Counter()
     robustness = Counter()
+    edits = Counter()
     sft_targets = {(r.get("domain", "travel"), r["seed"]): r for r in sft}
     for p in pairs:
         domain = p.get("domain", "travel")
@@ -119,6 +128,8 @@ def audit(directory: Path, tokenizer=None, max_len=4096) -> dict:
                 robustness[name+"_paper_pass"] += int(v.feasible)
                 robustness[name+"_robustness_pass"] += int(strict.feasible)
                 robustness[name+"_disagreement"] += int(strict.feasible != v.feasible)
+                if name == "chosen" and manifest.get("generation") in ("rtmed_strict_v13","rtmed_one_v13") and not strict.feasible:
+                    errors.append(f"{p['id']}: travel robustness gate failed")
             scorer = retail.soft_score if domain == "retail" else soft_score
             if not math.isclose(scorer(plan, p["prefs"], inst["kb"]), p[name]["soft"], abs_tol=1e-8):
                 errors.append(f"{p['id']}/{name}: stale soft preference")
@@ -134,6 +145,14 @@ def audit(directory: Path, tokenizer=None, max_len=4096) -> dict:
                     errors.append(f"{p['id']}: missing measurable violation")
                 if not math.isclose(v.delta_v, p["delta_v"], abs_tol=1e-8) or not math.isclose(vn.delta_v, p["delta_v_norm"], abs_tol=1e-8):
                     errors.append(f"{p['id']}: stale severity")
+        winner, loser = (parse(p[k]["text"])[0] for k in ("chosen","rejected"))
+        if winner and loser:
+            delta = edit_profile(winner,loser)
+            if (domain=="travel" and manifest.get("generation")=="rtmed_one_v13"
+                    and manifest.get("mode")=="minimal" and delta["items"] != 1):
+                errors.append(f"{p['id']}: expected exactly one changed travel item")
+            edits[f"{domain}/{p['edit_kind']}/items_{delta['items']}"] += 1
+            edits[f"{domain}/{p['edit_kind']}/entities_{delta['entities']}"] += 1
         if target.get("target") != p["chosen"]["text"]:
             errors.append(f"{p['id']}: SFT target differs from winner")
         counts[domain] += 1
@@ -185,7 +204,7 @@ def audit(directory: Path, tokenizer=None, max_len=4096) -> dict:
     stats_path = directory / "stats.json"
     generation_stats = json.loads(stats_path.read_text(encoding="utf-8")) if stats_path.exists() else None
     return {"ok": not errors, "errors": errors, "pairs": len(pairs), "sft": len(sft), "eval": len(evals),
-            "travel_verifier_sensitivity": dict(robustness),
+            "travel_verifier_sensitivity": dict(robustness), "edit_histogram":dict(edits),
             "stated_total_mismatches": dict(total_mismatches),
             "by_domain": dict(counts), "by_kind": dict(kinds), "train_eval_overlap": len(train_keys & eval_keys),
             "pair_distribution": pair_stats, "generation_stats": generation_stats,

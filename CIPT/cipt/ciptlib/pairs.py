@@ -64,14 +64,18 @@ def _common_constraints(world: dict, pool: list[tuple[list[str], int]]) -> list[
             {"type": "data_policy", "level": "confidential" if "confidential" in levels else "internal"}]
 
 
-def _rank(pool: list[tuple[list[str], int]], world: dict, constraints: list[dict]) -> tuple[list[str], int] | None:
-    """Eq.3：K_C(a) = (1[G_a ∈ F_w(g,C)], −d(a))——可行优先于编辑代价；空池返回 None。"""
-    best = None
-    for g, d in pool:
-        key = (feasible(world, g, constraints), -d)
-        if best is None or key > best[0]:
-            best = (key, g, d)
-    return None if best is None else (best[1], best[2])
+def optimal_workflows(pool, world, constraints):
+    """All distinct feasible minimum-cost workflows. Never label tied peers as negatives."""
+    eligible = [(d, tuple(g)) for g,d in pool if feasible(world,g,constraints)]
+    if not eligible:
+        return []
+    minimum = min(d for d,_ in eligible)
+    return [(list(g), minimum) for g in sorted({g for d,g in eligible if d == minimum})]
+
+
+def _rank(pool, world, constraints):
+    winners = optimal_workflows(pool, world, constraints)
+    return winners[0] if winners else None
 
 
 def _stage_of(tool: str) -> tuple[str, str]:
@@ -211,11 +215,11 @@ def build_pair(seed: int, intervention_kind: str | None = None, *, proposal: lis
     world["policy_options"] = {"restricted_" + after["type"]: after.get("value", after.get("level"))} if kind.endswith("_tighten") else {}
     c_0, c_1 = common + [before], common + [after]
     # ---- Eq.3 排序：两组约束下各自的最优候选 ----
-    ra, rb = _rank(pool, world, c_0), _rank(pool, world, c_1)
-    if ra is None or rb is None:
+    left, right = [optimal_workflows(pool, world, cs) for cs in (c_0,c_1)]
+    if not left or not right:
         return {"discard": "functional_failure", "kind": kind}
-    a, d_a = ra
-    b, d_b = rb
+    a, d_a = left[0]
+    b, d_b = right[0]
     if a == b:
         return {"discard": "no_reversal", "kind": kind}
     # ---- 执行器复验 Eq.4 的四个条件（necessity 型放宽第二条：repair 在 C_0 下本就可行，见文件头）----
@@ -230,6 +234,7 @@ def build_pair(seed: int, intervention_kind: str | None = None, *, proposal: lis
     return {"id": f"cipt_{seed}", "protocol": PROTOCOL, "seed": seed, "kind": kind,
             "reversal": "necessity" if kind.endswith("_tighten") else "strict_feasibility",
             "necessity": bool(necessity), "functional_drops": func_drops,
+            "optimal_counts": [len(left),len(right)],
             "world": {"tools": {k: v.__dict__ for k, v in world["tools"].items()}, "goal": world["goal"],
                       "policy": world["policy"], "policy_options": world["policy_options"]},
             "a": a, "b": b, "baseline": base, "d_a": d_a, "d_b": d_b, "c_0": c_0, "c_1": c_1,

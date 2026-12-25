@@ -12,7 +12,7 @@ from .verifier import CONSTRAINTS, soft_score, verify_travel
 
 
 def score_outputs(records: list[dict], outputs: list[str]) -> dict:
-    """每个输出严格按 schema 解析；解析失败计入 PR 分母（视为违反硬约束），不做 LLM 重解析。"""
+    """每个输出严格按 schema 解析；解析失败计入 PR 分母，单列格式失败，不猜测无法检查的约束，不做 LLM 重解析。"""
     if len(records) != len(outputs):
         raise ValueError(f"expected {len(records)} outputs, got {len(outputs)}")
     n = len(records)
@@ -60,7 +60,9 @@ def score_outputs(records: list[dict], outputs: list[str]) -> dict:
             by_domain[domain]["paper_only_passes"] = sum(r["feasible"] and not r["robust_feasible"] for r in group)
     return {"n": n, "pr": feasible / n if n else 0.0, "dr": parsed / n if n else 0.0, "by_domain": by_domain,
             "soft_mean": sum(softs) / len(softs) if softs else None, "violations": viol,
-            "parse_failure": n - parsed, "rows": rows}
+            "violations_checked": parsed, "parse_failure": n - parsed, "all_failures": n-feasible,
+            "parsed_infeasible": parsed-feasible,
+            "robust_pr": sum(r.get("robust_feasible", r["feasible"]) for r in rows)/n if n else 0.0, "rows": rows}
 
 
 def generate(cfg, model, tok, records: list[dict], max_new_tokens: int | None = None,

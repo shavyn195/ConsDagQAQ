@@ -18,7 +18,9 @@ def recover(source, out, targets=(8400, 6600), *, verify_paired=False, tokenizer
     if out.resolve() == source.resolve() or (out / "manifest.json").exists():
         raise ValueError("Use a separate unfinished output")
     identity = json.loads((source / "experiment.identity.json").read_text(encoding="utf-8"))
-    if identity["protocol"] != "rtmed_chat_v4" or identity["mode"] != "paired":
+    single = identity["protocol"] == "rtmed_one_v13"
+    strict = single or identity["protocol"] == "rtmed_strict_v13"
+    if identity["protocol"] not in ("rtmed_chat_v4","rtmed_strict_v13","rtmed_one_v13") or identity["mode"] != "paired":
         raise ValueError("Expected v10 paired input")
     seed = identity["seed"]
     draft = SimpleNamespace(model=identity["model"])
@@ -43,14 +45,14 @@ def recover(source, out, targets=(8400, 6600), *, verify_paired=False, tokenizer
                     draft.model, editor.model, editor.thinking):
                 raise ValueError(f"Changed teacher at {file}")
             # Reconstruct the query, prompt, plan and label. Never trust a cached pair.
-            primary = propose(domain, seed+j, draft, replay=calls[:3], editor_client=editor, offline=True)
+            primary = propose(domain, seed+j, draft, replay=calls[:3], editor_client=editor, offline=True, strict_travel=strict, single_item=single)
             if primary["status"] != row["minimal_status"]:
                 raise ValueError(f"Minimal verdict changed at {file}")
             if verify_paired:
                 variants = [("minimal", "", primary)]
                 if primary["status"] == "accepted":
                     rewrite = propose(domain, seed+j, draft, mode="rewrite", replay=calls[:2]+calls[3:],
-                                      editor_client=editor, offline=True)
+                                      editor_client=editor, offline=True, strict_travel=strict, single_item=single)
                     variants.append(("rewrite", "rewrite_", rewrite))
                     expected = "accepted" if rewrite["status"] == "accepted" else "rewrite_"+rewrite["status"]
                     if row["rewrite_status"] != rewrite["status"] or row["status"] != expected:
@@ -66,8 +68,30 @@ def recover(source, out, targets=(8400, 6600), *, verify_paired=False, tokenizer
                         raise ValueError(f"Cached {label} text or label differs from replay at {file}")
                     audit[label+"_verified"] += 1
                     pair = variant["pair"]
+                    from audit_data import edit_profile, token_distance
+                    from cmdpo import schema, retail, synthesis, verifier
+                    parse = schema.parse_plan if domain=="travel" else retail.parse_plan
+                    win, lose = (parse(pair[k]["text"])[0] for k in ("chosen","rejected"))
+                    delta = edit_profile(win, lose)
+                    for field, distance in delta.items():
+                        audit[f"{label}_{field}_{distance}"] += 1
+                    robust = True
+                    if domain=="travel":
+                        inst = synthesis.build_instance(seed+j)
+                        robust = verifier.verify_travel(win,inst["profile"],inst["kb"],validation="robustness").feasible
+                    audit[label+"_robust"] += int(robust)
+                    audit[label+"_robust_single_item"] += int(robust and delta["items"]==1)
                     if tokenizer:
                         n = len(prompt_ids(tok, pair["system_prompt"],pair["query"]))
+                        chosen_ids, rejected_ids = tok([pair[k]["text"] for k in ("chosen","rejected")],
+                                                       add_special_tokens=False)["input_ids"]
+                        distance = token_distance(chosen_ids,rejected_ids)
+                        audit[label+"_token_distance_sum"] += distance
+                        if label == "minimal":
+                            primary_distance = distance
+                        else:
+                            audit["paired_minimal_token_distance_sum"] += primary_distance
+                            audit["paired_minimal_shorter"] += int(primary_distance < distance)
                         for field, text in [("trace",variant["sft"]["target_with_trace"]),
                                             ("chosen",pair["chosen"]["text"]),("rejected",pair["rejected"]["text"])]:
                             length = n + len(tok(text,add_special_tokens=False)["input_ids"]) + 1

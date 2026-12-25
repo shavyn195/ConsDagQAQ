@@ -1,4 +1,5 @@
-> 当前入口为 [V11 本机验收、失败样本与正式命令](docs/REPRODUCTION_V11.md)。更新了损失归一化、断点检查和评测恢复逻辑。正式 RT-MED 清单尚缺，未做 A800 验证。
+> 当前入口为 [V13 真实编辑与独立世界对照](docs/REPRODUCTION_V13.md)。另见 [V12 环境与基准](docs/REPRODUCTION_V12.md)。
+> 历史记录见 [V11 本机验收、失败样本与正式命令](docs/REPRODUCTION_V11.md)。更新了损失归一化、断点检查和评测恢复逻辑。正式 RT-MED 清单尚缺，未做 A800 验证。
 > [V10 论文核对和数据审计](docs/REPRODUCTION_V10.md) · [V9 教师与训练对照](docs/CM_CC_REPRODUCTION_V9.md) · [V7 公式对照](docs/PAPER_ALIGNMENT_V7.md)。下方为历史记录。
 
 # 历史记录 · 双域 v4 / CIPT v6（2026-12-23）

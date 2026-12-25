@@ -10,6 +10,7 @@ import numpy as np
 from pathlib import Path
 
 import torch
+from .provenance import file_sha256
 
 
 def epoch_window(n_items: int, step: int, span: int, seed: int = 0) -> list[int]:
@@ -73,7 +74,7 @@ def adapter_digest(folder: Path) -> str:
         if path.is_file() and path.suffix in (".bin", ".safetensors", ".json"):
             h.update(path.name.encode("utf-8"))
             with path.open("rb") as stream:
-                h.update(hashlib.file_digest(stream, "sha256").digest())
+                h.update(file_sha256(stream).digest())
     return h.hexdigest()
 
 

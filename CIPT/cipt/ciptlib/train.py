@@ -160,7 +160,7 @@ def intervention_window(records: list[dict], step: int, span: int, seed: int = 0
 def run_cipt(cfg, *, records, sft_dir: str, run_dir: str, steps: int | None = None, use_pair: bool = True, use_flip: bool = True,
              use_inv: bool = True, constraints: str = "gold", label: str = "cipt", log: RunLogger | None = None,
              beta: float | None = None, mu: float | None = None, lam_flip: float | None = None,
-             lam_inv: float | None = None, seed: int = 0, lam_sft: float = 0.1, method: str = "cipt") -> dict:
+             lam_inv: float | None = None, seed: int = 0, lam_sft: float = 0.1, method: str = "cipt", preference_lr: float | None = None) -> dict:
     """Stage 2: pair + flip on canonical edit scripts (Eq.5–7).
 
     Canonical-only context omits wording invariance as permitted by §2.3;
@@ -198,16 +198,18 @@ def run_cipt(cfg, *, records, sft_dir: str, run_dir: str, steps: int | None = No
         # coverage when the necessity pool is smaller.
         per_pool = max(1, span // 2)
         total = CM_PAPER["epochs_dpo"] * math.ceil(max(pools) / per_pool)
+    if preference_lr is not None and (not math.isfinite(preference_lr) or preference_lr <= 0 or method=="self_cc_opd"):
+        raise ValueError("Expected positive finite preference LR for offline preference tuning")
     if method == "self_cc_opd":
         from ccopd.reward import PAPER as CC_PAPER
         opt = make_optimizer(trainable_parameters(policy), CC_PAPER["lr"], weight_decay=CC_PAPER["weight_decay"])
     else:
-        opt = make_optimizer(trainable_parameters(policy), CM_PAPER["lr_dpo"] * cfg.lr_scale("cipt"))
+        opt = make_optimizer(trainable_parameters(policy), (preference_lr or CM_PAPER["lr_dpo"]) * cfg.lr_scale("cipt"))
     sch = warmup_constant(opt, 0 if method == "self_cc_opd" else int(0.03 * total), total)
     run_dir = Path(run_dir)
     start = load_checkpoint(run_dir, policy, opt, sch)
     log = log or RunLogger("cipt_" + label, cfg.path("log_dir"), {"steps": total, "device": cfg.name, "seed": seed,
-                                                                   "method": method, "lam_sft": lam_sft,
+                                                                   "method": method, "lr": opt.param_groups[0]["lr"], "lam_sft": lam_sft,
                                                                    "use_pair": use_pair, "use_flip": use_flip,
                                                                    "use_inv": use_inv, "constraints": constraints,
                                                                    "beta": kw.get("beta", DEFAULTS["beta"]), "mu": kw.get("mu", DEFAULTS["mu"]),

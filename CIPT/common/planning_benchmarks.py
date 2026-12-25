@@ -80,6 +80,13 @@ def travel_score(source, text):
     return {**result, "checks": checks, "pass_all": int(bool(hc) and False not in checks.values())}
 
 
+def block_objects(problem):
+    declaration = re.search(r":objects\b([^)]*)", re.sub(r";[^\n]*", "", problem), re.I)
+    if not declaration:
+        raise ValueError("Missing Blocks World object declaration")
+    return re.sub(r"(?<!\S)-\s+[^\s()]+", "", declaration[1]).split()
+
+
 def block_rows(seed):
     domain = (BW / "generated_domain.pddl").read_text()
     strata = {3: [], 4: [], 5: []}
@@ -88,7 +95,9 @@ def block_rows(seed):
         for i in range(1, count + 1):
             path = BW / folder / f"instance-{i}.pddl"
             problem = path.read_text()
-            n = len(re.search(r":objects([^)]*)", problem)[1].split())
+            n = len(block_objects(problem))
+            if n not in strata:
+                raise ValueError(f"Unexpected number of blocks at {path}: {n}")
             strata[n].append((path, problem))
             paths.append(path)
     rng = random.Random(seed)
@@ -110,7 +119,7 @@ def facts(text):
 def block_score(source, text):
     """Exact STRIPS transitions of generated_domain.pddl. Optional independent VAL check."""
     problem = source["problem"]
-    objects = set(re.search(r":objects([^)]*)", problem)[1].split())
+    objects = set(block_objects(problem))
     initial, goal = problem.split("(:init")[1].split("(:goal")
     state = facts(initial)
     match = re.fullmatch(r"\s*<plan>((?:\s*\([a-z -]+\)\s*)*)</plan>\s*", text.lower())

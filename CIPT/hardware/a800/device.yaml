@@ -41,13 +41,13 @@ train:
   cmd_dpo_sft:
     per_device_batch: 2
     grad_accum: 16             # 有效 batch 32（论文 Table 1）
-    max_len: 4096              # Qwen3-4B tokenizer 下 prompt~1.7k + trace target~0.8k，2048 会全部丢弃（实测 max 3056）
+    max_len: 4096              # Qwen3-4B tokenizer 下 prompt~1.7k + trace target~0.8k，2048 会全部丢弃（以正式数据审计为准）
     trace: true                # 论文 Stage 1：带 reasoning trace 的 SFT（App.13）
     lora: {r: 16, alpha: 32, dropout: 0.05, target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj], lr_scale: 1.0}
   cmd_dpo:
     per_device_batch: 1        # 每步 1 对；有效 batch 32（论文）
     grad_accum: 32
-    max_len: 4096              # 实测 pair prompt+chosen/rejected max 2973；2048 会全部丢弃
+    max_len: 4096              # 以正式数据审计为准；2048 会全部丢弃
     lora: {r: 16, alpha: 32, dropout: 0.05, target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj], lr_scale: 1.0}
   cc_opd:
     rollout_batch: 128         # 论文 Table 4：128 prompts × 8 rollouts = 1024 trajectories/verl-step

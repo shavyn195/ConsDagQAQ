@@ -20,6 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from common.provenance import file_sha256
 from common.preflight import code_hash  # noqa: E402
 
 ENV = {**os.environ, "PYTHONPATH": os.pathsep.join([str(ROOT), str(ROOT / "cmd-dpo"), str(ROOT / "cc-opd"), str(ROOT / "cipt")])}
@@ -42,7 +43,7 @@ def steps_for(stage: str, device: str, with_teacher: bool, seed: int) -> list[tu
     suffix = f"{PROTOCOL}/{device}/{mode}"
     cmdpo_root = f"runs/cmdpo/{CMDPO_PROTOCOL}/{device}/{mode}/seed{seed}"
     ccopd_root = f"runs/ccopd/table_teacher_v5/{device}/{mode}/seed{seed}"
-    cipt_root = f"runs/cipt/compiled_sft_v11/{device}/{mode}/seed{seed}"
+    cipt_root = f"runs/cipt/compiled_sft_v12/{device}/{mode}/seed{seed}"
     cmdpo_data_size = (["--target-pairs", "48", "--target-eval", ("4" if mode == "demo" else "16")] if mode in ("demo", "smoke") else
                        ["--target-pairs", "15000", "--target-eval", "3000"])
     retail_demo = ["--retail-world", '{"products_per_category":4}'] if mode in ("demo", "smoke") else []
@@ -142,7 +143,7 @@ def steps_for(stage: str, device: str, with_teacher: bool, seed: int) -> list[tu
                                             "--eval-model-key", "cc_opd.teacher", "--run-root", ccopd_root]))
     # Data and adapters cannot cross device/protocol/smoke boundaries. Data seed remains shared.
     for line, commands in (("cmdpo", cmdpo), ("ccopd", ccopd), ("cipt", cipt + ablations + ablation_evals)):
-        data_dir = (f"data/processed/cipt/bounded_edits_v5/{device}/{mode}" if line == "cipt" else
+        data_dir = (f"data/processed/cipt/bounded_edits_v12/{device}/{mode}" if line == "cipt" else
                     f"data/processed/cmdpo/{CMDPO_PROTOCOL}/{device}/{mode}" if line == "cmdpo" else
                     f"data/processed/{line}/{suffix}")
         for name, cmd in commands:
@@ -228,6 +229,8 @@ def expected_outputs(step, cmd):
                        "distill_opd" if "--no-shaping" in cmd else
                        "distill_self_cc_opd" if "--skip-teacher" in cmd else "distill_cc_opd"),
            "sft": "planner_sft" if "run_cipt.py" in cmd[1] else "sft", "dpo": arg("--label", "cm_dpo")}.get(stage)
+    if stage == "distill" and arg("--distill-teacher") == "cr":
+        arm += "_from_cr"
     return [root / arm / p for p in ("trainer_state.pt", "adapter/adapter_model.safetensors", "adapter/adapter_config.json")] if arm else []
 
 
@@ -237,7 +240,7 @@ def artifact_hashes(paths, *, allow_empty=False):
         if not path.is_file() or (not path.stat().st_size and not allow_empty):
             return None
         with path.open("rb") as stream:
-            out[str(path)] = hashlib.file_digest(stream, "sha256").hexdigest()
+            out[str(path)] = file_sha256(stream).hexdigest()
     return out
 
 
@@ -271,7 +274,7 @@ def dependency_files(step, cmd):
             if task == "eval":
                 adapters.append(root / (arg("--label") or "cm_dpo"))
         if task == "distill" and "--skip-teacher" not in cmd:
-            adapters.append(root / "teacher")
+            adapters.append(root / ("grpo_cr" if arg("--distill-teacher") == "cr" else "teacher"))
         if cmd[1].endswith("run_cipt.py") and task in ("sft","cipt","eval"):
             adapters.append(root / "compiler")
             if task != "sft":

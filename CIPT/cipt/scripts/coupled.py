@@ -9,7 +9,7 @@ import random
 import _bootstrap
 from cmdpo.data import read_jsonl, write_jsonl
 from ciptlib.edits import canonical_script
-from ciptlib.pairs import load_world, _candidate_pool, _rank
+from ciptlib.pairs import load_world, _candidate_pool, optimal_workflows
 from ciptlib.world import feasible
 from common.provenance import bind_run, fingerprint_files
 
@@ -54,9 +54,11 @@ def couple(r):
     fixed = dict(n.rsplit("_",1) for n in new["baseline"])
     pool = _candidate_pool(w,fixed)[0]
     c0, c1 = new["c_0"], new["c_1"]
-    (a,da),(b,db) = _rank(pool,w,c0),_rank(pool,w,c1)
-    if not feasible(w,a,c0) or not feasible(w,b,c1):
+    left,right = (optimal_workflows(pool,w,cs) for cs in (c0,c1))
+    if not left or not right:
         return None,"no_solution_within_two_edits"
+    (a,da),(b,db) = left[0],right[0]
+    new["optimal_counts"] = [len(left),len(right)]
     if a==b or feasible(w,a,c1) or feasible(w,b,c0)!=r["necessity"]:
         return None,"lost_reversal"
     if r["necessity"] and (da!=0 or db<=da):

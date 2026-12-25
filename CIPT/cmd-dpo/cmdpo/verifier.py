@@ -69,7 +69,9 @@ def verify_travel(plan: Plan, profile: dict, kb: dict, *, severity_mode: str = "
         raise ValueError(f"unknown validation profile: {validation}")
     if severity_mode not in ("normalized","raw"):
         raise ValueError("Invalid severity scale")
-    active = tuple(active) if active else CONSTRAINTS
+    active = tuple(profile.get("active", CONSTRAINTS) if active is None else active)
+    if not active or not set(active) <= set(CONSTRAINTS) or len(set(active)) != len(active):
+        raise ValueError(f"invalid travel active constraints: {active}")
     reasons: list = []
     unknown = 0
 
@@ -81,7 +83,7 @@ def verify_travel(plan: Plan, profile: dict, kb: dict, *, severity_mode: str = "
             true_cost += float(kb[table][it.db_lookup_key]["price"])
         else:
             unknown += 1
-    # All KB prices and budgets are denominated in cents. Do not create false
+    # All KB prices and budgets are in dollars with cent precision. Do not create false
     # budget violations at equality through binary summation error.
     if validation != "legacy_sorted_v9":
         true_cost = round(true_cost, 2)

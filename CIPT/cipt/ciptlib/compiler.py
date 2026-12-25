@@ -201,7 +201,7 @@ def retained_pairs(records: list[dict], preds: dict) -> tuple[list[dict], dict]:
     Shared constraints may differ from gold, but must stay fixed across the intervention.
     Empty or malformed predictions never substitute explicit predictions or gold.
     """
-    from .pairs import load_world, _candidate_pool, _rank
+    from .pairs import load_world, _candidate_pool, optimal_workflows
     from .world import feasible
     keep, stats = [], {"total": len(records), "compiler_mismatch": 0, "reversal_broken": 0}
     for r in records:
@@ -232,8 +232,8 @@ def retained_pairs(records: list[dict], preds: dict) -> tuple[list[dict], dict]:
             return (feasible(w, r["a"], c0) and feasible(w, r["b"], c0) == expected
                     and feasible(w, r["b"], c1) and not feasible(w, r["a"], c1)
                     and (not expected or r["d_a"] < r["d_b"])
-                    and _rank(pool, w, c0) == (r["a"], r["d_a"])
-                    and _rank(pool, w, c1) == (r["b"], r["d_b"]))
+                    and (r["a"], r["d_a"]) in optimal_workflows(pool,w,c0)
+                    and (r["b"], r["d_b"]) in optimal_workflows(pool,w,c1))
 
         if not all(reversal(c0, c1) for c0, c1 in forms):
             stats["reversal_broken"] += 1

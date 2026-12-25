@@ -27,9 +27,16 @@ def audit(path, tokenizer=None):
         raise ValueError(f"Synthetic reversal certification failed: {stats}")
     depths = Counter()
     planner_specs = []
+    ties = Counter()
     for row in rows:
         world = pairs.load_world(row)
-        for key in ("a", "b"):
+        pool, _ = pairs._candidate_pool(world,dict(tool.rsplit("_",1) for tool in row["baseline"]))
+        for side,key in enumerate(("a", "b")):
+            winners = pairs.optimal_workflows(pool,world,row[f"c_{side}"])
+            if (row[key],row[f"d_{key}"]) not in winners:
+                raise ValueError(f"Nonoptimal label: {row['id']}")
+            if len(winners)>1:
+                ties[f"{row['kind']}/{side}"] += 1
             script = canonical_script(world, row["baseline"], row[key])
             if len(script) != row[f"d_{key}"] or apply_edits(world, row["baseline"], script) != row[key]:
                 raise ValueError(f"Canonical roundtrip failure: {row['id']}")
@@ -51,7 +58,7 @@ def audit(path, tokenizer=None):
     return {"protocol": pairs.PROTOCOL, "n": len(rows), "train": len(rows) - split, "heldout": split,
             "by_kind": dict(Counter(r["kind"] for r in rows)),
             "reversal": dict(Counter(r["reversal"] for r in rows)), "depths": dict(sorted(depths.items())),
-            "synthetic_oracle_certification": stats, "tokenizer": tokenizer, "lengths": lengths,
+            "multiple_optima_by_kind_side":dict(ties), "synthetic_oracle_certification": stats, "tokenizer": tokenizer, "lengths": lengths,
             "sha256": hashlib.sha256(Path(path).read_bytes()).hexdigest()}
 
 

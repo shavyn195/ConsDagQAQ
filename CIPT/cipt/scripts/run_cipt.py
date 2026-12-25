@@ -83,7 +83,7 @@ def planner_data(cfg, run_root, data_path, records, train, held, constraints):
 
 def bind_planner_sft(run_root, constraints, compiler_id, kept, sft_lr=None):
     """Reject legacy gold warmup and changed retained sets, including stage=cipt."""
-    bind_run(run_root / "planner_sft", {"protocol": "compiled_sft_v11", "constraints": constraints,
+    bind_run(run_root / "planner_sft", {"protocol": "compiled_sft_v12", "constraints": constraints,
              **({"sft_lr": sft_lr} if sft_lr else {}), "compiler": compiler_id, "retained_ids": [r["id"] for r in kept], "planner_input": "canonical_only"})
 
 
@@ -91,8 +91,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--device-config", required=True)
     ap.add_argument("--stage", choices=["prepare", "compiler", "sft", "cipt", "eval", "all"], default="all")
-    ap.add_argument("--run-root", default="runs/cipt/compiled_sft_v11")
-    ap.add_argument("--data", default="data/processed/cipt/bounded_edits_v5")
+    ap.add_argument("--run-root", default="runs/cipt/compiled_sft_v12")
+    ap.add_argument("--data", default="data/processed/cipt/bounded_edits_v12")
     ap.add_argument("--sft-lr", type=float, help="Override planner SFT learning rate for the tiny demo")
     ap.add_argument("--steps", type=int, default=None)
     ap.add_argument("--n", type=int, default=None)
@@ -108,6 +108,7 @@ def main():
     ap.add_argument("--lam-flip", type=float, default=None, help="Eq.7 的 λ_f（缺省 1.0）")
     ap.add_argument("--lam-inv", type=float, default=None, help="canonical-only 接口固定 λ_i=0；仅接受 0")
     ap.add_argument("--method", choices=["cipt", "dpo", "cm_dpo", "random_dpo", "self_cc_opd"], default="cipt")
+    ap.add_argument("--preference-lr",type=float,help="Development override, bind it to the preference checkpoint")
     ap.add_argument("--lam-sft", type=float, default=0.1)
     ap.add_argument("--label", default="cipt")
     ap.add_argument("--seed", type=int, default=0)
@@ -129,7 +130,7 @@ def main():
     if not records or any(r.get("protocol") != pairs.PROTOCOL for r in records):
         raise SystemExit(f"需要 {pairs.PROTOCOL} 数据；先用新的 --data 目录执行 --stage prepare")
     if a.stage != "prepare":
-        bind_run(run_root, {"protocol": "compiled_sft_v11", "config": cfg.raw,
+        bind_run(run_root, {"protocol": "compiled_sft_v12", "config": cfg.raw,
                             "data": fingerprint_files([Path(a.data) / "pairs.jsonl"]), "seed": a.seed})
     split = max(1, len(records) // 5)
     train, held = records[split:], records[:split]
@@ -152,7 +153,7 @@ def main():
             print(json.dumps(run_planner_sft(cfg, records=kept, constraints=a.constraints, lr=a.sft_lr,
                               run_dir=str(run_root / "planner_sft"), steps=a.steps, seed=a.seed)))
         if a.stage in ("cipt", "all"):
-            bind_run(run_root / a.label, {"method": a.method, "lam_sft": a.lam_sft, "constraints": a.constraints, "no_pair": a.no_pair, "no_flip": a.no_flip,
+            bind_run(run_root / a.label, {"method": a.method, **({"preference_lr":a.preference_lr} if a.preference_lr is not None else {}), "lam_sft": a.lam_sft, "constraints": a.constraints, "no_pair": a.no_pair, "no_flip": a.no_flip,
                                          "beta": a.beta, "mu": a.mu, "lam_flip": a.lam_flip,
                                          "compiler": cache_id if a.constraints == "predicted" else None,
                                          "sft": fingerprint_files(sorted((run_root / "planner_sft" / "adapter").glob("*"))),
@@ -160,7 +161,7 @@ def main():
             print(json.dumps(run_cipt(cfg, records=kept, sft_dir=str(run_root / "planner_sft"), run_dir=str(run_root / a.label),
                                       steps=a.steps, use_pair=not a.no_pair, use_flip=not a.no_flip, use_inv=not a.no_inv,
                                       constraints=a.constraints, label=a.label, beta=a.beta, mu=a.mu,
-                                      lam_flip=a.lam_flip, lam_inv=a.lam_inv, seed=a.seed, lam_sft=a.lam_sft, method=a.method)))
+                                      lam_flip=a.lam_flip, lam_inv=a.lam_inv, seed=a.seed, lam_sft=a.lam_sft, method=a.method, preference_lr=a.preference_lr)))
     if a.stage in ("eval", "all"):
         # 主实验评测 planner_sft 与 a.label；消融（label != cipt）只评测自身
         eval_arms = ["planner_sft", a.label] if a.label == "cipt" else [a.label]

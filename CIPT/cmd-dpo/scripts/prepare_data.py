@@ -29,7 +29,7 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--domains", choices=["travel", "retail", "mixed"], default="travel",
                     help="mixed: Table 2 travel:retail=8400:6600; requires --target-pairs")
-    ap.add_argument("--out", default="data/processed/cmdpo/dual_domain_v10")
+    ap.add_argument("--out", default="data/processed/cmdpo/dual_domain_v11")
     ap.add_argument("--world", default=None, help="JSON，覆盖世界规模参数（demo 用小世界）")
     ap.add_argument("--retail-world", default="{}", help="JSON retail world overrides; formal default: 7 products/category")
     a = ap.parse_args()

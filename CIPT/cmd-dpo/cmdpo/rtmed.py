@@ -5,7 +5,8 @@ import re
 from . import retail, schema, synthesis, verifier
 
 
-def propose(domain, seed, client, mode="minimal", *, replay=None, editor_client=None, offline=False):
+def propose(domain, seed, client, mode="minimal", *, replay=None, editor_client=None, offline=False, strict_travel=False, single_item=False):
+    strict_travel = strict_travel or single_item
     if domain not in ("travel", "retail") or mode not in ("minimal", "rewrite", "feedback"):
         raise ValueError("Invalid domain or editor")
     build = retail.build_instance if domain == "retail" else synthesis.build_instance
@@ -85,6 +86,27 @@ def propose(domain, seed, client, mode="minimal", *, replay=None, editor_client=
                    "The interval BEFORE a flight (from the preceding event's end to departure) must cover "
                    "the travel matrix time to the destination. Flight duration does not count toward that gap. "
                    "Use database prices for every item.")
+    if strict_travel and domain == "travel":
+        cities = [c for c in kb["cities"] if c != kb["home"]]
+        editor += (
+            f" Your hard target is at least {profile['eta']} DISTINCT destinations from {cities!r}."
+            f" Home {kb['home']} never counts. A hotel, restaurant and activity in one city count as ONE."
+            " Check the actual city of each database key. If a destination is missing, fit a visit into"
+            " an existing day with sufficient travel time, or use a spare day. Do not just rename a venue."
+            " Preserve a final flight home. Every flight, restaurant and activity MUST include start_time"
+            " and end_time in HH:MM. Use positive durations and the recorded flight durations."
+            " Check consecutive timed events even across hotel entries. Use absolute minutes including day offsets."
+            f" Sum actual database prices, including all hotels and flights, and stay within USD {profile['budget']}."
+            " In the short rationale list the distinct non-home destinations after editing and the cost."
+            " Before returning, independently check the complete plan against all requirements.")
+    if single_item and domain == "travel" and mode == "minimal":
+        editor += (
+            " This is the one-item control. Make exactly ONE item insertion, deletion or substitution."
+            " All OTHER items must remain byte-identical in the same order. Updating total and city list is free."
+            " Do not add flights, hotels or extra days just to cover another city. For a missing city prefer"
+            " one activity day trip by ground transit in a sufficiently long gap. Choose times respecting"
+            " travel minutes from the previous and to the following timed event. Avoid replacing hotels."
+            " Preserve the return trip. Copy all unaffected fields exactly. Output the entire corrected plan.")
     corrected = ask(system.removesuffix("Output a single <plan>{...JSON...}</plan> block.") +
                     "\nUser request:\n" + query + "\nDraft:\n" + loser.render() + feedback,
                     8192 if out["editor_thinking"] else 4096, editor)
@@ -97,6 +119,13 @@ def propose(domain, seed, client, mode="minimal", *, replay=None, editor_client=
     vw = verify(winner, profile, kb)
     if not vw.feasible:
         return reject("editor_infeasible")
+    if strict_travel and domain == "travel":
+        strict = verify(winner, profile, kb, validation="robustness")
+        if not strict.feasible:
+            out["strict_reasons"] = strict.reasons
+            return reject("editor_robustness")
+    if single_item and domain == "travel" and mode == "minimal" and not one_item(loser.items, winner.items):
+        return reject("editor_multiple_edits")
     # App.12: stated totals do not affect eligibility; report discrepancies
     # without silently changing either side or giving the editor a gold plan.
     out["stated_total_mismatch"] = {}
@@ -119,13 +148,25 @@ def propose(domain, seed, client, mode="minimal", *, replay=None, editor_client=
     return {**out, "status": "accepted", "pair": pair, "sft": sft}
 
 
-def propose_paired(domain, seed, client, editor_client=None):
+def one_item(a, b):
+    """Exactly one edit on full typed items, ignoring derived plan-level totals."""
+    if len(a) == len(b):
+        return sum(x != y for x,y in zip(a,b)) == 1
+    if len(b) > len(a):
+        a,b = b,a
+    if len(a) != len(b)+1:
+        return False
+    i = next((j for j,x in enumerate(b) if a[j] != x),len(b))
+    return a[i+1:] == b[i:]
+
+
+def propose_paired(domain, seed, client, editor_client=None, *, strict_travel=False, single_item=False):
     """Paired ablation. Do not pay for a rewrite if minimal already failed."""
-    first = propose(domain, seed, client, editor_client=editor_client)
+    first = propose(domain, seed, client, editor_client=editor_client, strict_travel=strict_travel, single_item=single_item)
     out = dict(first, mode="paired", minimal_status=first["status"])
     if first["status"] != "accepted":
         return out
-    second = propose(domain, seed, client, mode="rewrite", replay=first["calls"][:2], editor_client=editor_client)
+    second = propose(domain, seed, client, mode="rewrite", replay=first["calls"][:2], editor_client=editor_client, strict_travel=strict_travel, single_item=single_item)
     out["rewrite_status"] = second["status"]
     out["calls"] = first["calls"] + second["calls"][2:]
     if second["status"] != "accepted":

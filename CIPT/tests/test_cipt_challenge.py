@@ -94,7 +94,7 @@ def test_optional_matrix_uses_separate_proposals_and_challenge():
     assert len(prep)==2 and all(p[1].endswith("frozen_proposals.py") for p in prep)
     assert prep[0][prep[0].index("--out")+1]!=prep[1][prep[1].index("--out")+1]
     assert [p[p.index("--start")+1] for p in prep]==["1000000","7000000"]
-    assert all("compiled_sft_v11_frozen_v1" in str(j["command"]) for j in jobs if "--run-root" in j["command"])
+    assert all("compiled_sft_v12_frozen_v1" in str(j["command"]) for j in jobs if "--run-root" in j["command"])
     with pytest.raises(ValueError):
         build_plan("a800",[0],["cipt"],"vllm","vllm",challenge_worlds=13)
 

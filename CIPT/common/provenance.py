@@ -6,6 +6,14 @@ import json
 from pathlib import Path
 
 
+def file_sha256(stream):
+    """Stream from the current offset, also on Python 3.10."""
+    h = hashlib.sha256()
+    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+        h.update(chunk)
+    return h
+
+
 def fingerprint_files(paths) -> list[dict]:
     out = []
     for path in paths:

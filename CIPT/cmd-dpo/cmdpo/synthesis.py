@@ -140,6 +140,10 @@ def _swaps_over_budget(inst: dict, tier: str) -> list:
     """列出使总成本超预算的"最少实体替换"方案：先试单个替换，不行再试两处替换。"""
     plan, kb, budget = inst["gold"], inst["kb"], inst["profile"]["budget"]
     base = inst["verdict"].true_cost
+    if tier not in ("any","near","mid","large"):
+        raise ValueError(f"Invalid budget tier {tier}")
+    def matches(r):
+        return tier == "any" or tier == ("near" if r <= .10 else "mid" if r <= .50 else "large")
     singles = []
     for idx, it in enumerate(plan.items):
         if it.type == "flight":
@@ -169,11 +173,11 @@ def _swaps_over_budget(inst: dict, tier: str) -> list:
                 if idx1 == idx2:
                     continue
                 overshoot = base + d1 + d2 - budget
-                if overshoot > 0:
+                if overshoot > 0 and matches(overshoot / budget):
                     k1 = max((k for k, e in kb[TYPE_TABLE[t1]].items() if e["city"] == c1), key=lambda k: kb[TYPE_TABLE[t1]][k]["price"])
                     k2 = max((k for k, e in kb[TYPE_TABLE[t2]].items() if e["city"] == c2), key=lambda k: kb[TYPE_TABLE[t2]][k]["price"])
                     return [[(idx1, k1), (idx2, k2)]]
-    return [s for s, r in singles if tier in ("any", "near" if r <= 0.10 else ("mid" if r <= 0.5 else "large"))] or [s for s, _ in singles]
+    return [s for s, r in singles if matches(r)]
 
 
 def corrupt_over_budget(inst: dict, rng: random.Random, tier: str = "any") -> Plan | None:

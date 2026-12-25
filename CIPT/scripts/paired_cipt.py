@@ -87,7 +87,7 @@ def compare(root, seeds, arm, reference, draws=2000, seed=0):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--root",type=Path,default=Path("runs/cipt/compiled_sft_v11/a800/experiment"))
+    ap.add_argument("--root",type=Path,default=Path("runs/cipt/compiled_sft_v12/a800/experiment"))
     ap.add_argument("--seeds",nargs="+",type=int,default=[0,1,2])
     ap.add_argument("--arm",default="cipt")
     ap.add_argument("--reference",default="planner_sft")

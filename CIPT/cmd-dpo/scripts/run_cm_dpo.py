@@ -27,7 +27,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--device-config", required=True)
     ap.add_argument("--stage", choices=["sft", "dpo", "eval", "all"], default="all")
-    ap.add_argument("--data", default="data/processed/cmdpo/dual_domain_v10")
+    ap.add_argument("--data", default="data/processed/cmdpo/dual_domain_v11")
     ap.add_argument("--run-root", default="runs/cmdpo/dual_domain_v11")
     ap.add_argument("--sft-dir", default=None)
     ap.add_argument("--dpo-dir", default=None)

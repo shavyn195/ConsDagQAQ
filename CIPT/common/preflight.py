@@ -89,7 +89,7 @@ def preflight(cfg: DeviceConfig, stage: str, *, strict_lock: bool = False, min_f
     system_root = Path(os.environ.get("SystemDrive", ROOT.anchor).rstrip("\\/") + os.sep)
     sysd = disk_usage(system_root)
     info["system_disk"] = sysd
-    code_on_system_disk = ROOT.stat().st_dev == system_root.stat().st_dev
+    code_on_system_disk = ROOT.stat().st_dev == system_root.stat().st_dev and cfg.requires_gpu
     if sysd["used_pct"] > warn:
         # 代码不在系统盘时（如开发机代码在 D 盘），系统盘占用与本项目无关，只告警不阻断
         msg = f"系统盘使用率 {sysd['used_pct']:.0f}% 超过 {warn}% 报警线"

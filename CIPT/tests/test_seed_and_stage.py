@@ -54,8 +54,8 @@ def test_stage_seed_isolation_and_vanilla_opd_teacher():
     assert "--seed" in cmdpo["cmdpo_sft"] and "1" in cmdpo["cmdpo_sft"]
 
     cipt = {step: cmd for step, cmd in rs.steps_for("cipt", "a800", with_teacher=False, seed=1)}
-    assert "eval_cipt_noflip" in cipt and "runs/cipt/compiled_sft_v11/a800/experiment/seed1" in " ".join(cipt["cipt_noflip"])
-    assert "data/processed/cipt/bounded_edits_v5/a800/experiment" in " ".join(cipt["cipt_prepare"])
+    assert "eval_cipt_noflip" in cipt and "runs/cipt/compiled_sft_v12/a800/experiment/seed1" in " ".join(cipt["cipt_noflip"])
+    assert "data/processed/cipt/bounded_edits_v12/a800/experiment" in " ".join(cipt["cipt_prepare"])
 
 
 def test_local4080_device_config_is_checked_in():

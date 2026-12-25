@@ -8,6 +8,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from common.provenance import file_sha256
 
 CC = {"ifeval": 541, "ifbench": 294, "muldimif": 1200, "complexbench": 1150,
       "infobench": 500, "followbench": 820, "cfbench": 1000}
@@ -21,7 +22,7 @@ def check_dataset(path):
     for name, n in (("pairs", 15000), ("sft", 15000), ("eval", 3000)):
         file = path / f"{name}.jsonl"
         with file.open("rb") as f:
-            digest = hashlib.file_digest(f, "sha256").hexdigest()
+            digest = file_sha256(f).hexdigest()
         if manifest["sha256"][file.name] != digest:
             raise ValueError(f"Changed dataset: {file}")
         with file.open("rb") as f:

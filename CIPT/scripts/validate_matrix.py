@@ -38,7 +38,7 @@ def validate_jobs(jobs):
             if stage == "dpo":
                 model(root / "sft")
             if stage == "distill" and "--skip-teacher" not in cmd:
-                model(root / "teacher")
+                model(root / ("grpo_cr" if arg("--distill-teacher") == "cr" else "teacher"))
             if cmd[1].endswith("run_cc_opd.py"):
                 need(ROOT / arg("--data") / "train.jsonl")
             if cmd[1].endswith("run_cm_dpo.py") and stage == "eval" and not arg("--eval-adapter"):
