@@ -4,14 +4,14 @@ import re
 from functools import lru_cache
 
 from common.official_benchmarks import BENCHMARKS, load_module
-from common.tongyi_judge import TongyiJudge, JudgeParseError, cached_complete, CompletionUnavailable
+from common.tongyi_judge import benchmark_judge, benchmark_model, JudgeParseError, cached_complete, CompletionUnavailable
 
 
 def answer(prompt, judge, parse):
     for retry in range(3):
         request = prompt + (f"\nAttempt {retry+1}: strictly follow the required output format." if retry else "")
         try:
-            raw = judge.complete(request) if judge else cached_complete(TongyiJudge(), request)
+            raw = judge.complete(request) if judge else cached_complete(benchmark_judge(), request)
             return parse(raw.strip())
         except (SyntaxError, ValueError, IndexError, TypeError, CompletionUnavailable):
             if retry == 2:
@@ -20,7 +20,7 @@ def answer(prompt, judge, parse):
 
 def binary(scores):
     return {"pass_all": int(all(scores)), "n_instr": len(scores), "n_pass": sum(scores),
-            "criterion_scores": scores, "judge_model": "qwen-max"}
+            "criterion_scores": scores, "judge_model": benchmark_model()}
 
 
 @lru_cache(None)
@@ -37,7 +37,7 @@ def info_score(example, response, judge=None):
     prefix += '\n\nGenerated Text:\n"' + response + '"\n\nQuestion:\n'
 
     history, bits = [], []
-    client = judge or TongyiJudge()
+    client = judge or benchmark_judge()
     if not example["decomposed_questions"]:
         raise ValueError("No InfoBench questions")
     for q in example["decomposed_questions"]:
@@ -129,7 +129,7 @@ def follow_score(example, response, judge=None):
                 raise ValueError
             return [int(s == "YES") for s in decisions]
         bits = answer(prompt, judge, parse)
-        return {**binary(bits), "level": level, "soft": sum(bits) / level, "backend": "qwen-max"}
+        return {**binary(bits), "level": level, "soft": sum(bits) / level, "backend": benchmark_model()}
     return {"pass_all": int(bool(value)), "level": level, "soft": float(bool(value)), "backend": backend}
 
 

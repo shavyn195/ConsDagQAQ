@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import copy
+import os
+from common.tongyi_judge import benchmark_judge, benchmark_model
 import re
 from functools import lru_cache
 import importlib.util
@@ -99,8 +101,8 @@ def _judge_binary_criteria(prompt: str, response: str, criteria: list[str], judg
         raise ValueError("At least one scoring criterion is required")
     cache_api_judge = judge is None
     if judge is None:
-        from common.tongyi_judge import TongyiJudge, cached_complete
-        judge = TongyiJudge(model="qwen-max")
+        from common.tongyi_judge import cached_complete
+        judge = benchmark_judge()
     rubric = "\n".join(f"{i + 1}. {criterion}" for i, criterion in enumerate(criteria))
     judge_prompt = (
         "You are evaluating whether a response satisfies a fixed rubric. Judge each criterion independently. "
@@ -130,8 +132,8 @@ def complexbench_score(example: dict, response: str, judge=None) -> dict:
             effective[index] = 0
     return {"pass_all": int(all(effective)), "n_instr": len(effective), "n_pass": sum(effective),
             "criterion_scores": direct, "dependent_scores": effective,
-            "judge_model": getattr(judge, "model", "qwen-max"),
-            "scorer_substitution": "qwen-max for author closed judge; rule/extraction mix not reproduced"}
+            "judge_model": getattr(judge, "model", benchmark_model()),
+            "scorer_substitution": f"{benchmark_model()} for author closed judge; rule/extraction mix not reproduced"}
 
 
 def followbench_score(example: dict, response: str, judge=None) -> dict:
@@ -158,8 +160,8 @@ def followbench_score(example: dict, response: str, judge=None) -> dict:
         f"Instruction after adding the new constraint:\n{current}\n\nResponse:\n{response}",
         response, [criterion], judge)[0]
     return {"pass_all": decision, "n_instr": 1, "n_pass": decision,
-            "level": level, "judge_model": getattr(judge, "model", "qwen-max"),
-            "scorer_substitution": "qwen-max incremental judge; not official GPT-4 HSR/SSR"}
+            "level": level, "judge_model": getattr(judge, "model", benchmark_model()),
+            "scorer_substitution": f"{benchmark_model()} incremental judge; not official GPT-4 HSR/SSR"}
 
 
 def cfbench_score(example: dict, response: str, judge=None) -> dict:
@@ -169,8 +171,8 @@ def cfbench_score(example: dict, response: str, judge=None) -> dict:
         raise ValueError("CFBench row has no criteria")
     cache_api_judge = judge is None
     if judge is None:
-        from common.tongyi_judge import TongyiJudge, cached_complete
-        judge = TongyiJudge(model="qwen-max")
+        from common.tongyi_judge import cached_complete
+        judge = benchmark_judge()
     rubric = "\n\n".join(str(item[0]) for item in criteria)
     prompt = f'''我想让你扮演一个质量评估器的角色。你需要结合 [用户指令],[参考答案],[模型答案],[考察点]对于模型答案进行评估,按照0或1打分.
 具体而言:[参考答案]和[模型答案]都是对[用户指令]的回复,[考察点]中定义了模型答案应该满足、需要被考察的点。你需要严格按照[考察点]中的每条考察点，对[于模型答案]进行打分。如果完全满足则为1，如果不满足则为0.
@@ -187,26 +189,33 @@ def cfbench_score(example: dict, response: str, judge=None) -> dict:
 
 [你的评估]:'''
     from common.tongyi_judge import JudgeParseError, CompletionUnavailable
-    for attempt in range(3):
-        suffix = "" if not attempt else f"\n第{attempt+1}次格式检查。每个考察点必须保留原文，用制表符分隔分数。"
-        limit = min(4096, max(512, len(rubric) + 32 * len(criteria)))
-        try:
-            raw = (cached_complete(judge, prompt + suffix, max_tokens=limit) if cache_api_judge
-                   else judge.complete(prompt + suffix, temperature=0.0, max_tokens=limit))
-        except CompletionUnavailable:
-            continue
-        decisions = []
-        # A criterion may itself span several lines. Match its full text in
-        # order, including the tab before its score. Reject any trailing junk.
-        chunks = [r"\s+".join(re.escape(t) for t in str(c[0]).split()) +
-                  r"[ \r\n]*\t[ ]*([01])[ ]*" for c in criteria]
-        match = re.fullmatch(r"\s*" + r"(?:\r?\n\s*)".join(chunks) + r"\s*", raw)
-        if match:
-            decisions = list(map(int, match.groups()))
-        if len(decisions) == len(criteria):
-            break
+    if cache_api_judge and os.getenv("CC_BENCH_LOCAL") == "1" and os.getenv("CC_STRUCTURED_BITS") == "1":
+        from common.tongyi_judge import judged_bits
+        prompt = prompt[:prompt.index("输出格式:")] + (
+            "输出格式: 严格按照考察点顺序，只输出由0或1组成的JSON数组，每个考察点对应一个整数。"
+            + prompt[prompt.index("\n\n[用户指令]"):])
+        decisions = judged_bits(judge, prompt, len(criteria))
     else:
-        raise JudgeParseError("Malformed CFBench judge response after three attempts")
+        for attempt in range(3):
+            suffix = "" if not attempt else f"\n第{attempt+1}次格式检查。每个考察点必须保留原文，用制表符分隔分数。"
+            limit = min(4096, max(512, len(rubric) + 32 * len(criteria)))
+            try:
+                raw = (cached_complete(judge, prompt + suffix, max_tokens=limit) if cache_api_judge
+                       else judge.complete(prompt + suffix, temperature=0.0, max_tokens=limit))
+            except CompletionUnavailable:
+                continue
+            decisions = []
+            # A criterion may itself span several lines. Match its full text in
+            # order, including the tab before its score. Reject any trailing junk.
+            chunks = [r"\s+".join(re.escape(t) for t in str(c[0]).split()) +
+                      r"[ \r\n]*\t[ ]*([01])[ ]*" for c in criteria]
+            match = re.fullmatch(r"\s*" + r"(?:\r?\n\s*)".join(chunks) + r"\s*", raw)
+            if match:
+                decisions = list(map(int, match.groups()))
+            if len(decisions) == len(criteria):
+                break
+        else:
+            raise JudgeParseError("Malformed CFBench judge response after three attempts")
     csr = sum(decisions) / len(decisions)
     primary = [decisions[i] for i, c in enumerate(criteria) if c[1] == "主需"]
     secondary = [decisions[i] for i, c in enumerate(criteria) if c[1] == "次需"]
@@ -250,7 +259,7 @@ def score_samples(rows: list[dict], responses: list[dict], n_samples: int = 3) -
             key = (row["id"], sample)
             text = supplied.get(key, "").rsplit("</think>", 1)[-1].strip()
             name = row["benchmark"]
-            from .tongyi_judge import JudgeParseError
+            from .tongyi_judge import JudgeParseError, JudgeContextLimit
             try:
                 if key not in supplied or not text:
                     result = {"pass_all": 0}
@@ -274,6 +283,8 @@ def score_samples(rows: list[dict], responses: list[dict], n_samples: int = 3) -
                     result = cfbench_score(row["source"], text)
                 else:
                     raise ValueError(f"No official scorer connected for {name}")
+            except JudgeContextLimit:
+                result = {"pass_all": 0, "judge_context_failure": True}
             except JudgeParseError:
                 result = {"pass_all": 0, "judge_parse_failure": True}
             scored.append({"id": row["id"], "sample": sample, "difficulty": row["source"].get("difficulty"),
@@ -312,7 +323,7 @@ def score_samples(rows: list[dict], responses: list[dict], n_samples: int = 3) -
                 result["DRFR"] = criterion
             else:
                 result["complexbench_judge_metrics"] = {"criterion_accuracy":criterion,
-                    "all_criteria_accuracy":result["accuracy"], "judge":"qwen-max"}
+                    "all_criteria_accuracy":result["accuracy"], "judge":benchmark_model()}
         if name in ("cfbench", "followbench"):
             key = "cfbench_metrics" if name == "cfbench" else "followbench_judge_metrics"
             result[key] = {m:mean([d[m] for d in detail]) for m in detail[0]}
@@ -325,10 +336,13 @@ def score_samples(rows: list[dict], responses: list[dict], n_samples: int = 3) -
     result = {"n_prompts":len(rows), "n_samples":n_samples, "n_expected_outputs":len(expected),
               "n_missing":len(expected)-len(supplied), "rows":scored, **aggregate(valid)}
     if name in ("infobench", "cfbench", "followbench", "complexbench"):
-        result.update(judge_substitution="qwen-max", judge_protocol="released_multiturn_v10",
+        if name == "cfbench" and os.getenv("CC_BENCH_LOCAL") == "1" and os.getenv("CC_STRUCTURED_BITS") == "1":
+            result["judge_output_format"] = "ordered_binary_json_schema"
+        result["judge_context_failures"] = sum(bool(r.get("judge_context_failure")) for r in scored)
+        result.update(judge_substitution=benchmark_model(), judge_protocol="released_multiturn_v10",
                       judge_parse_failures=sum(len(g)-len(v) for g,v in zip(groups,valid)),
                       sample_valid_n=[len(v) for v in valid],
-                      aggregation="App.A.6 mean of sample rates, exclude judge parse failures only. CSL needs complete trajectories.")
+                      aggregation="App.A.6 mean of sample rates, exclude judge parse failures only. Context overflows count as failures. CSL needs complete trajectories.")
         result.update({"full_denominator_"+key: value for key,value in aggregate(groups).items()})
     if name in ("travelplanner", "planbench"):
         result["decode_rate"] = sum(r.get("decoded", 0) for r in scored) / len(scored)

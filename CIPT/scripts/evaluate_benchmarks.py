@@ -7,6 +7,7 @@ No training gold/reference field is passed to either model backend.
 from __future__ import annotations
 
 import argparse
+import os
 import hashlib
 import json
 from pathlib import Path
@@ -64,7 +65,7 @@ def chat_prompt(tokenizer, row):
                                          tokenize=False, add_generation_prompt=True, enable_thinking=False)
 
 
-def generate(args, rows, cfg):
+def generate(args, rows, cfg, engine=None):
     from common.modeling import load_tokenizer, _resolve_adapter
     tokenizer = load_tokenizer(cfg.model_path(args.model_key))
     prompts = [chat_prompt(tokenizer, row) for row in rows]
@@ -77,19 +78,21 @@ def generate(args, rows, cfg):
         if adapter is None:
             raise FileNotFoundError(f"Invalid adapter: {args.adapter}")
     if args.backend == "vllm":
+        os.environ.setdefault("VLLM_WORKER_MULTIPROC_METHOD", "spawn")
         from vllm import LLM, SamplingParams
         from vllm.lora.request import LoRARequest
         kwargs = {"model": cfg.model_path(args.model_key), "max_model_len": args.max_model_len,
                   "seed": args.seed, "enable_lora": adapter is not None}
         if adapter:
             kwargs["max_lora_rank"] = max(8, int(json.loads((adapter / "adapter_config.json").read_text())["r"]))
-        llm = LLM(**kwargs)
+        llm = engine if engine is not None else LLM(**kwargs)
         request = LoRARequest("eval", 1, str(adapter)) if adapter else None
-        for start in range(0, len(rows), 32):
-            chunk = rows[start:start+32]
+        batch = 256 if engine is not None else 32
+        for start in range(0, len(rows), batch):
+            chunk = rows[start:start+batch]
             params = [SamplingParams(n=args.samples, temperature=args.temperature, top_p=args.top_p,
                                      max_tokens=args.max_tokens, seed=row_seed(args.seed, r["id"])) for r in chunk]
-            outputs = llm.generate(prompts[start:start+32], params, lora_request=request)
+            outputs = llm.generate(prompts[start:start+batch], params, lora_request=request)
             if len(outputs) != len(chunk):
                 raise RuntimeError("vLLM output cardinality mismatch")
             for row, output in zip(chunk, outputs):
@@ -120,7 +123,7 @@ def generate(args, rows, cfg):
                 yield {"id": row["id"], "sample": sample, "response": text}
 
 
-def main():
+def main(argv=None, engine=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True, help="Unique directory per benchmark/model/seed")
@@ -135,7 +138,7 @@ def main():
     ap.add_argument("--max-tokens", type=int, default=4096)
     ap.add_argument("--max-model-len", type=int, default=32768)
     ap.add_argument("--seed", type=int, default=0)
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     if args.samples < 1 or args.temperature < 0 or not 0 < args.top_p <= 1:
         ap.error("Invalid sampling parameters")
     if args.backend == "vllm" and args.temperature == 0 and args.samples != 1:
@@ -168,7 +171,7 @@ def main():
         set_seed(args.seed)
         # Incremental writes preserve evidence on interruption. Scoring keeps a full denominator.
         with responses_path.open("a", encoding="utf-8") as handle:
-            for record in (generate(args, pending, cfg) if pending else ()):
+            for record in (generate(args, pending, cfg, engine) if pending else ()):
                 if (record["id"], record["sample"]) in done:
                     continue
                 handle.write(json.dumps(record, ensure_ascii=False) + "\n")
@@ -190,7 +193,8 @@ def main():
             raise ValueError("Incomplete or mismatched cache. No judge requests sent.")
         if rows[0]["benchmark"] in ("followbench", "infobench", "complexbench", "cfbench"):
             from common.tongyi_judge import load_keys
-            load_keys("tongyi")
+            if os.getenv("CC_BENCH_LOCAL") != "1":
+                load_keys("tongyi")
         set_seed(args.seed)
         metrics = score_samples(rows, responses, args.samples)
         if metrics["n_missing"]:

@@ -31,6 +31,10 @@ class JudgeParseError(ValueError):
     """The judge failed all three answer format checks (CC-OPD App.A.6)."""
 
 
+class JudgeContextLimit(RuntimeError):
+    """Local benchmark judge cannot fit this request. Never truncate the rubric."""
+
+
 class CompletionUnavailable(RuntimeError):
     """Paid response with no usable final text, never replayed as a transport failure."""
 
@@ -57,7 +61,7 @@ class TongyiJudge:
         self.usage = {"requests": 0, "responses": 0, "cached": 0, "prompt_tokens": 0,
                       "completion_tokens": 0, "missing_usage": 0}
 
-    def complete(self, prompt: str, *, temperature: float = 0.0, max_tokens: int = 2048, system: str | None = None, history=()) -> str:
+    def complete(self, prompt: str, *, temperature: float = 0.0, max_tokens: int = 2048, system: str | None = None, history=(), response_format=None) -> str:
         if not isinstance(prompt, str) or not prompt.strip():
             raise ValueError("Judge prompt must be nonempty text")
         if len(history) % 2 or any(m.get("role") != ("user", "assistant")[i % 2]
@@ -70,6 +74,8 @@ class TongyiJudge:
             "max_tokens": max_tokens,
             "messages": [*history, {"role": "user", "content": prompt}],
         }
+        if response_format:
+            fields["response_format"] = response_format
         if system:
             fields["messages"].insert(0, {"role": "system", "content": system})
         if self.LABEL == "DeepSeek":
@@ -104,6 +110,13 @@ class TongyiJudge:
             except (urllib.error.URLError, TimeoutError, KeyError, IndexError,
                     ValueError, json.JSONDecodeError) as exc:
                 if isinstance(exc, urllib.error.HTTPError) and exc.code in (400, 401, 402, 403, 404):
+                    if (exc.code == 400 and os.getenv("CC_BENCH_LOCAL") == "1"
+                            and self.base_url == os.getenv("CC_QWEN_BASE_URL", "").rstrip("/")):
+                        detail = exc.read(8192).decode(errors="replace").lower()
+                        if any(msg in detail for msg in ("maximum context length", "maximum model length",
+                                                         "max_model_len", "context_length_exceeded",
+                                                         "maximum input length")):
+                            raise JudgeContextLimit("Local judge context exceeded") from None
                     raise RuntimeError(f"{self.LABEL} HTTP {exc.code}; check model, access and quota") from None
                 last_error = exc
                 if attempt + 1 < self.retries:
@@ -111,6 +124,20 @@ class TongyiJudge:
         # Avoid including request headers or exception repr: some URL errors
         # include sensitive request context on some Python/platform versions.
         raise RuntimeError(f"{self.LABEL} judge failed after {self.retries} attempts ({type(last_error).__name__})")
+
+
+def benchmark_model():
+    return os.environ.get("CC_QWEN_MODEL", "qwen2.5-14b-awq") if os.getenv("CC_BENCH_LOCAL") == "1" else DEFAULT_MODEL
+
+
+def benchmark_judge():
+    if os.getenv("CC_BENCH_LOCAL") == "1":
+        endpoint = os.environ["CC_QWEN_BASE_URL"]
+        if not endpoint.strip():
+            raise ValueError("Empty local judge endpoint")
+        return TongyiJudge(model=benchmark_model(), base_url=endpoint,
+                           api_key=os.getenv("CC_QWEN_API_KEY", "local"))
+    return TongyiJudge()
 
 
 class DeepSeekJudge(TongyiJudge):
@@ -126,7 +153,7 @@ class DeepSeekJudge(TongyiJudge):
 
 
 def cached_complete(judge: TongyiJudge, prompt: str, *, cache_path: str | os.PathLike | None = None,
-                    max_tokens: int = 2048, system: str | None = None, history=()) -> str:
+                    max_tokens: int = 2048, system: str | None = None, history=(), response_format=None) -> str:
     """Persistent, content-addressed judge cache; the API key is never part of its key."""
     target = cache_path or os.environ.get("TONGYI_JUDGE_CACHE", "data/processed/ccopd/tongyi_judge_cache.sqlite3")
     path = Path(target)
@@ -134,6 +161,8 @@ def cached_complete(judge: TongyiJudge, prompt: str, *, cache_path: str | os.Pat
     payload = json.dumps(["chat-v2", system, prompt], ensure_ascii=False) if system else prompt
     if history:
         payload = json.dumps(["history-v1", system, history, prompt], ensure_ascii=False, sort_keys=True)
+    if response_format:
+        payload = json.dumps(["schema-v1", response_format, payload], sort_keys=True)
     prompt_hash = hashlib.sha256(payload.encode("utf-8")).hexdigest()
     if history:
         prompt_hash = "history-v1:" + prompt_hash
@@ -150,7 +179,7 @@ def cached_complete(judge: TongyiJudge, prompt: str, *, cache_path: str | os.Pat
             if hasattr(judge, "usage"):
                 judge.usage["cached"] += 1
             return row[0]
-        response = judge.complete(prompt, max_tokens=max_tokens, **({"system": system} if system else {}),
+        response = judge.complete(prompt, max_tokens=max_tokens, **({"response_format": response_format} if response_format else {}), **({"system": system} if system else {}),
                                   **({"history": list(history)} if history else {}))
         db.execute("INSERT OR REPLACE INTO judge_cache(cache_key,response) VALUES (?,?)", (key, response))
         db.commit()
@@ -185,6 +214,12 @@ def load_keys(*providers):
 
 
 def judged_bits(client, prompt, expected, max_tokens=512):
+    if os.getenv("CC_STRUCTURED_BITS") == "1" and os.getenv("CC_QWEN_BASE_URL") and (
+            client.base_url == os.environ["CC_QWEN_BASE_URL"].rstrip("/")):
+        schema = {"type": "array", "items": {"enum": [0, 1]}, "minItems": expected, "maxItems": expected}
+        fmt = {"type": "json_schema", "json_schema": {"name": "bits", "schema": schema}}
+        raw = cached_complete(client, prompt, max_tokens=max_tokens, response_format=fmt)
+        return parse_binary_criteria(raw, expected)
     # A malformed raw completion stays auditable in the cache. Retry using
     # a distinct request so a single formatting error cannot poison every restart.
     for attempt in range(3):

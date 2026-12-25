@@ -74,3 +74,45 @@ def test_tongyi_judge_cache_keys_model_and_prompt():
         assert cached_complete(client, "one", cache_path=cache) == "[1]"
         assert cached_complete(client, "two", cache_path=cache) == "[1]"
     assert len(calls) == 2
+
+
+def test_local_judge_schema_cache_isolation(monkeypatch, tmp_path):
+    from common.tongyi_judge import benchmark_judge, judged_bits
+    monkeypatch.setenv("CC_BENCH_LOCAL", "1")
+    monkeypatch.setenv("CC_STRUCTURED_BITS", "1")
+    monkeypatch.setenv("CC_QWEN_BASE_URL", "http://localhost:18164/v1")
+    monkeypatch.setenv("CC_QWEN_MODEL", "test-model")
+    monkeypatch.setenv("TONGYI_JUDGE_CACHE", str(tmp_path / "test.sqlite"))
+    judge = benchmark_judge()
+    assert judge.model == "test-model" and judge.base_url.endswith("18164/v1")
+    calls = []
+
+    def complete(prompt, **kwargs):
+        fmt = kwargs.get("response_format")
+        calls.append(fmt)
+        if not fmt:
+            return "bad"
+        schema = fmt["json_schema"]["schema"]
+        assert schema["minItems"] == schema["maxItems"] == 2
+        return "[0, 1]"
+
+    monkeypatch.setattr(judge, "complete", complete)
+    assert cached_complete(judge, "same", max_tokens=512) == "bad"
+    for _ in range(2):
+        assert judged_bits(judge, "same", 2) == [0, 1]
+    assert len(calls) == 2
+
+
+def test_context_overflow_stays_in_denominator(monkeypatch):
+    from common.official_benchmarks import score_samples
+    from common.tongyi_judge import JudgeContextLimit
+
+    def overflow(*args):
+        raise JudgeContextLimit()
+
+    monkeypatch.setattr("common.official_benchmarks.cfbench_score", overflow)
+    result = score_samples([{"benchmark": "cfbench", "id": "long", "source": {}}],
+                           [{"id": "long", "sample": 0, "response": "test"}], 1)
+    assert result["judge_context_failures"] == 1
+    assert result["judge_parse_failures"] == 0
+    assert result["full_denominator_accuracy"] == 0
