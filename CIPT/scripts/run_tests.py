@@ -13,4 +13,7 @@ if __name__ == "__main__":
     ap.add_argument("target", nargs="?", choices=[*LINES, "all"], default="all")
     args = ap.parse_args()
     paths = list(LINES.values()) if args.target == "all" else [LINES[args.target]]
-    raise SystemExit(subprocess.call([sys.executable, "-m", "pytest", "-q", *paths], cwd=ROOT, env=ENV))
+    # Tests cover both missing credentials and mock providers. Never inherit a live judge.
+    env = {k: v for k, v in ENV.items() if not k.startswith(("CC_QWEN_", "DEEPSEEK_", "DASHSCOPE_"))
+           and k not in {"CC_BENCH_LOCAL", "CC_STRUCTURED_BITS", "TONGYI_JUDGE_CACHE"}}
+    raise SystemExit(subprocess.call([sys.executable, "-m", "pytest", "-q", *paths], cwd=ROOT, env=env))
