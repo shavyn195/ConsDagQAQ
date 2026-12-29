@@ -109,6 +109,12 @@ def preflight(cfg: DeviceConfig, stage: str, *, strict_lock: bool = False, min_f
         cuda, info["torch"] = False, f"import 失败: {e}"
     if need_gpu and not cuda:
         errors.append("当前无可用 GPU（设备配置要求 GPU）")
+    if need_gpu and cuda and cfg.hardware.get("min_vram_gib"):
+        info["vram_gib"] = torch.cuda.get_device_properties(0).total_memory / 2**30
+        if info["vram_gib"] < cfg.hardware["min_vram_gib"]:
+            errors.append(f"Insufficient GPU memory: {info['vram_gib']:.1f} GiB")
+        if cfg.hardware.get("precision") == "bf16" and not torch.cuda.is_bf16_supported():
+            errors.append("BF16 unavailable")
     if not need_gpu:
         info["gpu"] = info.get("gpu") or "cpu-only"
 

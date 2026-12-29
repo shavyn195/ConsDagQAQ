@@ -142,7 +142,7 @@ def main():
         kept, cache_id = planner_data(cfg, run_root, Path(a.data) / "pairs.jsonl", records, train, held, a.constraints)
         if a.stage != "eval" and not kept:
             raise ValueError("No retained planner training pairs; inspect retention.json instead of using gold")
-        if getattr(cfg, "requires_gpu", False) and len(records) >= 15000 and a.stage != "eval":
+        if getattr(cfg, "requires_gpu", False) and (len(records) >= 15000 or cfg.get('budget.cipt_worlds', default=None) == len(records)) and a.stage != "eval":
             required = ({"recipient_swap","release_tighten"} if all(r.get("stress")=="release_v1" for r in records)
                         else set(pairs.INTERVENTIONS))
             absent = required - {r["kind"] for r in kept}

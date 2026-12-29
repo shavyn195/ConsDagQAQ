@@ -16,26 +16,30 @@ REQUIRED = ("data/raw/benchmarks/InfoBench/evaluation.py","data/raw/cc_opd/hir/H
             "third_party/TravelPlanner/evaluation/hard_constraint.py")
 
 
-def files():
-    for source in SOURCES:
+BUDGET_FILES = ("docs/RTX5090.md", "data/processed/rtx5090_v1/cmdpo", "data/processed/rtx5090_v1/ccopd",
+                "data/processed/rtx5090_v1/cipt", "models/.hf_home/tokenizer-Qwen3-4B-Instruct-2507")
+
+
+def files(budget=False):
+    for source in SOURCES + (BUDGET_FILES if budget else ()):
         base = ROOT/source
         if not base.exists():
             raise FileNotFoundError(base)
         for f in sorted(base.rglob("*")) if base.is_dir() else [base]:
             name = f.relative_to(ROOT)
             if (not f.is_file() or f.is_symlink() or not f.resolve().is_relative_to(ROOT)
-                    or any(s.startswith(".") or s in ("__pycache__","images","runs","logs") for s in name.parts)
+                    or any((s.startswith(".") and s != ".hf_home") or s in ("__pycache__","images","runs","logs") for s in name.parts)
                     or f.suffix.lower() not in ("",".py",".txt",".json",".jsonl",".yaml",".md",".csv",".pddl",".pickle",".tab",".sh",".toml")):
                 continue
             yield name.as_posix(), f
 
 
-def build(dest):
+def build(dest, budget=False):
     dest.parent.mkdir(exist_ok=True,parents=True)
     hashes = {}
     tmp = dest.with_suffix(".part")
     with ZipFile(tmp,"w",ZIP_DEFLATED,compresslevel=3) as z:
-        for name,f in files():
+        for name,f in files(budget):
             raw = f.read_bytes()
             if re.search(rb"sk-[a-zA-Z0-9]{24,}|-----BEGIN [A-Z ]*PRIVATE KEY-----",raw):
                 raise ValueError(f"Potential secret excluded. Review {name}")
@@ -60,5 +64,6 @@ def verify():
 if __name__=="__main__":
     ap=argparse.ArgumentParser()
     ap.add_argument("--build",type=Path)
+    ap.add_argument("--budget-5090", action="store_true")
     args=ap.parse_args()
-    build(args.build) if args.build else verify()
+    build(args.build, args.budget_5090) if args.build else verify()

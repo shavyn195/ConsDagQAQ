@@ -128,7 +128,7 @@ def rollout(cfg, student, tok, rows: list[dict], n: int, *, temperature: float =
     max_new = int(max_new_tokens or cfg.get("train.cc_opd.max_response_len"))
     workflow = bool(rows and "cf_prompts" in rows[0])
     max_prompt = int(cfg.get("train.cipt.max_len" if workflow else "train.cc_opd.max_prompt_len", default=10**9))
-    out, bs = [], int(cfg.get("inference.decode.eval_batch", default=4))
+    out, bs = [], int(cfg.get("train.cc_opd.rollout_chunk", default=cfg.get("inference.decode.eval_batch", default=4)))
     device = cfg.resolve_device()
     for i in range(0, len(rows), bs):
         chunk = rows[i:i + bs]

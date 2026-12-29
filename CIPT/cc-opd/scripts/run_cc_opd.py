@@ -89,6 +89,8 @@ def main():
         print(json.dumps(stats, ensure_ascii=False))
     data = str(processed / "hir.jsonl")
     protocol = "table_teacher_v5" if json.loads((processed / "eval_ids.json").read_text(encoding="utf8")) else "full_hir_v9"
+    if cfg.get("budget.hir_quotas", default=None):
+        protocol = "budget_hir_v1"
     if a.stage in ("teacher", "all") and not a.skip_teacher:
         import os
         if cfg.requires_gpu and not os.environ.get("CC_QWEN_BASE_URL"):

@@ -1,0 +1,131 @@
+name: rtx5090
+description: Single RTX 5090 32 GiB, budget-matched mechanism runs v1
+hardware:
+  device: auto
+  gpu: RTX 5090
+  gpu_count: 1
+  require_gpu: true
+  precision: bf16
+  attn_implementation: sdpa
+  gradient_checkpointing: true
+  low_cpu_mem_usage: true
+  system_disk_warn_pct: 95
+  data_disk_budget_gb: 40
+  min_vram_gib: 30
+paths:
+  hf_home: models/.hf_home
+  models_dir: models
+  output_dir: runs
+  log_dir: logs
+env: {}
+models:
+  cmd_dpo:
+    backbone: Qwen/Qwen3-4B-Instruct-2507
+    path: models/Qwen3-4B-Instruct-2507
+  cc_opd:
+    student: Qwen/Qwen3-4B-Instruct-2507
+    teacher: Qwen/Qwen3-4B-Instruct-2507
+    path: models/Qwen3-4B-Instruct-2507
+  cipt:
+    planner: Qwen/Qwen3-4B-Instruct-2507
+    compiler: Qwen/Qwen3-4B-Instruct-2507
+    path: models/Qwen3-4B-Instruct-2507
+train:
+  cmd_dpo_sft:
+    per_device_batch: 1
+    grad_accum: 32
+    max_len: 4096
+    trace: true
+    lora:
+      r: 16
+      alpha: 32
+      dropout: 0.05
+      target_modules:
+      - q_proj
+      - k_proj
+      - v_proj
+      - o_proj
+      - gate_proj
+      - up_proj
+      - down_proj
+      lr_scale: 1.0
+  cmd_dpo:
+    per_device_batch: 1
+    grad_accum: 32
+    max_len: 4096
+    lora:
+      r: 16
+      alpha: 32
+      dropout: 0.05
+      target_modules:
+      - q_proj
+      - k_proj
+      - v_proj
+      - o_proj
+      - gate_proj
+      - up_proj
+      - down_proj
+      lr_scale: 1.0
+  cc_opd:
+    rollout_batch: 8
+    rollouts_per_prompt: 4
+    mini_batch: 16
+    micro_batch: 1
+    max_prompt_len: 2048
+    max_response_len: 512
+    lora:
+      r: 16
+      alpha: 32
+      dropout: 0.0
+      target_modules:
+      - q_proj
+      - k_proj
+      - v_proj
+      - o_proj
+      - gate_proj
+      - up_proj
+      - down_proj
+      lr_scale: 1.0
+    teacher_batch: 8
+    teacher_mini_batch: 16
+    teacher_response_len: 512
+    judge_workers: 4
+    rollout_chunk: 2
+  cipt:
+    per_device_batch: 1
+    grad_accum: 16
+    max_len: 2048
+    lora:
+      r: 16
+      alpha: 32
+      dropout: 0.05
+      target_modules:
+      - q_proj
+      - k_proj
+      - v_proj
+      - o_proj
+      - gate_proj
+      - up_proj
+      - down_proj
+      lr_scale: 1.0
+inference:
+  engine: hf
+  decode:
+    max_new_tokens: 2048
+    eval_batch: 4
+  compiler_max_new_tokens: 256
+  edit_max_new_tokens: 128
+  chat_template_kwargs:
+    enable_thinking: false
+budget:
+  cm_pairs: 1600
+  cm_eval: 320
+  cm_seed: 9300000
+  cipt_worlds: 1500
+  cipt_seed: 12000000
+  hir_quotas: {ifeval_like: 660, constraint_table: 340, llm_checker: 600}
+  hir_eval: 256
+  hir_seed: 5090
+  teacher_steps: 100
+  student_steps: 200
+  eval_tokens: 512

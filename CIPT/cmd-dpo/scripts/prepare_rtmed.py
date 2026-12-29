@@ -13,7 +13,9 @@ from common.provenance import bind_run, fingerprint_files
 from common.tongyi_judge import TongyiJudge, DeepSeekJudge, load_keys
 
 
-def run(out, counts, client, mode="minimal", targets=(8400, 6600), seed=0, paper_drafts=False, editor_client=None, strict_travel=False, single_item=False):
+def run(out, counts, client, mode="minimal", targets=(8400, 6600), seed=0, paper_drafts=False, editor_client=None, strict_travel=False, single_item=False, eval_counts=(1680, 1320)):
+    if len(eval_counts) != 2 or min(eval_counts) < 0 or sum(eval_counts) == 0:
+        raise ValueError("Expected positive held-out size")
     if single_item:
         strict_travel = True
     protocol = "rtmed_strict_v15" if strict_travel else "rtmed_chat_v15"
@@ -31,7 +33,7 @@ def run(out, counts, client, mode="minimal", targets=(8400, 6600), seed=0, paper
     thinking = getattr(editor_client, "thinking", False)
     bind_run(out, {"editor_thinking": thinking, "editor": editor_client.model, "editor_endpoint": editor_client.base_url, "model": client.model, "endpoint": client.base_url, "mode": mode, "seed": seed,
                    **({"raw_draft_targets": [14200, 11800]} if paper_drafts else {}),
-                   "protocol": protocol, "targets": list(targets),
+                   "protocol": protocol, "targets": list(targets), "eval_counts": list(eval_counts),
                    "code": fingerprint_files([Path(__file__), Path(__file__).parents[2] / "common/tongyi_judge.py",
                                               *[Path(__file__).parents[1] / "cmdpo" / (m+".py")
                                                 for m in ("rtmed","schema","synthesis","retail","dccg","verifier","data")]])})
@@ -92,7 +94,7 @@ def run(out, counts, client, mode="minimal", targets=(8400, 6600), seed=0, paper
     complete = len(pairs) == sum(targets)
     if paper_drafts:
         complete = complete and [stats[d]["raw_drafts"] for d in ("travel", "retail")] == [14200, 11800]
-    summary = {"protocol": "rtmed_v1", "world_seed": seed, "draft_model": client.model, "generation": protocol, "verifier": "paper_order_v10", "editor_thinking": thinking, "editor_model": editor_client.model, "paired": mode == "paired", "target_reached": complete, "domains": stats,
+    summary = {"protocol": "rtmed_v1", "eval_counts": list(eval_counts), "world_seed": seed, "draft_model": client.model, "generation": protocol, "verifier": "paper_order_v10", "editor_thinking": thinking, "editor_model": editor_client.model, "paired": mode == "paired", "target_reached": complete, "domains": stats,
                "draft_budget": [14200, 11800] if paper_drafts else None}
     return export(out, summary, mode, sft, pairs, rewrite_sft, rewrites)
 
@@ -103,7 +105,8 @@ def export(out, summary, mode, sft, pairs, rewrite_sft=None, rewrites=None):
         return summary
     seed = summary["world_seed"]
     evals = []
-    for domain, count, build in (("travel", 1680, synthesis.build_instance), ("retail", 1320, retail.build_instance)):
+    travel_n, retail_n = summary.get("eval_counts", (1680, 1320))
+    for domain, count, build in (("travel", travel_n, synthesis.build_instance), ("retail", retail_n, retail.build_instance)):
         idx = seed + 2_000_000
         for _ in range(count):
             inst = build(idx)
@@ -145,9 +148,15 @@ if __name__ == "__main__":
     ap.add_argument("--editor-thinking", action="store_true", help="DeepSeek editor only, different cache, max_tokens=8192")
     ap.add_argument("--paper-drafts", action="store_true",
                     help="Stop at 14200/11800 actual drafts. --travel and --retail remain upper bounds on attempts.")
+    ap.add_argument("--budget-5090", action="store_true", help="896+704 accepted pairs and 179+141 held out")
     a = ap.parse_args()
+    if a.budget_5090 and a.paper_drafts:
+        ap.error("Choose one draft budget")
     if a.editor_thinking and a.editor != "deepseek":
         ap.error("--editor-thinking requires --editor deepseek")
     load_keys(*(["tongyi", "deepseek"] if a.editor == "deepseek" else ["tongyi"]))
     editor = DeepSeekJudge(thinking=a.editor_thinking, timeout=240 if a.editor_thinking else 120, retries=1 if a.editor_thinking else 3) if a.editor == "deepseek" else TongyiJudge()
-    print(json.dumps(run(a.out, (a.travel, a.retail), TongyiJudge(model=a.draft_model), a.mode, seed=a.seed, paper_drafts=a.paper_drafts, editor_client=editor, strict_travel=a.strict_travel, single_item=a.single_item)))
+    print(json.dumps(run(a.out, (a.travel, a.retail), TongyiJudge(model=a.draft_model), a.mode,
+                         targets=(896, 704) if a.budget_5090 else (8400, 6600),
+                         eval_counts=(179, 141) if a.budget_5090 else (1680, 1320),
+                         seed=a.seed, paper_drafts=a.paper_drafts, editor_client=editor, strict_travel=a.strict_travel, single_item=a.single_item)))

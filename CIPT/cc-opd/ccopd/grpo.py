@@ -51,6 +51,8 @@ def run_grpo_teacher(cfg, *, data_path: str, run_dir: str, steps: int | None = N
     tcfg = cfg.get("train.cc_opd")
     device = cfg.resolve_device()
     rows, verifier_coverage = supported_teacher_rows(train_rows(data_path))
+    if cfg.get("budget.hir_quotas", default=None) and len(rows) != sum(cfg.get("budget.hir_quotas").values()):
+        raise RuntimeError(f"Incomplete HIR checker coverage: {verifier_coverage}")
     model, tok = load_causal_lm(cfg, "cc_opd.teacher", lora_train_key="cc_opd")
     model.to(device).train()
     enable_gradient_checkpointing(model)
