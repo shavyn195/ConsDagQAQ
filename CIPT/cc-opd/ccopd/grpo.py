@@ -33,6 +33,29 @@ def aggregate_reward(result, mode):
     return float(result["pass_all"]) if mode == "ir" else result["n_pass"] / result["n_instr"]
 
 
+def group_diagnostics(samples, rewards, group_ids, eos):
+    """Distinguish saturated and unsolved prompts from usable group contrasts."""
+    if len(samples) != len(rewards) or len(samples) != len(group_ids):
+        raise ValueError("Unaligned reward diagnostics")
+    groups = {}
+    for sample, value, gid in zip(samples, rewards, group_ids):
+        groups.setdefault(gid, []).append((sample, value))
+    by_kind = {}
+    for group in groups.values():
+        row = group[0][0]["row"]
+        if any(s["row"] != row for s, _ in group):
+            raise ValueError("Mixed prompts in a teacher group")
+        values = [r for _, r in group]
+        stats = by_kind.setdefault(row["kind"], Counter())
+        stats.update(prompts=1, responses=len(group), reward_sum=sum(values),
+                     mixed=int(min(values) != max(values)), all_fail=int(max(values) == 0),
+                     all_pass=int(min(values) == 1),
+                     missing_eos=sum(eos not in s["response_ids"] for s, _ in group))
+        if len(values) == 8:
+            stats["first_four_mixed"] += int(min(values[:4]) != max(values[:4]))
+    return {k: dict(v) for k, v in by_kind.items()}
+
+
 def supported_teacher_rows(rows):
     """Resolve scorer support before sampling. Unsupported labels are not failed answers."""
     kept, counts = [], Counter()
@@ -96,6 +119,7 @@ def run_grpo_teacher(cfg, *, data_path: str, run_dir: str, steps: int | None = N
             raise ValueError("No verifiable teacher rollouts; inspect verifier dependencies and response budget")
         rewards = [rewards[i] for i in keep]
         group_ids = [sample_groups[i] for i in keep]
+        diagnostics = group_diagnostics(samples, rewards, group_ids, tok.eos_token_id)
         adv_seq = grpo_advantages(torch.tensor(rewards, dtype=torch.float32), group_ids, None)
         old = _student_logps(cfg, model, samples, micro, pad, grad=False)
         model.train()
@@ -123,7 +147,9 @@ def run_grpo_teacher(cfg, *, data_path: str, run_dir: str, steps: int | None = N
             grads.append(finish_step(opt, sch))
         gn = sum(grads) / max(1, len(grads))
         step += 1
-        log.log(step, trajectories=len(samples), updates=len(grads), nonzero_advantages=int(adv_seq.count_nonzero()), loss=loss_val / max(1, n), reward=sum(rewards) / len(rewards), grad_norm=gn, time=round(time.time() - t0, 1))
+        log.log(step, trajectories=len(samples), updates=len(grads), nonzero_advantages=int(adv_seq.count_nonzero()),
+                loss=loss_val / max(1, n), reward=sum(rewards) / len(rewards), grad_norm=gn,
+                time=round(time.time() - t0, 1), reward_by_kind=diagnostics)
         if step % min(5, max(1, total // 10)) == 0 or step == total:
             save_checkpoint(run_dir, model, opt, sch, step)
             if tcfg.get("teacher_mini_batch") and step in (total // 4, total // 2, 3 * total // 4):

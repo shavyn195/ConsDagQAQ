@@ -5,7 +5,7 @@ import re
 from . import retail, schema, synthesis, verifier
 
 
-def propose(domain, seed, client, mode="minimal", *, replay=None, editor_client=None, offline=False, strict_travel=False, single_item=False):
+def propose(domain, seed, client, mode="minimal", *, replay=None, editor_client=None, offline=False, strict_travel=False, single_item=False, literal_json=False):
     strict_travel = strict_travel or single_item
     if domain not in ("travel", "retail") or mode not in ("minimal", "rewrite", "feedback"):
         raise ValueError("Invalid domain or editor")
@@ -67,6 +67,11 @@ def propose(domain, seed, client, mode="minimal", *, replay=None, editor_client=
         "Use numeric JSON values for every price and total, never quoted numbers. "
         "Do not add commentary, markdown, or text after </plan>."
     )
+    if literal_json:
+        draft_system = draft_system.replace("Output a single <plan>{...JSON...}</plan> block.",
+                                            "Output a single plan block containing a JSON object.")
+        draft_system += (' Begin exactly with <plan>{"items":[ and use a single opening brace. '
+                         'Close the object with a single brace followed by </plan>.')
     draft = ask(query, 3072, draft_system, role="draft")
     loser, err = parse(draft)
     if err:
