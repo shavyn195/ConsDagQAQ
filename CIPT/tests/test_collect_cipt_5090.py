@@ -1,4 +1,5 @@
 import hashlib
+import json
 from pathlib import Path
 import sys
 
@@ -39,3 +40,31 @@ def test_dataset_digest_is_hex(tmp_path):
     p = tmp_path/"pairs.jsonl"
     p.write_bytes(b"data")
     assert mirror.digest(p)==hashlib.sha256(b"data").hexdigest()
+
+
+def test_raw_prediction_checks_retain_abstentions_and_reject_tampering():
+    from ciptlib.compiler import compiler_examples, decode_annotation
+    from ciptlib.pairs import synthesize, load_world
+    rows = synthesize(1)["pairs"]
+    row = rows[0]
+    pred = {}
+    for example, req in zip(compiler_examples(rows), ("0_explicit","1_explicit","0_implicit","1_implicit","N")):
+        key = "c_"+("N_unconstrained" if req=="N" else req)
+        raw = "invalid" if req=="1_explicit" else example["target"]
+        pred[key+"_raw"] = raw
+        pred[key],pred[key+"_valid"],pred[key+"_evidence"] = decode_annotation(
+            raw,row["request_"+req],load_world(row))
+    assert not pred["c_1_explicit_valid"] and pred["c_N_unconstrained_valid"]
+    mirror.verify_annotations(rows,{row["id"]:pred})
+    pred["c_1_explicit_valid"] = True
+    with pytest.raises(ValueError,match="Raw prediction mismatch"):
+        mirror.verify_annotations(rows,{row["id"]:pred})
+
+
+def test_incomplete_cache_does_not_silently_skip_first_shard():
+    root = "runs/seed0"
+    key = hashlib.sha256(json.dumps([dict(name="pairs.jsonl",sha256=mirror.SHA)],
+                                    sort_keys=True).encode()).hexdigest()
+    names = {f"{root}/compiler_shards/{key}/00000128.json"}
+    with pytest.raises(ValueError,match="Missing prediction shard"):
+        mirror.replay_shards(root,names,None,[{}]*256)

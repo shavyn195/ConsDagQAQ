@@ -1,6 +1,7 @@
 """Read-only CIPT mirror. Pin training data, join resumed logs, replay compiler retention."""
 import argparse
 from getpass import getpass
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -75,11 +76,52 @@ def log_summary(segments, complete):
     return dict(step=len(steps), goal=goal, last=steps.get(len(steps)))
 
 
+def verify_annotations(records, preds):
+    """Decode the stored raw text again, including invalid and empty predictions."""
+    from ciptlib.compiler import decode_annotation
+    from ciptlib.pairs import load_world
+    check(len(records)==len(preds) and set(preds)=={r["id"] for r in records},
+          "Wrong prediction IDs")
+    for row in records:
+        world = load_world(row)
+        pred = preds[row["id"]]
+        for req in ("0_explicit","1_explicit","0_implicit","1_implicit","N"):
+            key = "c_"+("N_unconstrained" if req=="N" else req)
+            decoded = decode_annotation(pred[key+"_raw"],row["request_"+req],world)
+            check(decoded==(pred[key],pred[key+"_valid"],pred[key+"_evidence"]),
+                  "Raw prediction mismatch")
+
+
+def replay_shards(root, names, fetch, records):
+    """Only use full shards from the matching compiler and training file."""
+    from ciptlib.compiler import compiler_metrics
+    prefix = root+"/compiler/adapter/"
+    cache = [dict(name="pairs.jsonl",sha256=SHA)]
+    for rel in sorted(n for n in names if n.startswith(prefix)):
+        cache.append(dict(name=Path(rel).name,sha256=digest(fetch(rel))))
+    key = hashlib.sha256(json.dumps(cache,sort_keys=True).encode()).hexdigest()
+    shards = root+"/compiler_shards/"+key+"/"
+    preds = {}
+    for i in range(0,len(records),128):
+        rel = shards+f"{i:08d}.json"
+        if rel not in names:
+            break
+        part = read(fetch(rel))
+        verify_annotations(records[i:i+128],part)
+        preds.update(part)
+    check(len([f for f in names if f.startswith(shards) and f.endswith(".json")])
+          == math.ceil(len(preds)/128),"Missing prediction shard")
+    held = records[:min(300,len(preds))]
+    return dict(compiled=len(preds), held_so_far=len(held),
+                partial_metrics=compiler_metrics(held,preds) if held else None)
+
+
 def replay_compiler(folder, records):
     from ciptlib.compiler import compiler_metrics, retained_pairs
     preds = read(folder/"preds.json")
     check(len(records)==1500 and len(preds)==1500 and set(preds)=={r["id"] for r in records},
           "Wrong prediction IDs")
+    verify_annotations(records,preds)
     for row in records:
         row["pred"] = preds[row["id"]]
     metrics = compiler_metrics(records[:300],preds)
@@ -109,6 +151,9 @@ def collect(client,sftp,seed,dest):
         check(re.fullmatch(r"[a-zA-Z0-9_./-]+",rel) and ".." not in rel and
               rel.startswith((root+"/","logs/")), "Invalid path")
         path = (snapshot if live else dest)/rel
+        if rel in files and not live:
+            check(expected in (None,files[rel]),"Conflicting output hashes")
+            return path
         path.parent.mkdir(parents=True, exist_ok=True)
         src = link.BASE+"/"+rel
         size = sftp.stat(src).st_size
@@ -186,6 +231,8 @@ def collect(client,sftp,seed,dest):
             if path in names:
                 fetch(path)
         replay = replay_compiler(dest/root,[json.loads(line) for line in Path(DATA).read_bytes().splitlines()])
+    elif "cipt_compiler" in stages:
+        replay = replay_shards(root,names,fetch,[json.loads(line) for line in Path(DATA).read_bytes().splitlines()])
     report = dict(seed=seed,sha256=SHA,files=files,done=stages,training=results,compiler=replay)
     with (snapshot/"verified.json").open("x",encoding="utf8") as f:
         json.dump(report,f,indent=2,sort_keys=True)
