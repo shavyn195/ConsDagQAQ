@@ -77,6 +77,44 @@ def paired(left,right):
     return report
 
 
+def full_panel(data):
+    """Descriptive, conditional on the three fitted models and fixed domain mix."""
+    seeds = ("seed0", "seed1", "seed2")
+    arms = (*BASELINES, "cm_dpo")
+    if any(arm not in data.get(seed, {}) for seed in seeds for arm in arms):
+        return None
+    import numpy as np
+
+    ids = [(r["domain"], r["id"]) for r in data[seeds[0]]["cm_dpo"]]
+    require(len(ids) == len(set(ids)) > 0 and all(
+        ids == [(r["domain"], r["id"]) for r in data[seed][arm]]
+        for seed in seeds for arm in arms), "Unpaired panel")
+    # Collapse repeated measurements before resampling, so every draw keeps
+    # the same worlds for all methods, metrics and fitted seeds.
+    draws, random_seed = 10000, 731
+    rng = np.random.default_rng(random_seed)
+    weights = np.zeros((draws, len(ids)), dtype=np.int32)
+    strata = {}
+    for domain in sorted({d for d, _ in ids}):
+        idx = [i for i, (d, _) in enumerate(ids) if d == domain]
+        strata[domain] = len(idx)
+        weights[:, idx] = rng.multinomial(len(idx), np.full(len(idx), 1 / len(idx)), size=draws)
+    comparisons = {}
+    for metric in ("feasible", "strict"):
+        values = np.array([[[int(r[metric]) for r in data[seed][arm]]
+                            for seed in seeds] for arm in arms], dtype=np.int32)
+        diff = values[-1] - values[:-1]
+        per_seed = 100 * diff.mean(axis=2)
+        samples = (weights @ diff.sum(axis=1, dtype=np.int32).T) * (100 / (len(ids) * len(seeds)))
+        comparisons[metric] = {
+            arm: dict(delta_pp_by_seed=dict(zip(seeds, per_seed[i].tolist())),
+                      mean_delta_pp=float(per_seed[i].mean()),
+                      seed_sd_pp=float(per_seed[i].std(ddof=1)),
+                      conditional_world_interval95_pp=np.quantile(samples[:, i], [.025, .975]).tolist())
+            for i, arm in enumerate(BASELINES)}
+    return dict(worlds_by_domain=strata, draws=draws, rng_seed=random_seed, cm_dpo_vs=comparisons)
+
+
 def replay(snapshot):
     snap=read(snapshot)
     require(snap["manifest"]==MANIFEST==digest(ROOT/"manifest.json"),"Wrong release")
@@ -114,7 +152,7 @@ def replay(snapshot):
                 continue
             result[seed][arm]={k:paired([arms[arm][i] for i in idx],[arms["cm_dpo"][i] for i in idx])
                                for k,idx in masks.items()}
-    return dict(snapshot=digest(snapshot),cm_dpo_vs=result)
+    return dict(snapshot=digest(snapshot),cm_dpo_vs=result,full_panel=full_panel(data))
 
 
 if __name__=="__main__":

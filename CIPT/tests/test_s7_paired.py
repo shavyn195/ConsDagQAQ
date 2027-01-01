@@ -34,6 +34,34 @@ def test_strict_fallback_and_invalid_response():
         s.outcomes([dict(id=2,domain="travel",decoded=True,response="bad")])
 
 
+def test_panel_keeps_seeds_paired_and_domain_counts_fixed():
+    assert s.full_panel({}) is None
+    # Travel wins swap across seeds, retail always loses. The full-panel mean
+    # is fixed by the domain counts. Independent seed draws would add noise.
+    def rows(a, b):
+        return [example(0,a,False,None), example(1,b,False,2),
+                dict(example(2,False,False,3), domain="retail")]
+    data = {seed: {arm: rows(False,False) for arm in s.BASELINES}
+            for seed in ("seed0","seed1","seed2")}
+    for seed in data:
+        data[seed]["sft"][2]["feasible"] = True
+    data["seed0"]["cm_dpo"] = rows(True,False)
+    data["seed1"]["cm_dpo"] = rows(False,True)
+    assert s.full_panel(data) is None
+    data["seed2"]["cm_dpo"] = rows(False,False)
+    panel = s.full_panel(data)
+    assert panel["worlds_by_domain"] == {"travel":2,"retail":1}
+    result = panel["cm_dpo_vs"]["feasible"]["sft"]
+    assert result["mean_delta_pp"] == pytest.approx(-100/9)
+    assert result["conditional_world_interval95_pp"] == pytest.approx([-100/9]*2)
+    assert result["seed_sd_pp"] > 0
+    assert panel["cm_dpo_vs"]["strict"]["sft"]["mean_delta_pp"] == 0
+    for group in data["seed1"].values():
+        group.reverse()
+    with pytest.raises(ValueError, match="Unpaired panel"):
+        s.full_panel(data)
+
+
 def test_reject_mislabeled_margin_or_cross_seed_adapter(tmp_path):
     import hashlib
     import json
