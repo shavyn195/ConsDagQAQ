@@ -38,6 +38,8 @@
 
 ## 审计、CM-DPO 和 CIPT
 
+生成期间，本机可单独运行 `python -u scripts/dual_prefix.py --watch`，并提供与 rtmed_link.py 相同的 SSH 参数。进程只读两个生成目录，不操作主同步锁。以 370 对为上一次已审总量，两域分别限额后合计每增加至少 200 对，在 `runs/local4060/dual_v1/milestones` 新建独立副本。按进度发布的世界个数复制连续前缀，排除尚未写完的候选。每个副本保留原始文件、哈希和分域计数，离线重放并修复两次。只有两份报告一致且写出 `verified.json` 才会推进下一次阈值。报告是累计快照，彼此重叠，不能相加。待核对请求只放入 pending.jsonl。这些副本不得作为训练输入。达到合计目标后由下述联合审计接管。
+
 `python -u cmd-dpo/scripts/dual_audit.py --wait --label joint-01` 等待两个生成器停写，离线重放两台的完整入选前缀，按 source、domain、seed 记录来源，核对原始响应、配额、世界身份、标签、量化与分词器版本。完整回放执行两次，所有输出摘要必须一致。小规模 `--pilot` 只使用本机每域前 250 个世界。输出目录为 `runs/local4060/dual_v1/audits/<label>`。
 
 - `original` 是保留原请求、正负例和理由的待核查版本。只通过论文验证器不能证明所有文本符合常识。

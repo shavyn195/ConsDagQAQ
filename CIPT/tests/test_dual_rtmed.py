@@ -36,6 +36,31 @@ def test_no_release_on_missing_negative_or_single_seed_result():
         close.decision(data)
 
 
+def test_live_milestones_count_each_source_only_once(tmp_path, monkeypatch):
+    import dual_prefix as live
+    monkeypatch.setattr(live, "ROOT", tmp_path)
+    state = {"local": prefix(), "remote": {
+        d: dict(world_trials=n, retained=n, reasons={"accepted": n})
+        for d, n in (("travel", 896), ("retail", 1))}}
+    assert live.boundary(state) == 896 + 8
+    assert live.paths(state, "remote")[-1] == "raw/retail/0000000.json"
+    state["remote"]["retail"]["retained"] += 1
+    with pytest.raises(ValueError):
+        live.boundary(state)
+    assert live.next_threshold() == 570
+    folder = tmp_path / "prefix-0623"
+    for copy in ("first", "repeat"):
+        (folder/copy).mkdir(parents=True)
+        (folder/copy/"report.json").write_bytes(b"{}")
+    assert live.next_threshold() == 570
+    digest = hashlib.sha256(b"{}").hexdigest()
+    (folder/"verified.json").write_text(json.dumps(dict(report=digest, total=623)))
+    assert live.next_threshold() == 823
+    (folder/"first/report.json").write_bytes(b"other")
+    with pytest.raises(ValueError):
+        live.next_threshold()
+
+
 def test_students_only_differ_in_shaping():
     cc = dict(seed=0, teacher="frozen", shaping=True, self_teacher=False,
               config={"budget": {"student_steps": 200}})
