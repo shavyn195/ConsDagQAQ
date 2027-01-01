@@ -66,11 +66,20 @@ def paired(left,right):
     require(len(set(ids))==len(ids)>0 and ids==[(r["domain"],r["id"]) for r in right],
             "Unpaired or duplicate outcomes")
     report = {}
+    require(all(r["items"] is not None or not (r["feasible"] or r["strict"])
+                for rows in (left,right) for r in rows), "Unparsed response counted as feasible")
     for metric in ("feasible","strict"):
         counts = Counter((a[metric],b[metric]) for a,b in zip(left,right))
         wins, losses = counts[False,True], counts[True,False]
         report[metric] = dict(both=counts[True,True], neither=counts[False,False],
                               cm_only=wins, baseline_only=losses, delta_pp=100*(wins-losses)/len(ids))
+        lost = sum(a[metric] and b["items"] is None for a,b in zip(left,right))
+        gained = sum(b[metric] and a["items"] is None for a,b in zip(left,right))
+        parsed_delta = sum(int(b[metric])-int(a[metric]) for a,b in zip(left,right)
+                           if a["items"] is not None and b["items"] is not None)
+        require(parsed_delta+gained-lost == wins-losses, "Parse transition mismatch")
+        report[metric+"_transitions"] = dict(pass_to_unparsed=lost, unparsed_to_pass=gained,
+                                             net_passes_when_both_parsed=parsed_delta)
     diffs=[b["items"]-a["items"] for a,b in zip(left,right) if None not in (a["items"],b["items"])]
     report["items_when_both_parsed"] = dict(n=len(diffs),mean_change=mean(diffs) if diffs else None,
                                            longer=sum(d>0 for d in diffs),shorter=sum(d<0 for d in diffs))

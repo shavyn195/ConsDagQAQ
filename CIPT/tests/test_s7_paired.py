@@ -16,6 +16,12 @@ def test_pairs_preserve_failures_and_strict_disagreements():
     assert result["feasible"]==dict(both=0,neither=0,cm_only=2,baseline_only=1,delta_pp=100/3)
     assert result["strict"]==dict(both=0,neither=1,cm_only=1,baseline_only=1,delta_pp=0)
     assert result["items_when_both_parsed"]==dict(n=2,mean_change=0,longer=1,shorter=1)
+    assert result["feasible_transitions"]==dict(pass_to_unparsed=0,unparsed_to_pass=1,
+                                                net_passes_when_both_parsed=0)
+    assert result["strict_transitions"]["unparsed_to_pass"]==0
+    assert s.paired(right,left)["feasible_transitions"]["pass_to_unparsed"]==1
+    with pytest.raises(ValueError,match="Unparsed response"):
+        s.paired([example(1,True,False,None)],[example(1,False,False,1)])
 
 
 def test_require_same_unique_examples():
