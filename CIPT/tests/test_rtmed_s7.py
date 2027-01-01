@@ -6,6 +6,43 @@ import pytest
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
 from release_s7 import s,gen,take_prefix
 import train_s7_5090 as train
+import release_s7 as release
+import collect_s7_dual as dual
+import json
+
+
+def test_travel_supplement_range_and_replay():
+    assert dual.travel.START >= gen.LOCAL_START+gen.LOCAL_LIMIT
+    for domain,seed in (("retail",dual.travel.START),("travel",dual.travel.START-1),
+                        ("travel",dual.travel.START+dual.travel.LIMIT)):
+        with pytest.raises(ValueError,match="Wrong travel stream"):
+            dual.travel.replay({},domain,seed)
+
+
+def test_travel_prefix_and_tail(monkeypatch,tmp_path):
+    monkeypatch.setattr(dual.travel,"ROOT",tmp_path)
+    files={}
+    for i in range(2):
+        name=f"raw/travel/{i:07d}.json"
+        path=tmp_path/name
+        path.parent.mkdir(parents=True,exist_ok=True)
+        path.write_text(str(i))
+        files[name]=s.digest(path)
+    mark={"travel_local":{"files":dict(list(files.items())[:1])}}
+    with pytest.raises(ValueError,match="Wait"):
+        release.check_travel_boundary(mark)
+    for name in ("progress","complete"):
+        (tmp_path/(name+".json")).write_text(json.dumps(dict(counts={"travel":{"accepted":2}},files=files)))
+    release.check_travel_boundary(mark)
+    path.write_text("changed")
+    with pytest.raises(ValueError,match="file changed"):
+        release.check_travel_boundary(mark)
+
+
+def test_original_and_dual_have_identical_filtering():
+    import inspect
+    assert inspect.getsource(dual.trial)==inspect.getsource(s.trial)
+    assert inspect.getsource(dual.review)==inspect.getsource(s.review)
 
 
 def test_s7_seeds_and_independent_stop():

@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import collect_s7 as s
+import collect_s7_dual as dual
 from collect_s7 import check, digest, records, read, gen, a
 from dual_pool_audit import load_overlays
 
@@ -22,7 +23,8 @@ def verified(folder):
         info=read(src/"report.json")
         check(set(info["sha256"])=={"pairs.jsonl","sft.jsonl","ledger.jsonl","inbox.jsonl"},"Missing file")
         check(all(digest(src/k)==h for k,h in info["sha256"].items()),"Changed data")
-    check(info["reviewer"]==digest(Path(s.__file__)),"Wrong collector")
+    module=dual if info["snapshot"].startswith("dual-") else s
+    check(info["reviewer"]==digest(Path(module.__file__)),"Wrong collector")
     path=folder.parent/info["snapshot"]
     check(digest(path)==info["boundary"],"Changed collection boundary")
     return info,path
@@ -65,6 +67,20 @@ def take_prefix(previous,extra):
     return result
 
 
+def check_travel_boundary(mark):
+    """Workers may finish a request after the reviewed prefix. Never include that tail silently."""
+    root=dual.travel.ROOT
+    state=mark["travel_local"]
+    check(not (root/"generator.lock").exists() and (root/"complete.json").is_file(),
+          "Wait for local travel generation to finish")
+    end=read(root/"complete.json")
+    check(end==read(root/"progress.json"),"Incomplete local travel final state")
+    expected=s.files_for(end["counts"],{"travel":dual.travel.LIMIT})
+    check(set(expected)==set(end["files"]) and
+          all(end["files"].get(k)==v for k,v in state["files"].items()),"Changed reviewed travel prefix")
+    check(all(digest(root/k)==end["files"][k] for k in expected),"Local travel file changed")
+
+
 def release(folder,sheets):
     from transformers import AutoTokenizer
     from common.device_config import load_device_config
@@ -80,9 +96,11 @@ def release(folder,sheets):
     check(len(other)==320 and held==list(a.rev.eval_rows(a.START)),"Holdouts")
     blocked=set().union(*(a.rev.signatures(p) for p in [p for p,t in earlier]+held+other))
     mark=read(path)
+    check("travel_local" in mark and path.name.startswith("dual-"),"Missing local travel review")
+    check_travel_boundary(mark)
     with TemporaryDirectory() as tmp:
         out=Path(tmp)/"checked"
-        trial=s.trial(mark,tok,patches,blocked,out)
+        trial=dual.trial(mark,tok,patches,blocked,out)
         check(all(info[k]==v for k,v in trial.items()),"Final replay mismatch")
         extra=list(zip(records(out/"pairs.jsonl"),records(out/"sft.jsonl"),strict=True))
         selected=take_prefix(earlier,extra)
@@ -103,6 +121,9 @@ def release(folder,sheets):
                       by_domain=result["by_domain"],sha256=result["sha256"],s6_review=gen.S6_REPORT,
                       s7_report=digest(folder/"first/report.json"),source_snapshot=info["boundary"],
                       selection="S6 pool plus strict S7 domain prefixes, server then local",
+                      local_travel_candidates=len(mark["travel_local"]["files"]),
+                      local_travel_selected=sum(p["domain"]=="travel" and
+                              dual.travel.START<=p["seed"]<dual.travel.START+dual.travel.LIMIT for p,t in selected),
                       query_sources=Counter(p.get("query_source","original") for p,t in selected),
                       trace_sources=Counter(t["trace_source"] for p,t in selected))
         a.rev.save(out/"manifest.json",manifest)
@@ -116,9 +137,21 @@ if __name__=="__main__":
     action=parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--bind",nargs=2,type=Path,metavar=("REVIEWED_TXT","NEW_TSV"))
     action.add_argument("--freeze",action="store_true")
+    action.add_argument("--stop-local-travel",action="store_true")
     parser.add_argument("--sheet",action="append",default=[],type=Path)
     args=parser.parse_args()
     if args.bind:
         bind(args.folder,*args.bind)
+    elif args.stop_local_travel:
+        info,path=verified(args.folder)
+        mark=read(path)
+        check("travel_local" in mark and not info["remaining"]["travel"],"Travel still incomplete")
+        check(info["edits"]==load_overlays(args.sheet)[1],"Wrong signed sheets")
+        check(mark["travel_identity"]==dual.travel.identity(),"Unexpected travel generator")
+        state=read(dual.travel.ROOT/"progress.json")
+        check(all(state["files"].get(k)==v==digest(dual.travel.ROOT/k)
+                  for k,v in mark["travel_local"]["files"].items()),"Changed local travel prefix")
+        with (dual.travel.ROOT/"travel.filled").open("x",encoding="ascii") as f:
+            print(digest(args.folder/"first/report.json"),file=f)
     else:
         release(args.folder,args.sheet)
