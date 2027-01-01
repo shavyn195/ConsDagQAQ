@@ -1,0 +1,86 @@
+"""Replay paired S7 outcomes from a verified local training snapshot, by seed."""
+import argparse
+from collections import Counter, defaultdict
+import json
+from pathlib import Path
+import re
+from statistics import mean
+
+from rtmed_s7_quality import ROOT, MANIFEST, read, records, digest, require, score_outputs, weekday_conflict
+from cmdpo import retail, schema
+
+BASELINES = ("base", "sft", "dpo_plain", "cm_dpo_raw", "cm_dpo_nosoft")
+
+
+def outcomes(rows):
+    result = []
+    for row in rows:
+        size = None
+        if row["decoded"]:
+            parser = retail if row["domain"]=="retail" else schema
+            plan, _ = parser.parse_plan(schema.strip_trace(row["response"]))
+            require(plan is not None, "Unreproducible parse")
+            size = len(plan.items)
+        result.append(dict(id=row["id"], domain=row["domain"], feasible=row["feasible"],
+                           strict=row.get("robust_feasible",row["feasible"]), items=size))
+    return result
+
+
+def paired(left,right):
+    ids = [(r["domain"],r["id"]) for r in left]
+    require(len(set(ids))==len(ids)>0 and ids==[(r["domain"],r["id"]) for r in right],
+            "Unpaired or duplicate outcomes")
+    report = {}
+    for metric in ("feasible","strict"):
+        counts = Counter((a[metric],b[metric]) for a,b in zip(left,right))
+        wins, losses = counts[False,True], counts[True,False]
+        report[metric] = dict(both=counts[True,True], neither=counts[False,False],
+                              cm_only=wins, baseline_only=losses, delta_pp=100*(wins-losses)/len(ids))
+    diffs=[b["items"]-a["items"] for a,b in zip(left,right) if None not in (a["items"],b["items"])]
+    report["items_when_both_parsed"] = dict(n=len(diffs),mean_change=mean(diffs) if diffs else None,
+                                           longer=sum(d>0 for d in diffs),shorter=sum(d<0 for d in diffs))
+    return report
+
+
+def replay(snapshot):
+    snap=read(snapshot)
+    require(snap["manifest"]==MANIFEST==digest(ROOT/"manifest.json"),"Wrong release")
+    require(digest(ROOT/"eval.jsonl")==read(ROOT/"manifest.json")["sha256"]["eval.jsonl"],"Changed held-out data")
+    held=list(records(ROOT/"eval.jsonl"))
+    require(len(held)==320,"Missing examples")
+    masks={"full":range(len(held)),
+           "without_weekday_conflicts":[i for i,r in enumerate(held) if not weekday_conflict(r)]}
+    for d in ("travel","retail"):
+        masks[d]=[i for i,r in enumerate(held) if r["domain"]==d]
+    data=defaultdict(dict)
+    for name, metrics in snap["evaluations"].items():
+        match=re.fullmatch(r"runs/rtx5090_v1/main/rtmed_s7_1600/(seed[012])/([a-z0-9_]+)/eval_([a-z0-9_]+)\.json",name)
+        require(match, "Unexpected evaluation path")
+        seed,folder,arm=match.groups()
+        require(arm in (*BASELINES,"cm_dpo") and folder==("cm_dpo" if arm in ("base","sft") else arm)
+                and arm not in data[seed],"Unexpected or duplicate arm")
+        sha=snap["files"][name]
+        require(re.fullmatch("[0-9a-f]{64}",sha),"Invalid hash")
+        obj=snapshot.parent/"objects"/sha
+        require(digest(obj)==sha,"Changed artifact")
+        raw=read(obj)
+        rebuilt=score_outputs(held,[r["response"] for r in raw["rows"]])
+        require(rebuilt.pop("rows")==raw["rows"] and rebuilt==metrics==raw["metrics"],"Changed scores or IDs")
+        data[seed][arm]=outcomes(raw["rows"])
+    result={}
+    for seed,arms in data.items():
+        if "cm_dpo" not in arms:
+            continue
+        result[seed]={}
+        for arm in BASELINES:
+            if arm not in arms:
+                continue
+            result[seed][arm]={k:paired([arms[arm][i] for i in idx],[arms["cm_dpo"][i] for i in idx])
+                               for k,idx in masks.items()}
+    return dict(snapshot=digest(snapshot),cm_dpo_vs=result)
+
+
+if __name__=="__main__":
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--snapshot",type=Path,required=True)
+    print(json.dumps(replay(parser.parse_args().snapshot),indent=2,sort_keys=True))
