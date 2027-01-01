@@ -1,7 +1,7 @@
 # CM-DPO 代码 ↔ 论文对照审计（cmd-dpo/docs/CODE_AUDIT.md）
 
 > 论文：arXiv 2610.09219v1（`papers/CM-DPO.pdf`）。行号以当前代码为准；"偏差"均已登记到 `docs/deviation_log.md`。
-> 更新：2026-12-21。
+> 原审计写于 2026-12-21。2027-01-02 复核 A7 的训练默认值。S7 的实际数据与评测协议见 [双卡实验记录](../../docs/DUAL_RT_MED.md)。
 
 | 论文出处（页码/公式号/伪代码行） | 代码位置（文件:行号/函数名） | 一致性结论 |
 |---|---|---|
@@ -22,8 +22,8 @@
 | App.12.2：pace_deficit = max(0, η − \|{i.location}\|) | `cmd-dpo/cmdpo/verifier.py:100-106` | 一致（出发地不计入，论文未说明，deviation A9） |
 | App.12.3：δ_j = min(1, raw_j/τ_j)，τ：cost 84 USD、time 38 min、pace 1 city | `cmd-dpo/cmdpo/verifier.py:17` `TAU`；`:112` `delta` | 一致 |
 | App.12.3：权重 w_j = 1/\|V_hard\|（均匀） | `cmd-dpo/cmdpo/verifier.py:113-117` `weights` | 一致 |
-| §5.1：m_c = tanh(λ·ΔV(y_l))，λ=0.01 | `cmd-dpo/cmdpo/objective.py:53`；`PAPER["lam"]` | 一致（ΔV 尺度取正文尺度，见下两行） |
-| §5.1 正文（ΔV 以美元计）与 App.12.3（归一化 δ∈[0,1]）尺度不一致 | `cmd-dpo/cmdpo/verifier.py:114-117` `severity_mode`（默认 raw，可选 normalized） | 论文内部不一致，默认取正文尺度（deviation A7） |
+| §5.1：m_c = tanh(λ·ΔV(y_l))，λ=0.01 | `cmd-dpo/cmdpo/objective.py` 中的 `cm_dpo_loss` 和 `PAPER["lam"]` | 一致，尺度见下一行 |
+| App.12.3 与 Table 11 区分归一化严重度和未归一化消融 | 验证器默认返回原始严重度。训练入口 `cmd-dpo/scripts/run_cm_dpo.py` 和 `cmd-dpo/cmdpo/train.py` 默认选择 `delta_v_norm`。仅 `cm_dpo_raw` 使用 `--severity-mode raw` | S7 的 CM-DPO 主配置采用归一化尺度，原始尺度单列，不能按观察到的分数转换主配置（A7） |
 | Fig.2 示例为单约束 ΔV；App.12.3 为加权和 | `cmd-dpo/cmdpo/synthesis.py:269-270`（`delta_v`、`delta_v_norm` 同时记录） | 论文未说明，采用均匀加权和（deviation A8） |
 | Eq.5：L_hard = −log σ(Δθ − γ·m_c)，γ=1.5 | `cmd-dpo/cmdpo/objective.py:54`；`PAPER["gamma"]` | 一致 |
 | Alg.2：Δθ = β_d[(π_c−ref_c) − (π_r−ref_r)]，β_d=0.1 | `cmd-dpo/cmdpo/objective.py:42-45` `dpo_delta`；`PAPER["beta"]` | 一致 |

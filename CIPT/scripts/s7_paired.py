@@ -10,6 +10,41 @@ from rtmed_s7_quality import ROOT, MANIFEST, read, records, digest, require, sco
 from cmdpo import retail, schema
 
 BASELINES = ("base", "sft", "dpo_plain", "cm_dpo_raw", "cm_dpo_nosoft")
+SETTINGS = {
+    "cm_dpo": ("normalized", True, True),
+    "dpo_plain": ("normalized", False, False),
+    "cm_dpo_raw": ("raw", True, True),
+    "cm_dpo_nosoft": ("normalized", True, False),
+}
+
+
+def verify_arm(snapshot, files, seed, arm, inputs):
+    """Bind each scored arm to its training options and the SFT of this seed."""
+    root=f"runs/rtx5090_v1/main/rtmed_s7_1600/{seed}"
+    def identity(name):
+        sha=files[f"{root}/{name}/experiment.identity.json"]
+        require(re.fullmatch("[0-9a-f]{64}",sha),"Invalid identity hash")
+        obj=snapshot.parent/"objects"/sha
+        require(digest(obj)==sha,"Changed training identity")
+        value=read(obj)
+        source="sft.jsonl" if name=="sft" else "pairs.jsonl"
+        require(value["seed"]==int(seed[-1]) and value["data"]==[dict(name=source,sha256=inputs[source])],
+                "Wrong training seed or input")
+        return value
+    if arm=="base":
+        return
+    sft=identity("sft")
+    if arm=="sft":
+        return
+    trained=identity(arm)
+    require(trained["config"]==sft["config"] and trained["protocol"]==sft["protocol"],
+            "Training protocol mismatch")
+    require((trained["severity"],trained["margin"],trained["soft"])==SETTINGS[arm],
+            "Ablation flags differ from the experiment plan")
+    for name in ("adapter_config.json","adapter_model.safetensors"):
+        expected=files[f"{root}/sft/adapter/{name}"]
+        require([item["sha256"] for item in trained["sft"] if item["name"]==name]==[expected],
+                "Wrong SFT initialization")
 
 
 def outcomes(rows):
@@ -45,7 +80,8 @@ def paired(left,right):
 def replay(snapshot):
     snap=read(snapshot)
     require(snap["manifest"]==MANIFEST==digest(ROOT/"manifest.json"),"Wrong release")
-    require(digest(ROOT/"eval.jsonl")==read(ROOT/"manifest.json")["sha256"]["eval.jsonl"],"Changed held-out data")
+    inputs=read(ROOT/"manifest.json")["sha256"]
+    require(digest(ROOT/"eval.jsonl")==inputs["eval.jsonl"],"Changed held-out data")
     held=list(records(ROOT/"eval.jsonl"))
     require(len(held)==320,"Missing examples")
     masks={"full":range(len(held)),
@@ -59,6 +95,7 @@ def replay(snapshot):
         seed,folder,arm=match.groups()
         require(arm in (*BASELINES,"cm_dpo") and folder==("cm_dpo" if arm in ("base","sft") else arm)
                 and arm not in data[seed],"Unexpected or duplicate arm")
+        verify_arm(snapshot,snap["files"],seed,arm,inputs)
         sha=snap["files"][name]
         require(re.fullmatch("[0-9a-f]{64}",sha),"Invalid hash")
         obj=snapshot.parent/"objects"/sha
