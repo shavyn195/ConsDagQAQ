@@ -1,4 +1,4 @@
-"""Mirror completed S6 evidence. Read-only SSH, no optimizer states or probe weights."""
+"""Mirror S6 or S7 evidence. Read-only SSH, no optimizer states or probe weights."""
 import argparse
 from getpass import getpass
 import hashlib
@@ -10,12 +10,18 @@ from tempfile import NamedTemporaryFile
 import time
 
 import rtmed_link as link
-from train_s6_5090 import DATA, LOG, MANIFEST
+import train_s6_5090 as s6
 from dual_readout import digest, read, records, require
 
-STORE = link.INBOX/"s6"/"training"
 RUN = "runs/rtx5090_v1"
-JOURNAL = LOG.as_posix()
+
+
+def profile(s7_sha=None):
+    if s7_sha is None:
+        return s6.DATA,s6.LOG.as_posix(),s6.MANIFEST,"s6","rtmed","run2.log",33
+    import train_s7_5090 as s7
+    require(re.fullmatch("[a-f0-9]{64}",s7_sha) and s7_sha!=s6.MANIFEST,"Wrong S7 digest")
+    return s7.DATA,s7.LOG.as_posix(),s7_sha,"s7",s7.TAG,"run.log",50
 
 
 def safe(name):
@@ -35,18 +41,23 @@ def check_steps(rows,goal,done):
     return dict(step=len(rows),goal=goal,last=rows[-1] if rows else None)
 
 
-def verify_eval(path):
+def verify_eval(path,data):
     from cmdpo.evaluate import score_outputs
     raw = read(path)
-    held = list(records(DATA/"eval.jsonl"))
+    held = list(records(data/"eval.jsonl"))
     require(len(raw["rows"])==len(held)==320,"Incomplete evaluation")
     replay = score_outputs(held,[r["response"] for r in raw["rows"]])
     require(replay.pop("rows")==raw["rows"] and replay==raw["metrics"],"Evaluation replay changed")
     return replay
 
 
-def collect(client,sftp):
+def collect(client,sftp,s7_sha=None):
+    DATA,JOURNAL,MANIFEST,version,tag,journal_log,epoch_steps=profile(s7_sha)
+    STORE=link.INBOX/version/"training"
     require(digest(DATA/"manifest.json")==MANIFEST,"Changed local release")
+    if version=="s7":
+        from train_s7_5090 import validate_release
+        validate_release(read(DATA/"manifest.json"))
     hashes = read(DATA/"manifest.json")["sha256"]
     for key,h in hashes.items():
         require(digest(DATA/key)==h,"Changed local data")
@@ -86,17 +97,20 @@ def collect(client,sftp):
 
     frozen=read(fetch(JOURNAL+"/frozen/experiment.identity.json"))
     require(frozen["manifest"]==MANIFEST and len(frozen["plan"])==29,"Unexpected plan")
-    for name in ("check.json","rtx5090/device.yaml","run2.log"):
+    for name in ("check.json","rtx5090/device.yaml",journal_log):
         fetch(JOURNAL+"/"+name,live=name.endswith(".log"))
-    inventory=command(f"find {RUN}/probe/rtmed {RUN}/main/rtmed {JOURNAL} -type f").decode().splitlines()
+    # Main may not exist yet while the probe is running.
+    inventory=command(f"for dir in {RUN}/probe/{tag} {RUN}/main/{tag} {JOURNAL}; do "
+                      'if test -d "$dir"; then find "$dir" -type f || exit 1; fi; done').decode().splitlines()
     names=set(inventory)
     for key in sorted(names):
         if key.startswith(RUN+"/") and key.endswith("/experiment.identity.json"):
             fetch(key)
     done=[]
     for root,seed,name,cmd in frozen["plan"]:
-        probe = root==f"{RUN}/probe/rtmed/seed0"
-        require((probe or root==f"{RUN}/main/rtmed/seed{seed}") and seed in (0,1,2)
+        probe = root==f"{RUN}/probe/{tag}/seed0"
+        require(((probe and seed==0) or root==f"{RUN}/main/{tag}/seed{seed}") and seed in (0,1,2)
+                and cmd[cmd.index("--data")+1]==DATA.as_posix() and cmd[cmd.index("--run-root")+1]==root
                 and re.fullmatch(r"cmdpo_[a-z0-9_]+",name),"Unexpected stage")
         phase="probe" if probe else "main"
         key=f"{phase}/seed{seed}/{name}"
@@ -120,7 +134,7 @@ def collect(client,sftp):
                         or re.search(r"/eval_[a-z0-9_]+\.json$",rel),"Unexpected artifact")
                 obj=fetch(rel,h)
                 if "/eval_" in rel:
-                    evals[rel]=verify_eval(obj)
+                    evals[rel]=verify_eval(obj,DATA)
             done.append(key)
         task=cmd[cmd.index("--stage")+1]
         if task=="eval":
@@ -131,7 +145,7 @@ def collect(client,sftp):
         if stamps:
             folder=f"logs/cmdpo_{label}/{stamps[-1]}"
             config=read(fetch(folder+"/config.json"))
-            goal=2 if probe else (99 if task=="sft" else 33)
+            goal=2 if probe else epoch_steps*(3 if task=="sft" else 1)
             require(config["seed"]==seed and config["steps"]==goal and config["eff_batch"]==32,"Changed budget")
             rows=list(records(fetch(folder+"/metrics.jsonl",live=not finished)))
             steps[key]=check_steps(rows,goal,finished)
@@ -151,6 +165,7 @@ if __name__=="__main__":
     for name in ("host","instance","known-hosts"):
         parser.add_argument("--"+name,required=True)
     parser.add_argument("--port",type=int,required=True)
+    parser.add_argument("--s7-manifest-sha256",help="Select S7 with a pinned manifest. Default is S6.")
     args=parser.parse_args()
     with link.connection(args,getpass("SSH password: ")) as (client,sftp):
-        collect(client,sftp)
+        collect(client,sftp,args.s7_manifest_sha256)

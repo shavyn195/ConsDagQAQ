@@ -51,7 +51,18 @@
 | 服务器 S5 | 32,600,000 | 1,440 | 1,200 | 零售全目录特征索引与住宿时间澄清 |
 | 服务器 S6 | 32,700,000 | 1,493 | 806 | 最后可用额度，旅行沿用 S3，零售沿用 S5 |
 
-### S6 冻结的 5090 机制对照实验
+### S7 先双卡补采，再训练 1,600 对
+
+2027-01-01 18:59 起暂停 S6。保留其 STOP 与 run2.rc=143，种子 0 的 SFT 和 CM-DPO 权重仅存档。中断的评测不计入任何结果。S7 从审计过的完整 1,117 对开始，纳入 S6 未选的 67 对零售。目标为旅行 896、零售 704，分别缺 308、175。保留原有 320 条留出集，同时排除与另一套 320 条评测的重合。按域选取通过复核的前缀，先服务器再本机。选择过程不使用模型得分。
+
+5090 在服务器项目根目录通过独占 GPU 锁执行部署于 ../setup/dual_v1 的 `start_s7.sh`，从种子 32800000 开始，旅行最多 15,360 个候选，零售最多 2,304 个。4060 使用 `python -u cmd-dpo/scripts/rtmed_s7_local.py`，从 32900000 开始，零售最多 512 个。两个采集目录分别为 `data/processed/cmdpo/rtmed5090_s7` 和 `data/processed/cmdpo/local4060_s7`。沿用此前旅行和零售的提示、验证、离线修复及筛选规则。候选上限不保证产出。禁止同时运行第二份采集器。
+
+1. Windows 端用 CPU 执行 `python scripts/collect_s7.py --host HOST --port PORT --instance INSTANCE --known-hosts FILE`，交互输入密码。对已有修订表逐一追加 `--sheet PATH`。对两个来源按已写完的进度边界核对指纹，在 `runs/local4060/dual_v1/s7` 保存快照并独立回放两遍。只使用有 verified.json 的目录。报告中 added 是该快照累计新增的合格数，各轮不可相加。
+2. 对照 first/ledger.jsonl、first/inbox.jsonl、原始请求和档案核对语义。修订文本每行以完整 pair_id 和空格起始，后接英文请求。执行 `python scripts/release_s7.py COMBINED --bind REVIEW.txt REVIEW.tsv` 绑定候选哈希。使用 `python scripts/collect_s7.py --offline SNAPSHOT --sheet REVIEW.tsv` 重放，列出全部修订表。未经确认的待审项不纳入。不得通过改写偏好标签补足数量。
+3. 每域审毕且 remaining 为 0 后，才在相应采集目录写入该域的 travel.filled 或 retail.filled，内容为通过核验的报告哈希。双域达标后 `python scripts/release_s7.py COMBINED --freeze --sheet REVIEW.tsv`，仍需列出全部修订表。再次回放和完整审计通过后才发布到 `data/processed/rtx5090_v1/rtmed_s7_1600`。这是 Qwen 生成、经请求修订和知识库解释重建的机制实验。
+4. 两端生成结束并核实 complete.json、服务器 run.rc=0 后，传输和核对发布文件、清单及运行脚本的哈希。使用下节相同的 Linux 环境变量，以 `python -u scripts/train_s7_5090.py --manifest-sha256 SHA256` 启动，保存日志到 `logs/rtx5090_v1/rtmed_s7_1600/run.log`。服务器再次校验数据并做独立探针，三种子各 9 阶段。每种子从基座重新训练 SFT 150 步，四个偏好臂从该种子的同一个 SFT 启动，各 50 步。使用新目录 `runs/rtx5090_v1/{probe,main}/rtmed_s7_1600`。备份使用 `scripts/collect_rtmed_run.py` 加同一组 SSH 选项及 `--s7-manifest-sha256 SHA256`，单独写入 s7/training。
+
+### S6 冻结的 5090 机制对照实验（已暂停，仅供追溯）
 
 2027-01-01 17:57，S6 正常结束。累计消耗旅行 20,000、零售 16,000 个候选。最后一批旅行初筛 57 对，严格新增 33 对。零售初筛 95 对，严格新增 59 对。依次使用 S5、S6 的待审修订表，之后再应用 S5 购物、S5 旅行和 S6 购物语义修订表。S6 有 30 条待审请求获修订，另有 21 条购物请求做语义校正。独立审计两次哈希均为 `74aca37ef0ce4931a5b2034640a7063d8d0256ea460c1bf70336b6c5f5eefee3`。
 
