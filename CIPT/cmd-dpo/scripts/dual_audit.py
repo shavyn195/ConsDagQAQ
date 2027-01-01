@@ -29,7 +29,31 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def replay_prefix(folder, d, counter, start, client, tok, pinned=None):
+def classify(row, tok, source_version=None):
+    """Verify the historical ledger separately from eligibility for the training tokenizer."""
+    if row["status"] != "accepted":
+        return row["status"], None
+    pair = row["pair"]
+    prompt = data.prompt_ids(tok, pair["system_prompt"], pair["query"])
+    if hasattr(prompt, "keys"):
+        prompt = prompt["input_ids"]
+    check(isinstance(prompt, list) and prompt and isinstance(prompt[0], int), "Invalid prompt IDs")
+    outputs = [pair[s]["text"] for s in rev.SIDES] + [row["sft"]["target_with_trace"]]
+    sizes = [len(tok.encode(text, add_special_tokens=False))+1 for text in outputs]
+    lengths = [len(prompt)+s for s in sizes]
+    # In the frozen vLLM generator Transformers 5.19 returned a BatchEncoding
+    # with input_ids and attention_mask. Only its historical *count* used len(mapping).
+    old_prefix = 2 if source_version == "5.19.0" else len(prompt)
+    old = "accepted" if old_prefix+max(sizes) <= rev.LIMIT else "overlength"
+    if max(lengths) <= rev.LIMIT:
+        check(old == "accepted", "Unexpected source rejection")
+        return old, None
+    return old, dict(id=pair["id"], domain=pair["domain"], seed=pair["seed"], limit=rev.LIMIT,
+                     source_version=source_version, source_status=old, prompt_tokens=len(prompt),
+                     lengths=dict(zip(("chosen", "rejected", "sft"), lengths)), reason="overlength")
+
+
+def replay_prefix(folder, d, counter, start, client, tok, pinned=None, *, source_version=None, excluded=None):
     counts = Counter()
     kept = []
     hashes = {}
@@ -41,11 +65,14 @@ def replay_prefix(folder, d, counter, start, client, tok, pinned=None):
             check(digest == pinned[key], f"Changed evidence: {key}")
         hashes[key] = digest
         row = rev.stream.replay(json.loads(raw), d, start+i, client)
-        status = rev.stream.eligible(row, tok)
+        status, problem = classify(row, tok, source_version)
         counts[status] += 1
-        if status == "accepted":
+        if problem:
+            if excluded is not None:
+                excluded.append(dict(problem, sha256=digest))
+        elif status == "accepted":
             kept.append(row)
-    check(counts == Counter(counter["reasons"]) and len(kept) == counter["retained"],
+    check(counts == Counter(counter["reasons"]) and counts["accepted"] == counter["retained"],
           f"Progress mismatch in {folder}/{d}")
     return kept, hashes
 
@@ -63,19 +90,23 @@ def selected(tok, out):
           and identity["targets"] == QUOTAS and identity["local_identity"] == rt.LOCAL_ID,
           "Changed 5090 code or identity")
     evidence = {"4060": {}, "5090": {}}
-    records = []
+    records, excluded, shortfall = [], [], {}
     for d, n in QUOTAS.items():
         a, b = local[d], selection["remote"][d]
         check(a["world_trials"]+b["world_trials"] <= rt.CAP[d], "Candidate budget exceeded")
-        first, hashes = replay_prefix(LOCAL, d, a, START, rev.ReplayOnly(), tok)
+        first, hashes = replay_prefix(LOCAL, d, a, START, rev.ReplayOnly(), tok, excluded=excluded)
         evidence["4060"].update(hashes)
-        second, hashes = replay_prefix(REMOTE, d, b, rt.START, rt.Client(), tok, selection["raw_sha256"])
+        second, hashes = replay_prefix(REMOTE, d, b, rt.START, rt.Client(), tok, selection["raw_sha256"],
+                                       source_version=identity["versions"]["transformers"], excluded=excluded)
         evidence["5090"].update(hashes)
         take = selection["take_remote"][d]
-        check(0 <= take <= len(second) and len(first)+take == n, "Incomplete combined quota")
+        check(0 <= take <= b["retained"] and len(first)+take == n, "Incomplete combined quota")
+        shortfall[d] = max(0, take-len(second))
         records.extend(first + second[:take])
     check(evidence["5090"] == selection["raw_sha256"], "Unexpected or missing file")
-    check(len({r["pair"]["id"] for r in records}) == sum(QUOTAS.values()), "Repeated pair")
+    check(len({r["pair"]["id"] for r in records}) == len(records) == sum(QUOTAS.values())-sum(shortfall.values()),
+          "Repeated pair or incorrect counts")
+    rev.save(out/"length_review.json", dict(excluded=excluded, shortfall=shortfall))
     rev.save(out/"raw_sha256.json", evidence)
     rev.save(out/"boundaries.json", dict(selection_sha256=sha(REMOTE/"selection.json"),
              config=identity, local=local, take_remote=selection["take_remote"]))

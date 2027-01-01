@@ -71,6 +71,32 @@ def test_students_only_differ_in_shaping():
             close.check_identity(cc, dict(opd, **{k: val}), 0)
 
 
+@pytest.mark.parametrize("as_mapping", [True, False])
+def test_audit_counts_prompt_tokens_even_when_chat_returns_mapping(as_mapping):
+    import dual_audit as audit
+    class Tokenizer:
+        def apply_chat_template(self, *args, **kwargs):
+            ids = [1]*1947
+            return {"input_ids": ids, "attention_mask": ids} if as_mapping else ids
+
+        def encode(self, text, add_special_tokens=False):
+            return [2]*int(text)
+
+    tok = Tokenizer()
+    row = dict(status="accepted", pair=dict(id="x", domain="retail", seed=32022799,
+               system_prompt="s", query="q", chosen={"text":"76"}, rejected={"text":"103"}),
+               sft={"target_with_trace":"3079"})
+    source, error = audit.classify(row, tok, "5.19.0")
+    assert source == "accepted" and error["reason"] == "overlength"
+    assert error["lengths"] == {"chosen":2024, "rejected":2051, "sft":5027}
+    assert audit.classify(row, tok)[0] == "overlength"
+    row["sft"]["target_with_trace"] = "2148"
+    assert audit.classify(row, tok, "5.19.0") == ("accepted", None)
+    row["sft"]["target_with_trace"] = "2149"
+    assert audit.classify(row, tok, "5.19.0")[1]["lengths"]["sft"] == 4097
+    assert audit.classify({"status": "draft_schema"}, tok) == ("draft_schema", None)
+
+
 def prefix():
     return dict(sha256=stream.LOCAL_ID, **{d: dict(retained=7, target=t, world_trials=18,
                 reasons={"accepted": 7, "other": 11}) for d, t in stream.QUOTAS.items()})

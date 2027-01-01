@@ -75,25 +75,30 @@ def snapshot(client, sftp, state, dest):
     print("Snapshot", dest, total, flush=True)
 
 
-def review(dest, tok):
+def review(dest, tok, sheets=()):
     evidence = read(dest/"evidence.json")
     state = evidence["state"]
     total = boundary(state)
     for name in ("first", "repeat"):
         stage = dest/name
         stage.mkdir()
-        rows = []
+        rows, excluded = [], []
         for d, n in QUOTAS.items():
             left, _ = audit.replay_prefix(dest/"local", d, state["local"][d], audit.START,
-                                          audit.rev.ReplayOnly(), tok, evidence["hashes"]["local"])
+                                          audit.rev.ReplayOnly(), tok, evidence["hashes"]["local"], excluded=excluded)
             right, _ = audit.replay_prefix(dest/"remote", d, state["remote"][d], audit.rt.START,
-                                           audit.rt.Client(), tok, evidence["hashes"]["remote"])
+                                           audit.rt.Client(), tok, evidence["hashes"]["remote"],
+                                           source_version=evidence["remote_identity"]["versions"]["transformers"],
+                                           excluded=excluded)
             rows.extend((left+right)[:n])
-        check(len(rows) == total == len({r["pair"]["id"] for r in rows}), "Invalid pair count")
-        audit.reconcile(rows, stage, tok, [Path("cmd-dpo/curation/checked-03.tsv")])
+        check(len(rows) == len({r["pair"]["id"] for r in rows})
+              and 0 <= total-len(rows) <= sum(x["source_status"]=="accepted" for x in excluded),
+              "Invalid pair count")
+        audit.rev.save(stage/"length_review.json", dict(excluded=excluded, source_total=total, eligible=len(rows)))
+        audit.reconcile(rows, stage, tok, [Path("cmd-dpo/curation/checked-03.tsv"), *sheets])
     report = audit.sha(dest/"first/report.json")
     check(report == audit.sha(dest/"repeat/report.json"), "Replays differ")
-    audit.rev.save(dest/"verified.json", dict(total=total, report=report,
+    audit.rev.save(dest/"verified.json", dict(total=total, eligible=len(rows), report=report,
                    evidence=audit.sha(dest/"evidence.json"), review_only=True))
     print("Verified", dest, flush=True)
 
@@ -104,6 +109,7 @@ def main():
         ap.add_argument("--"+key, required=True)
     ap.add_argument("--port", type=int, required=True)
     ap.add_argument("--watch", action="store_true")
+    ap.add_argument("--sheet", type=Path, action="append", default=[])
     args = ap.parse_args()
     password = getpass("SSH password: ")
     ROOT.mkdir(parents=True, exist_ok=True)
@@ -123,7 +129,7 @@ def main():
                     check(n >= threshold, "Remote progress regressed")
                     dest = ROOT/f"prefix-{n:04d}-{time.time_ns()}"
                     snapshot(client, sftp, state, dest)
-                review(dest, tok)
+                review(dest, tok, args.sheet)
             if not args.watch:
                 break
             time.sleep(60)
