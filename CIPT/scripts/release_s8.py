@@ -111,7 +111,7 @@ def heldout(blocked):
     return rows
 
 
-def release(model, *, fix_dates=False):
+def release(model, *, fix_dates=False, s10=False):
     from transformers import AutoTokenizer
     from cmdpo import data
     from cmdpo.evaluate import score_outputs
@@ -119,15 +119,22 @@ def release(model, *, fix_dates=False):
     out, report = OUT, REPORT
     if fix_dates:
         out, report = OUT.with_name("rtmed_s9_1600"), REPORT.with_name("s9")
+    if s10:
+        import s10_repair as repair
+
+        require(not fix_dates, "Choose one release")
+        out, report = repair.OUT, repair.REPORT
+        pairs, sft, held, log = repair.build()
+    else:
+        pairs, sft, blocked = training()
+        held = heldout(blocked)
     report.mkdir(exist_ok=True, parents=True)
-    pairs, sft, blocked = training()
-    held = heldout(blocked)
     if fix_dates:
         from cm_dates import correct_dates
 
         correct_dates(pairs, sft, held, OUT)
     print("Verified parent and paired changes", flush=True)
-    with tempfile.TemporaryDirectory(dir=OUT.parent) as temp:
+    with tempfile.TemporaryDirectory(dir=out.parent) as temp:
         directory = Path(temp) / out.name
         directory.mkdir()
         hashes = {}
@@ -172,6 +179,21 @@ def release(model, *, fix_dates=False):
                 inherited_retail_edits=4,
                 training_revision="profile_duration_v1",
             )
+        if s10:
+            require(
+                hashes["eval.jsonl"]
+                == read(repair.PARENT / "manifest.json")["sha256"]["eval.jsonl"],
+                "held-out drift",
+            )
+            save(report / "changes.json", log)
+            meta.update(
+                generation=repair.GEN,
+                mode="matched_item_count",
+                parent=repair.MANIFEST,
+                training_edits=sum(bool(x["changed"]) for x in log),
+                changes_sha256=digest(report / "changes.json"),
+            )
+            del meta["proposal_sha256"]
         save(directory / "manifest.json", meta)
         manifest = digest(directory / "manifest.json")
         print("Replaying labels and lengths", manifest, flush=True)
@@ -230,6 +252,12 @@ def release(model, *, fix_dates=False):
             eval_max_prompt=max(x for x, y in sizes),
             eval_max_target=max(y for x, y in sizes),
         )
+        if s10:
+            panel = repair.control_panel(tok, pairs)
+            save(report / "matched.json", panel)
+            result.update(
+                matched=panel["summary"], matched_sha256=digest(report / "matched.json")
+            )
         if out.exists():
             require(
                 digest(out / "manifest.json") == manifest
@@ -250,5 +278,6 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", type=Path, default=screen.MODEL)
     ap.add_argument("--s9", action="store_true")
+    ap.add_argument("--s10", action="store_true")
     args = ap.parse_args()
-    release(args.model, fix_dates=args.s9)
+    release(args.model, fix_dates=args.s9, s10=args.s10)
