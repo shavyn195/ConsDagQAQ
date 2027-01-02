@@ -111,7 +111,7 @@ def heldout(blocked):
     return rows
 
 
-def release(model, *, fix_dates=False, s10=False, s11=False):
+def release(model, *, fix_dates=False, s10=False, s11=False, s12=False):
     from transformers import AutoTokenizer
     from cmdpo import data
     from cmdpo.evaluate import score_outputs
@@ -119,14 +119,16 @@ def release(model, *, fix_dates=False, s10=False, s11=False):
     out, report = OUT, REPORT
     if fix_dates:
         out, report = OUT.with_name("rtmed_s9_1600"), REPORT.with_name("s9")
-    if s10 or s11:
-        require(not fix_dates and s10 != s11, "Choose one release")
-        if s11:
+    if s10 or s11 or s12:
+        require(not fix_dates and sum((s10, s11, s12)) == 1, "Choose one release")
+        if s12:
+            import s12_repair as repair
+        elif s11:
             import s11_repair as repair
         else:
             import s10_repair as repair
         out, report = repair.OUT, repair.REPORT
-        pairs, sft, held, log = repair.build(model) if s11 else repair.build()
+        pairs, sft, held, log = repair.build(model) if s11 or s12 else repair.build()
     else:
         pairs, sft, blocked = training()
         held = heldout(blocked)
@@ -181,7 +183,7 @@ def release(model, *, fix_dates=False, s10=False, s11=False):
                 inherited_retail_edits=4,
                 training_revision="profile_duration_v1",
             )
-        if s10 or s11:
+        if s10 or s11 or s12:
             require(
                 hashes["eval.jsonl"]
                 == read(repair.PARENT / "manifest.json")["sha256"]["eval.jsonl"],
@@ -190,7 +192,11 @@ def release(model, *, fix_dates=False, s10=False, s11=False):
             save(report / "changes.json", log)
             meta.update(
                 generation=repair.GEN,
-                mode="matched_flights" if s11 else "matched_item_count",
+                mode=(
+                    "balanced_transit"
+                    if s12
+                    else ("matched_flights" if s11 else "matched_item_count")
+                ),
                 parent=repair.MANIFEST,
                 training_edits=sum(bool(x["changed"]) for x in log),
                 changes_sha256=digest(report / "changes.json"),
@@ -254,7 +260,7 @@ def release(model, *, fix_dates=False, s10=False, s11=False):
             eval_max_prompt=max(x for x, y in sizes),
             eval_max_target=max(y for x, y in sizes),
         )
-        if s10 or s11:
+        if s10 or s11 or s12:
             panel = repair.control_panel(tok, pairs)
             save(report / "matched.json", panel)
             result.update(
@@ -282,5 +288,6 @@ if __name__ == "__main__":
     ap.add_argument("--s9", action="store_true")
     ap.add_argument("--s10", action="store_true")
     ap.add_argument("--s11", action="store_true")
+    ap.add_argument("--s12", action="store_true")
     args = ap.parse_args()
-    release(args.model, fix_dates=args.s9, s10=args.s10, s11=args.s11)
+    release(args.model, fix_dates=args.s9, s10=args.s10, s11=args.s11, s12=args.s12)

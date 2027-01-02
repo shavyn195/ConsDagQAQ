@@ -161,7 +161,7 @@ def audit(directory: Path, tokenizer=None, max_len=4096) -> dict:
     for row in evals:
         build = build_retail if row.get("domain") == "retail" else build_travel
         inst = build(row["seed"])
-        if inst and manifest.get("generation") in {"dual_qwen_s8_reconciled_1600", "dual_qwen_s9_dates_1600", "dual_qwen_s10_preference_matched_1600","dual_qwen_s11_transit_1600"}:
+        if inst and manifest.get("generation") in {"dual_qwen_s8_reconciled_1600", "dual_qwen_s9_dates_1600", "dual_qwen_s10_preference_matched_1600","dual_qwen_s11_transit_1600", "dual_qwen_s12_transit_balanced_1600"}:
             from s8_queries import query
             inst = dict(inst, query=query(row["domain"], row["seed"], inst["profile"], inst["prefs"]))
         if inst is None or any(inst[k] != row.get(k) for k in ("kb","profile","prefs","query","system_prompt")):
