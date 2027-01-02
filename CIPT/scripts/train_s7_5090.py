@@ -2,6 +2,7 @@
 import hashlib
 import json
 import math
+import os
 import re
 from pathlib import Path
 import shutil
@@ -57,22 +58,26 @@ def validate_release(meta):
             "Expected full audited S7 release")
 
 
-def build_plan(cfg,tok):
+def build_plan(cfg,tok,*,data=DATA,conf=CONF,tag_name=TAG):
     plan=[]
     for probe,seeds in ((True,[0]),(False,[0,1,2])):
-        jobs=matrix.build(cfg,["cmdpo"],seeds,tok,DATA,probe=probe)
+        jobs=matrix.build(cfg,["cmdpo"],seeds,tok,data,probe=probe)
         require(len(jobs)==(2 if probe else 27),"Unexpected number of stages")
         for tag,seed,name,cmd in jobs:
-            cmd[cmd.index("--device-config")+1]=CONF.as_posix()
+            cmd[cmd.index("--device-config")+1]=conf.as_posix()
             old=cmd[cmd.index("--run-root")+1]
-            root=matrix.ROOT/("probe" if probe else "main")/TAG/f"seed{seed}"
+            root=matrix.ROOT/("probe" if probe else "main")/tag_name/f"seed{seed}"
             cmd=[arg.replace(old,root.as_posix()) for arg in cmd]
-            require(not any(old in arg for arg in cmd) and cmd[cmd.index("--data")+1]==str(DATA),"Cross-run reference")
+            require(not any(old in arg for arg in cmd) and cmd[cmd.index("--data")+1]==str(data),"Cross-run reference")
             plan.append((root.as_posix(),seed,name,cmd))
     return plan
 
 
 def run(expected):
+    run_checked(expected,DATA,LOG,TAG,CONF,guard,"cmd-dpo/scripts/audit_data.py")
+
+
+def run_checked(expected,DATA,LOG,TAG,CONF,guard,audit_script,*,compare_audit=None):
     meta = guard(expected)
     settings = matrix.load_device_config(matrix.CFG).raw
     require(settings["budget"]["cm_pairs"]==1600 and meta["target_pairs"]==1600,"Unexpected profile")
@@ -87,8 +92,10 @@ def run(expected):
     tok = cfg.model_path("cmd_dpo.backbone")
     require((Path(tok)/"config.json").exists(),"Missing model")
     if not (LOG/"check.rc").exists():
-        result = subprocess.run([sys.executable,"cmd-dpo/scripts/audit_data.py","--data",str(DATA),
-            "--tokenizer",tok,"--max-len","4096","--output",str(LOG/"check.json")],env=matrix.stage.ENV)
+        env = dict(matrix.stage.ENV)
+        env["PYTHONPATH"] += os.pathsep + str(Path("cmd-dpo/scripts").resolve())
+        result = subprocess.run([sys.executable,str(audit_script),"--data",str(DATA),
+            "--tokenizer",tok,"--max-len","4096","--output",str(LOG/"check.json")],env=env)
         (LOG/"check.rc").write_text(str(result.returncode))
     require((LOG/"check.rc").read_text().strip()=="0","Server audit did not finish")
     audit = json.loads((LOG/"check.json").read_text())
@@ -97,11 +104,13 @@ def run(expected):
             and not any(audit["stated_total_mismatches"].values()),"Audit failed")
     travel=audit["travel_verifier_sensitivity"]
     require(travel["chosen_robustness_pass"]==896 and not travel["rejected_robustness_pass"],"Travel labels")
+    if compare_audit:
+        compare_audit(audit)
     matrix.preflight(cfg,"single_gpu")
     import torch
     require(torch.cuda.is_available() and torch.cuda.is_bf16_supported() and
             "5090" in torch.cuda.get_device_name(),"GPU mismatch")
-    plan=build_plan(cfg,tok)
+    plan=build_plan(cfg,tok,data=DATA,conf=CONF,tag_name=TAG)
     bind_run(LOG/"frozen",dict(manifest=expected,config=settings,plan=json.loads(json.dumps(plan))))
     for root,seed,name,cmd in plan:
         guard(expected)

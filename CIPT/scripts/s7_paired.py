@@ -1,4 +1,4 @@
-"""Replay paired S7 outcomes from a verified local training snapshot, by seed."""
+"""Replay paired S7 or S8 outcomes from a verified local training snapshot, by seed."""
 import argparse
 from collections import Counter, defaultdict
 import json
@@ -18,9 +18,9 @@ SETTINGS = {
 }
 
 
-def verify_arm(snapshot, files, seed, arm, inputs):
+def verify_arm(snapshot, files, seed, arm, inputs, tag="rtmed_s7_1600"):
     """Bind each scored arm to its training options and the SFT of this seed."""
-    root=f"runs/rtx5090_v1/main/rtmed_s7_1600/{seed}"
+    root=f"runs/rtx5090_v1/main/{tag}/{seed}"
     def identity(name):
         sha=files[f"{root}/{name}/experiment.identity.json"]
         require(re.fullmatch("[0-9a-f]{64}",sha),"Invalid identity hash")
@@ -126,10 +126,13 @@ def full_panel(data):
 
 def replay(snapshot):
     snap=read(snapshot)
-    require(snap["manifest"]==MANIFEST==digest(ROOT/"manifest.json"),"Wrong release")
-    inputs=read(ROOT/"manifest.json")["sha256"]
-    require(digest(ROOT/"eval.jsonl")==inputs["eval.jsonl"],"Changed held-out data")
-    held=list(records(ROOT/"eval.jsonl"))
+    root,manifest=ROOT,MANIFEST
+    if snap["manifest"]!=MANIFEST:
+        from train_s8_5090 import DATA as root, MANIFEST as manifest
+    require(snap["manifest"]==manifest==digest(root/"manifest.json"),"Wrong release")
+    inputs=read(root/"manifest.json")["sha256"]
+    require(digest(root/"eval.jsonl")==inputs["eval.jsonl"],"Changed held-out data")
+    held=list(records(root/"eval.jsonl"))
     require(len(held)==320,"Missing examples")
     masks={"full":range(len(held)),
            "without_weekday_conflicts":[i for i,r in enumerate(held) if not weekday_conflict(r)]}
@@ -137,12 +140,12 @@ def replay(snapshot):
         masks[d]=[i for i,r in enumerate(held) if r["domain"]==d]
     data=defaultdict(dict)
     for name, metrics in snap["evaluations"].items():
-        match=re.fullmatch(r"runs/rtx5090_v1/main/rtmed_s7_1600/(seed[012])/([a-z0-9_]+)/eval_([a-z0-9_]+)\.json",name)
+        match=re.fullmatch(rf"runs/rtx5090_v1/main/{root.name}/(seed[012])/([a-z0-9_]+)/eval_([a-z0-9_]+)\.json",name)
         require(match, "Unexpected evaluation path")
         seed,folder,arm=match.groups()
         require(arm in (*BASELINES,"cm_dpo") and folder==("cm_dpo" if arm in ("base","sft") else arm)
                 and arm not in data[seed],"Unexpected or duplicate arm")
-        verify_arm(snapshot,snap["files"],seed,arm,inputs)
+        verify_arm(snapshot,snap["files"],seed,arm,inputs,root.name)
         sha=snap["files"][name]
         require(re.fullmatch("[0-9a-f]{64}",sha),"Invalid hash")
         obj=snapshot.parent/"objects"/sha

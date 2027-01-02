@@ -161,6 +161,9 @@ def audit(directory: Path, tokenizer=None, max_len=4096) -> dict:
     for row in evals:
         build = build_retail if row.get("domain") == "retail" else build_travel
         inst = build(row["seed"])
+        if inst and manifest.get("generation") == "dual_qwen_s8_reconciled_1600":
+            from s8_queries import query
+            inst = dict(inst, query=query(row["domain"], row["seed"], inst["profile"], inst["prefs"]))
         if inst is None or any(inst[k] != row.get(k) for k in ("kb","profile","prefs","query","system_prompt")):
             errors.append(f"{row['id']}: eval world differs from source")
         eval_outputs.append(inst["gold"].render() if inst else "")

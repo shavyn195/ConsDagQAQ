@@ -1,4 +1,4 @@
-"""Mirror S6 or S7 evidence. Read-only SSH, no optimizer states or probe weights."""
+"""Mirror S6, S7 or S8 evidence. Read-only SSH, no optimizer states or probe weights."""
 import argparse
 from getpass import getpass
 import hashlib
@@ -16,7 +16,11 @@ from dual_readout import digest, read, records, require
 RUN = "runs/rtx5090_v1"
 
 
-def profile(s7_sha=None):
+def profile(s7_sha=None, *, s8=False):
+    if s8:
+        require(s7_sha is None,"Choose only one release")
+        import train_s8_5090 as run
+        return run.DATA,run.LOG.as_posix(),run.MANIFEST,"s8",run.TAG,"run.log",50
     if s7_sha is None:
         return s6.DATA,s6.LOG.as_posix(),s6.MANIFEST,"s6","rtmed","run2.log",33
     import train_s7_5090 as s7
@@ -51,8 +55,8 @@ def verify_eval(path,data):
     return replay
 
 
-def collect(client,sftp,s7_sha=None):
-    DATA,JOURNAL,MANIFEST,version,tag,journal_log,epoch_steps=profile(s7_sha)
+def collect(client,sftp,s7_sha=None,*,s8=False):
+    DATA,JOURNAL,MANIFEST,version,tag,journal_log,epoch_steps=profile(s7_sha,s8=s8)
     STORE=link.INBOX/version/"training"
     require(digest(DATA/"manifest.json")==MANIFEST,"Changed local release")
     if version=="s7":
@@ -101,7 +105,7 @@ def collect(client,sftp,s7_sha=None):
         fetch(JOURNAL+"/"+name,live=name.endswith(".log"))
     # Main may not exist yet while the probe is running.
     inventory=command(f"for dir in {RUN}/probe/{tag} {RUN}/main/{tag} {JOURNAL}; do "
-                      'if test -d "$dir"; then find "$dir" -type f || exit 1; fi; done').decode().splitlines()
+                      'if test -d "$dir"; then find -H "$dir" -type f || exit 1; fi; done').decode().splitlines()
     names=set(inventory)
     for key in sorted(names):
         if key.startswith(RUN+"/") and key.endswith("/experiment.identity.json"):
@@ -166,6 +170,7 @@ if __name__=="__main__":
         parser.add_argument("--"+name,required=True)
     parser.add_argument("--port",type=int,required=True)
     parser.add_argument("--s7-manifest-sha256",help="Select S7 with a pinned manifest. Default is S6.")
+    parser.add_argument("--s8",action="store_true",help="Select the pinned S8 release.")
     args=parser.parse_args()
     with link.connection(args,getpass("SSH password: ")) as (client,sftp):
-        collect(client,sftp,args.s7_manifest_sha256)
+        collect(client,sftp,args.s7_manifest_sha256,s8=args.s8)

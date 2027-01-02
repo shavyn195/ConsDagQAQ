@@ -45,9 +45,10 @@ def audit(model):
         data.CHAT_KWARGS=old
 
 
-def full_audit(tok):
-    sft=list(records(ROOT/"sft.jsonl"))
-    pairs=list(records(ROOT/"pairs.jsonl"))
+def full_audit(tok, root=ROOT, manifest=MANIFEST):
+    require(digest(root/"manifest.json")==manifest,"Dataset identity mismatch")
+    sft=list(records(root/"sft.jsonl"))
+    pairs=list(records(root/"pairs.jsonl"))
     key=lambda x:(x["domain"],x["seed"])
     index={key(t):t for t in sft}
     require(len(index)==len(sft)==len(pairs)==len(set(map(key,pairs)))==1600,"Duplicate or missing samples")
@@ -81,7 +82,7 @@ def full_audit(tok):
                 size=check_batch(tok,batch,j,y,prompt_ids)
                 lengths[label]=max(lengths[label],size)
                 counts[d+"/"+label]+=1
-    return dict(manifest=MANIFEST,checked=counts,maximum_tokens=lengths,pair_review_flags=risks)
+    return dict(manifest=manifest,checked=counts,maximum_tokens=lengths,pair_review_flags=risks)
 
 
 def wrappers(rows):
