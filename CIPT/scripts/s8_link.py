@@ -17,17 +17,19 @@ PROBE = "runs/rtx5090_v1/probe/" + run.TAG
 SCRATCH = "/root/cm_s8_probe_" + run.MANIFEST[:12]
 
 
-def package():
+def package(run=run, version="s8", extra=()):
+    D, DATA = run.LOG.as_posix(), run.DATA.as_posix()
     items = {}
     for name in (
         "scripts/train_s7_5090.py",
         "scripts/train_s8_5090.py",
         "cmd-dpo/scripts/audit_data.py",
         "cmd-dpo/scripts/s8_queries.py",
+        *extra,
     ):
         p = Path(name)
         items[D + "/" + p.name] = p.read_bytes().replace(b"\r\n", b"\n")
-    evidence = link.INBOX / "s8/evidence.json"
+    evidence = link.INBOX / version / "evidence.json"
     run.require(
         run.digest(evidence) == run.EVIDENCE
         and run.digest(run.DATA / "manifest.json") == run.MANIFEST,
@@ -41,7 +43,7 @@ def package():
         data = (run.DATA / name).read_bytes()
         run.require(sha256(data).hexdigest() == h, "Input changed")
         items[DATA + "/" + name] = data
-    items[D + "/s8.sha256"] = link.hashes(items)
+    items[D + "/" + version + ".sha256"] = link.hashes(items)
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz", compresslevel=4) as tar:
         for name, body in items.items():

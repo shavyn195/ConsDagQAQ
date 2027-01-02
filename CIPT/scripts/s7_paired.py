@@ -1,4 +1,4 @@
-"""Replay paired S7 or S8 outcomes from a verified local training snapshot, by seed."""
+"""Replay paired S7–S9 outcomes from a verified local training snapshot, by seed."""
 import argparse
 from collections import Counter, defaultdict
 import json
@@ -129,6 +129,8 @@ def replay(snapshot):
     root,manifest=ROOT,MANIFEST
     if snap["manifest"]!=MANIFEST:
         from train_s8_5090 import DATA as root, MANIFEST as manifest
+        if snap["manifest"]!=manifest:
+            from cm_screen_s9 import DATA as root, MANIFEST as manifest
     require(snap["manifest"]==manifest==digest(root/"manifest.json"),"Wrong release")
     inputs=read(root/"manifest.json")["sha256"]
     require(digest(root/"eval.jsonl")==inputs["eval.jsonl"],"Changed held-out data")

@@ -1,4 +1,4 @@
-"""Mirror S6, S7 or S8 evidence. Read-only SSH, no optimizer states or probe weights."""
+"""Mirror S6–S9 evidence. Read-only SSH, no optimizer states or probe weights."""
 import argparse
 from getpass import getpass
 import hashlib
@@ -16,7 +16,11 @@ from dual_readout import digest, read, records, require
 RUN = "runs/rtx5090_v1"
 
 
-def profile(s7_sha=None, *, s8=False):
+def profile(s7_sha=None, *, s8=False, s9=False):
+    if s9:
+        require(s7_sha is None and not s8,"Choose only one release")
+        import cm_screen_s9 as run
+        return run.DATA,run.LOG.as_posix(),run.MANIFEST,"s9",run.TAG,"run.log",50
     if s8:
         require(s7_sha is None,"Choose only one release")
         import train_s8_5090 as run
@@ -55,8 +59,8 @@ def verify_eval(path,data):
     return replay
 
 
-def collect(client,sftp,s7_sha=None,*,s8=False):
-    DATA,JOURNAL,MANIFEST,version,tag,journal_log,epoch_steps=profile(s7_sha,s8=s8)
+def collect(client,sftp,s7_sha=None,*,s8=False,s9=False):
+    DATA,JOURNAL,MANIFEST,version,tag,journal_log,epoch_steps=profile(s7_sha,s8=s8,s9=s9)
     STORE=link.INBOX/version/"training"
     require(digest(DATA/"manifest.json")==MANIFEST,"Changed local release")
     if version=="s7":
@@ -171,6 +175,7 @@ if __name__=="__main__":
     parser.add_argument("--port",type=int,required=True)
     parser.add_argument("--s7-manifest-sha256",help="Select S7 with a pinned manifest. Default is S6.")
     parser.add_argument("--s8",action="store_true",help="Select the pinned S8 release.")
+    parser.add_argument("--s9",action="store_true",help="Select the pinned S9 release.")
     args=parser.parse_args()
     with link.connection(args,getpass("SSH password: ")) as (client,sftp):
-        collect(client,sftp,args.s7_manifest_sha256,s8=args.s8)
+        collect(client,sftp,args.s7_manifest_sha256,s8=args.s8,s9=args.s9)

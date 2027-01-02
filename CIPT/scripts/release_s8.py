@@ -111,17 +111,24 @@ def heldout(blocked):
     return rows
 
 
-def release(model):
+def release(model, *, fix_dates=False):
     from transformers import AutoTokenizer
     from cmdpo import data
     from cmdpo.evaluate import score_outputs
 
-    REPORT.mkdir(exist_ok=True, parents=True)
+    out, report = OUT, REPORT
+    if fix_dates:
+        out, report = OUT.with_name("rtmed_s9_1600"), REPORT.with_name("s9")
+    report.mkdir(exist_ok=True, parents=True)
     pairs, sft, blocked = training()
     held = heldout(blocked)
+    if fix_dates:
+        from cm_dates import correct_dates
+
+        correct_dates(pairs, sft, held, OUT)
     print("Verified parent and paired changes", flush=True)
     with tempfile.TemporaryDirectory(dir=OUT.parent) as temp:
-        directory = Path(temp) / OUT.name
+        directory = Path(temp) / out.name
         directory.mkdir()
         hashes = {}
         for name, split in [("pairs", pairs), ("sft", sft), ("eval", held)]:
@@ -152,6 +159,19 @@ def release(model):
             query_sources=Counter(p.get("query_source", "original") for p in pairs),
             trace_sources=Counter(t["trace_source"] for t in sft),
         )
+        if fix_dates:
+            require(
+                hashes["eval.jsonl"]
+                == read(OUT / "manifest.json")["sha256"]["eval.jsonl"],
+                "Changed evaluation",
+            )
+            meta.update(
+                generation="dual_qwen_s9_dates_1600",
+                parent=digest(OUT / "manifest.json"),
+                training_edits=2,
+                inherited_retail_edits=4,
+                training_revision="profile_duration_v1",
+            )
         save(directory / "manifest.json", meta)
         manifest = digest(directory / "manifest.json")
         print("Replaying labels and lengths", manifest, flush=True)
@@ -210,15 +230,15 @@ def release(model):
             eval_max_prompt=max(x for x, y in sizes),
             eval_max_target=max(y for x, y in sizes),
         )
-        if OUT.exists():
+        if out.exists():
             require(
-                digest(OUT / "manifest.json") == manifest
-                and all(digest(OUT / n) == h for n, h in hashes.items()),
+                digest(out / "manifest.json") == manifest
+                and all(digest(out / n) == h for n, h in hashes.items()),
                 "Existing release changed",
             )
         else:
-            directory.rename(OUT)
-        save(REPORT / "evidence.json", result)
+            directory.rename(out)
+        save(report / "evidence.json", result)
         print(
             "Checked",
             manifest,
@@ -229,4 +249,6 @@ def release(model):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", type=Path, default=screen.MODEL)
-    release(ap.parse_args().model)
+    ap.add_argument("--s9", action="store_true")
+    args = ap.parse_args()
+    release(args.model, fix_dates=args.s9)
