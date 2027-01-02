@@ -78,18 +78,8 @@ def log_summary(segments, complete):
 
 def verify_annotations(records, preds):
     """Decode the stored raw text again, including invalid and empty predictions."""
-    from ciptlib.compiler import decode_annotation
-    from ciptlib.pairs import load_world
-    check(len(records)==len(preds) and set(preds)=={r["id"] for r in records},
-          "Wrong prediction IDs")
-    for row in records:
-        world = load_world(row)
-        pred = preds[row["id"]]
-        for req in ("0_explicit","1_explicit","0_implicit","1_implicit","N"):
-            key = "c_"+("N_unconstrained" if req=="N" else req)
-            decoded = decode_annotation(pred[key+"_raw"],row["request_"+req],world)
-            check(decoded==(pred[key],pred[key+"_valid"],pred[key+"_evidence"]),
-                  "Raw prediction mismatch")
+    from ciptlib.quality import verify_annotations as verify
+    return verify(records, preds)
 
 
 def partial_coverage(records, preds):
@@ -133,7 +123,7 @@ def replay_compiler(folder, records):
     preds = read(folder/"preds.json")
     check(len(records)==1500 and len(preds)==1500 and set(preds)=={r["id"] for r in records},
           "Wrong prediction IDs")
-    verify_annotations(records,preds)
+    checked = verify_annotations(records,preds)
     for row in records:
         row["pred"] = preds[row["id"]]
     metrics = compiler_metrics(records[:300],preds)
@@ -142,6 +132,9 @@ def replay_compiler(folder, records):
           "Compiler or retention replay changed")
     ident = read(folder/"planner_sft/experiment.identity.json")
     cache = read(folder/"preds.identity.json")
+    gate = read(folder/"quality/planner/experiment.identity.json")["inputs"]
+    check(gate==dict(compiler=cache,annotations=checked,retained_ids=[r["id"] for r in kept],
+                     retention=stats,metrics=metrics),"Planner gate mismatch")
     check(ident["constraints"]=="predicted" and ident["compiler"]==cache and
           ident["retained_ids"]==[r["id"] for r in kept], "Wrong planner inputs")
     for f in (Path(DATA), folder/"compiler/adapter/adapter_config.json",
@@ -236,6 +229,14 @@ def collect(client,sftp,seed,dest):
         results[stage] = log_summary(segments,done)
     replay = None
     if root+"/planner_sft/experiment.identity.json" in names:
+        from ciptlib.quality import signature
+        for section in ("source","planner"):
+            base = root+"/quality/"+section
+            gate = read(fetch(base+"/experiment.identity.json"))
+            report = read(fetch(base+"/report.json"))
+            check(gate["report_sha256"]==signature(report),"Changed CIPT audit")
+            if section=="source":
+                check(report["sha256"]==SHA and report["n"]==1500,"Different CIPT source")
         for key in ("preds.json","preds.identity.json","retention.json","compiler_metrics.json"):
             fetch(root+"/"+key)
         for arm in ("planner_sft",*ARMS):

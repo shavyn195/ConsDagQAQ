@@ -66,6 +66,8 @@ def test_all_compiles_before_sft_and_reuses_the_same_certified_contexts():
         argv = ["run_cipt.py", "--device-config", "unused", "--stage", "all", "--n", "12",
                 "--data", str(data), "--run-root", str(root)]
         stack.enter_context(patch.object(sys, "argv", argv))
+        # This CLI fixture uses CPU stubs. Avoid CUDA driver initialization in set_seed.
+        stack.enter_context(patch("torch.cuda.is_available", return_value=False))
         for name, replacement in {"load_device_config": lambda _: Config(), "preflight": lambda *a, **k: None,
                 "run_compiler": compiler, "predict": predict, "load_peft": lambda *a, **k: (Model(), None),
                 "run_planner_sft": planner("sft"), "run_cipt": planner("cipt"),

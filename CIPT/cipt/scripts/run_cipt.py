@@ -29,6 +29,34 @@ def atomic_json(path, value):
     tmp.replace(path)
 
 
+def certify_once(folder, inputs, compute):
+    """Reuse an offline check only when the content, settings and report still match."""
+    from ciptlib.quality import signature
+    path = folder / "report.json"
+    if (folder / "experiment.identity.json").exists():
+        report = json.loads(path.read_bytes())
+    else:
+        report = compute()
+        folder.mkdir(exist_ok=True, parents=True)
+        atomic_json(path, report)
+    bind_run(folder, {"inputs": inputs, "report_sha256": signature(report)})
+    return report
+
+
+def source_gate(cfg, root, path, records):
+    from cipt.scripts.audit_data import audit
+    from ciptlib.quality import signature
+    from common.preflight import code_hash
+    tok = cfg.model_path("cipt.planner")
+    inputs = dict(code=code_hash(), data=fingerprint_files([path]), config=cfg.raw,
+                  tokenizer=fingerprint_files(sorted(Path(tok).glob("*.json"))))
+    if len(records) != cfg.get("budget.cipt_worlds") or signature(records) != signature(read_jsonl(path)):
+        raise ValueError("Unexpected CIPT size or data changed during read")
+    report = certify_once(root / "quality/source", inputs, lambda: audit(path, tok, cfg=cfg))
+    if report["sha256"] != inputs["data"][0]["sha256"]:
+        raise ValueError("CIPT source changed during audit")
+
+
 def predict_shards(cfg, model, tok, records, run_root, cache_id, size=128):
     """Resume a large compiler pass at a deterministic batch boundary."""
     key = hashlib.sha256(json.dumps(cache_id, sort_keys=True).encode()).hexdigest()
@@ -70,12 +98,22 @@ def planner_data(cfg, run_root, data_path, records, train, held, constraints):
         atomic_json(cache_meta, cache_id)
     if len(preds) != len(records) or set(preds) != {r["id"] for r in records}:
         raise ValueError("Incomplete compiler cache")
+    budgeted = cfg.get("budget.cipt_worlds", default=None) is not None
+    if budgeted:
+        from ciptlib.quality import verify_annotations, certify_sequences
+        from common.modeling import load_tokenizer
+        annotations = verify_annotations(records, preds)
     for r in records:
         r["pred"] = preds.get(r["id"], {})
     metrics = compiler_metrics(held, preds)
-    write_jsonl(run_root / "compiler_metrics.json", [metrics])
     print("compiler:", json.dumps(metrics))
     kept, drop_stats = retained_pairs(train, preds)
+    if budgeted:
+        inputs = dict(compiler=cache_id, annotations=annotations, retained_ids=[r["id"] for r in kept],
+                      retention=drop_stats, metrics=metrics)
+        certify_once(run_root / "quality/planner", inputs, lambda: certify_sequences(
+            kept, load_tokenizer(cfg.model_path("cipt.planner")), cfg, "predicted"))
+    write_jsonl(run_root / "compiler_metrics.json", [metrics])
     write_jsonl(run_root / "retention.json", [drop_stats])
     print("retention:", json.dumps(drop_stats))
     return kept, cache_id
@@ -130,6 +168,8 @@ def main():
     if not records or any(r.get("protocol") != pairs.PROTOCOL for r in records):
         raise SystemExit(f"需要 {pairs.PROTOCOL} 数据；先用新的 --data 目录执行 --stage prepare")
     if a.stage != "prepare":
+        if cfg.get("budget.cipt_worlds", default=None) is not None:
+            source_gate(cfg, run_root, Path(a.data) / "pairs.jsonl", records)
         bind_run(run_root, {"protocol": "compiled_sft_v12", "config": cfg.raw,
                             "data": fingerprint_files([Path(a.data) / "pairs.jsonl"]), "seed": a.seed})
     split = max(1, len(records) // 5)

@@ -107,8 +107,11 @@ def check_data(cfg, tag, folder, tokenizer):
         for part in (rows[:len(rows)//5], rows[len(rows)//5:]):
             kinds = Counter(r["kind"] for r in part)
             require(len(kinds) == 6 and len(set(kinds.values())) == 1)
+        planner = cfg.model_path("cipt.planner")
+        if Path(planner).is_dir():
+            tokenizer = planner
         cmd = ["cipt/scripts/audit_data.py", "--data", str(d/"pairs.jsonl"),
-               "--tokenizer", tokenizer, "--out", str(ROOT/f"{tag}_audit.json")]
+               "--device-config", CFG, "--tokenizer", tokenizer, "--out", str(ROOT/f"{tag}_audit.json")]
     else:
         train, held = read("train.jsonl"), read("eval.jsonl")
         require(Counter(r["kind"] for r in train) == b["hir_quotas"])
