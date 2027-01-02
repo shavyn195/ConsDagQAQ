@@ -68,3 +68,24 @@ def test_incomplete_cache_does_not_silently_skip_first_shard():
     names = {f"{root}/compiler_shards/{key}/00000128.json"}
     with pytest.raises(ValueError,match="Missing prediction shard"):
         mirror.replay_shards(root,names,None,[{}]*256)
+
+
+def test_partial_retention_never_reassigns_held_out_worlds(monkeypatch):
+    from ciptlib import compiler
+    rows = [{"id":i} for i in range(305)]
+    preds = {i:{} for i in range(303)}
+    monkeypatch.setattr(compiler,"compiler_metrics",lambda held,p: [r["id"] for r in held])
+    def retain(train, p):
+        assert [r["id"] for r in train] == [300,301,302]
+        assert all(r["pred"] is p[r["id"]] for r in train)
+        return train[1:], {"discarded":1}
+    monkeypatch.setattr(compiler,"retained_pairs",retain)
+    early = mirror.partial_coverage(rows,{i:{} for i in range(128)})
+    assert early["held_so_far"]==128 and early["partial_retention"] is None
+    later = mirror.partial_coverage(rows,preds)
+    assert later["partial_metrics"]==list(range(300))
+    assert later["train_so_far"]==3 and later["kept_so_far"]==2
+    assert "pred" not in rows[300]
+    del preds[0]
+    with pytest.raises(ValueError,match="contiguous"):
+        mirror.partial_coverage(rows,preds)

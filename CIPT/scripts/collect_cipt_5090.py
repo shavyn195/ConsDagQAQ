@@ -92,9 +92,23 @@ def verify_annotations(records, preds):
                   "Raw prediction mismatch")
 
 
+def partial_coverage(records, preds):
+    """Use the fixed split boundary even when only a prefix has been compiled."""
+    from ciptlib.compiler import compiler_metrics, retained_pairs
+    count = len(preds)
+    check(count <= len(records) and set(preds)=={r["id"] for r in records[:count]},
+          "Not a contiguous prefix of the frozen split")
+    held = records[:min(300,count)]
+    train = [dict(r,pred=preds[r["id"]]) for r in records[300:count]]
+    kept, stats = retained_pairs(train,preds) if train else ([],None)
+    return dict(compiled=count, held_so_far=len(held),
+                partial_metrics=compiler_metrics(held,preds) if held else None,
+                train_so_far=len(train), kept_so_far=len(kept),
+                partial_retention=stats)
+
+
 def replay_shards(root, names, fetch, records):
     """Only use full shards from the matching compiler and training file."""
-    from ciptlib.compiler import compiler_metrics
     prefix = root+"/compiler/adapter/"
     cache = [dict(name="pairs.jsonl",sha256=SHA)]
     for rel in sorted(n for n in names if n.startswith(prefix)):
@@ -111,9 +125,7 @@ def replay_shards(root, names, fetch, records):
         preds.update(part)
     check(len([f for f in names if f.startswith(shards) and f.endswith(".json")])
           == math.ceil(len(preds)/128),"Missing prediction shard")
-    held = records[:min(300,len(preds))]
-    return dict(compiled=len(preds), held_so_far=len(held),
-                partial_metrics=compiler_metrics(held,preds) if held else None)
+    return partial_coverage(records,preds)
 
 
 def replay_compiler(folder, records):
